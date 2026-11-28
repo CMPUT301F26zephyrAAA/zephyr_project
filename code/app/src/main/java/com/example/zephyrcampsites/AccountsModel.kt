@@ -325,15 +325,22 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
         }
     }
 
-    /** Watches the public moderation flags used to hide listings and disable owner mode. */
+    /**
+     * Watches the moderation flags used to hide listings and disable owner mode.
+     *
+     * @param onSuccess Receives the current set of revoked owners.
+     * @param onError Called if Firestore closes the listener with an error.
+     * @return Listener registration to remove when no longer needed.
+     */
     fun observeOwnerRevocations(
-        onResult: (Set<String>?) -> Unit,
+        onSuccess: (Set<String>) -> Unit,
+        onError: (Exception) -> Unit,
     ): ListenerRegistration =
         firestore.collection("revokedCampsiteOwners").addSnapshotListener { snapshot, error ->
             if (error != null) {
-                onResult(null)
+                onError(error)
             } else if (snapshot != null) {
-                onResult(snapshot.documents.mapTo(mutableSetOf()) { it.id })
+                onSuccess(snapshot.documents.mapTo(mutableSetOf()) { it.id })
             }
         }
 

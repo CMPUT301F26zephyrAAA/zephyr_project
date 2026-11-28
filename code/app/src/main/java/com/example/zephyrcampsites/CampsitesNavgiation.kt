@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,13 +106,22 @@ internal fun CampsitesNavigation(
     val isAdmin = !isLoading && account?.userType?.contains(ADMIN) == true
 
     var revokedOwners by remember(account?.id) { mutableStateOf<Set<String>?>(null) }
-    DisposableEffect(account?.id) {
+    var revocationLoadFailed by remember(account?.id) { mutableStateOf(false) }
+    var revocationLoadAttempt by remember(account?.id) { mutableStateOf(0) }
+    var loadingRevocations by remember(account?.id) { mutableStateOf(true) }
+    DisposableEffect(account?.id, revocationLoadAttempt) {
         val listener = account?.let {
-            accountsModel.observeOwnerRevocations { flags ->
-                if (flags != null) {
+            accountsModel.observeOwnerRevocations(
+                onSuccess = { flags ->
                     revokedOwners = flags
-                }
-            }
+                    loadingRevocations = false
+                    revocationLoadFailed = false
+                },
+                onError = {
+                    loadingRevocations = false
+                    revocationLoadFailed = true
+                },
+            )
         }
         onDispose { listener?.remove() }
     }
@@ -209,6 +221,41 @@ internal fun CampsitesNavigation(
         )
     }
 
+    /** Waits for revocation data before displaying entrant listings. */
+    @Composable
+    fun EntrantCampsiteContent(
+        showBack: Boolean = false,
+        content: @Composable (Set<String>) -> Unit,
+    ) {
+        val hidden = revokedOwners
+        if (!loadingRevocations && !revocationLoadFailed && hidden != null) {
+            content(hidden)
+        } else {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (showBack) {
+                    Button(onClick = onBack) { Text("Back") }
+                }
+                if (revocationLoadFailed) {
+                    Text(
+                        "Couldn’t verify campsite availability.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(onClick = {
+                        loadingRevocations = true
+                        revocationLoadFailed = false
+                        revocationLoadAttempt++
+                    }) { Text("Retry") }
+                } else {
+                    CircularProgressIndicator()
+                    Text("Checking campsite availability…")
+                }
+            }
+        }
+    }
+
     @Composable
     fun CampsiteSummary(role: String) {
         val isOwnerView = role == OWNER
@@ -236,28 +283,25 @@ internal fun CampsitesNavigation(
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                campsiteSummaryView.SummaryView(
-                    onClick = null,
-                    openDetail = { id -> openCampsite(role, id) },
-                    filterPage = {
-                        navHostController.navigate(
-                            roleRoute(role, CampsiteScreens.FilterPage.route)
-                        )
-                    },
-                    searchHandler = { filters ->
-                        val hidden = revokedOwners
-                        if (hidden == null) {
-                            emptyList()
-                        } else {
+                EntrantCampsiteContent { hidden ->
+                    campsiteSummaryView.SummaryView(
+                        onClick = null,
+                        openDetail = { id -> openCampsite(role, id) },
+                        filterPage = {
+                            navHostController.navigate(
+                                roleRoute(role, CampsiteScreens.FilterPage.route)
+                            )
+                        },
+                        searchHandler = { filters ->
                             campsiteController.search(filters).filter { it.ownerID !in hidden }
-                        }
-                    },
-                    imageLoader = { id -> campsiteController.imageGetter(id) },
-                    locationClient = locationClient,
-                    showOwnerView = isOwnerView,
-                    onViewChanged = null,
-                    onViewAllLotteries = null
-                )
+                        },
+                        imageLoader = { id -> campsiteController.imageGetter(id) },
+                        locationClient = locationClient,
+                        showOwnerView = isOwnerView,
+                        onViewChanged = null,
+                        onViewAllLotteries = null
+                    )
+                }
             }
         }
     }
@@ -496,10 +540,15 @@ internal fun CampsitesNavigation(
                     ) { entry ->
                         val id = entry.arguments?.getInt("id") ?: return@composable
                         AccountContent {
-                            val site = campsiteController.retrieveId(id)
-                            val hidden = revokedOwners
-                            if (role == ENTRANT && (hidden == null || site == null || site.ownerID in hidden)) {
-                                FeaturePage("Campsite unavailable", onBack)
+                            if (role == ENTRANT) {
+                                EntrantCampsiteContent(showBack = true) { hidden ->
+                                    val site = campsiteController.retrieveId(id)
+                                    if (site == null || site.ownerID in hidden) {
+                                        FeaturePage("Campsite unavailable", onBack)
+                                    } else {
+                                        CampsiteDetails(role, id)
+                                    }
+                                }
                             } else {
                                 CampsiteDetails(role, id)
                             }
