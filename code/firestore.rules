@@ -121,6 +121,8 @@ service cloud.firestore {
     match /lottery/{lotteryId} {
       allow read: if true;
       // Callables enforce the registration cutoff and serialize booking periods.
+      // The winner count changes only through saveLotterySettings, which locks it
+      // with server time once registration starts.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
         (validCountUpdate(lotteryId) ||
           (notificationAdmin() &&
