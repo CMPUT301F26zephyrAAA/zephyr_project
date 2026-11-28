@@ -142,7 +142,7 @@ module.exports = (db) => {
           !Number.isInteger(seconds) || seconds < FIRST_TIMESTAMP.seconds ||
           seconds > LAST_TIMESTAMP.seconds ||
           !Number.isInteger(nanoseconds) ||
-          nanoseconds < FIRST_TIMESTAMP.seconds || nanoseconds >= 1e9) {
+          nanoseconds < 0 || nanoseconds >= 1e9) {
         throw new HttpsError("invalid-argument", "Invalid message log page.");
       }
       query = query.startAfter(

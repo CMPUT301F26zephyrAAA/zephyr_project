@@ -190,6 +190,17 @@ test("the upper date boundary is exclusive", async () => {
   assert.equal(result.logs[0].sentAtMillis, SENT_AT - 20);
 });
 
+test("rejects negative cursor nanoseconds", async () => {
+  const {error} = await list(users.admin, {
+    cursor: {
+      path: `reservationChat/${RESERVATION}/messages/current`,
+      seconds: Timestamp.fromMillis(SENT_AT).seconds,
+      nanoseconds: -1,
+    },
+  });
+  assert.equal(error?.status, "INVALID_ARGUMENT");
+});
+
 test("the cursor retains messages sharing the same timestamp", async () => {
   const filters = {
     reservation: RESERVATION,
