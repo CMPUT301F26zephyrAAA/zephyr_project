@@ -141,22 +141,11 @@ service cloud.firestore {
         countMatchesChange(lotteryId, accountId, resource.data.entrantCount, next.entrantCount);
     }
 
-    function validOwnerLotteryEdit() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
-      let registrationStart = resource.data.get('registrationStart', null);
-      return changed.hasOnly(['lotteryName', 'numberOfWinners', 'waitlistCapacity']) &&
-        (!changed.hasAny(['numberOfWinners', 'waitlistCapacity']) ||
-          (registrationStart is int && request.time.toMillis() < registrationStart));
-    }
-
     match /lottery/{lotteryId} {
       allow read: if true;
       // Callables enforce the registration cutoff and serialize booking periods.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
         (validCountUpdate(lotteryId) ||
-          (verifiedAccount(lotteryOwner(resource.data)) &&
-            ownerNotRevoked(lotteryOwner(resource.data)) && drawOpen(resource.data) &&
-            validOwnerLotteryEdit()) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationEnd'])));
       allow delete: if notificationAdmin();
