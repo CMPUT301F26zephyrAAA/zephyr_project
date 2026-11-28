@@ -17,6 +17,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -199,9 +200,14 @@ class LotteryModelTest {
         )
         waitForLottery("started-$suffix")
 
-        assertThrows(IllegalArgumentException::class.java) {
+        val error = awaitFailure(
             update("started-$suffix", bookingDayStart + day, bookingDayStart + 2 * day)
-        }
+        )
+        assertEquals(
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+            (error as? FirebaseFunctionsException)?.code
+        )
+        assertMessage(error, "locked after registration opens")
     }
 
     @Test
