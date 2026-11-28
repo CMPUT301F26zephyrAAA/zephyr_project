@@ -123,6 +123,68 @@ function lotteryNotifications(db) {
     ),
   );
 
+  /**
+   * Returns every current lottery registration with the entrant's display name.
+   *
+   * The caller must own the selected lottery. Account profiles remain private:
+   * this callable returns only the name needed for the owner waitlist screen.
+   */
+  const getOwnerLotteryWaitlist = onCall((request) =>
+    db.runTransaction(
+        async (transaction) => {
+          if (!request.auth) {
+            throw new HttpsError(
+                "unauthenticated", "Firebase sign-in is required.",
+            );
+          }
+          const ownerId = "auth_" + request.auth.uid;
+          const [owner] = await transaction.getAll(accounts.doc(ownerId));
+          if (!owner.exists || owner.get("deletionPending") === true) {
+            throw new HttpsError(
+                "permission-denied", "This account is unavailable.",
+            );
+          }
+          const lottery = await verifyLotteryOwner(
+              transaction, (request.data || {}).lotteryId, ownerId,
+          );
+          const registrations = await transaction.get(
+              db.collection("waitingList").where("lotteryId", "==", lottery.id),
+          );
+          const rows = registrations.docs.flatMap((registration) => {
+            const entry = registration.data();
+            const accountId = entry.accountId;
+            const joinedAt = entry.joinedAt;
+            if (!validId(accountId) ||
+                registration.id !== `${lottery.id}_${accountId}` ||
+                !Number.isFinite(joinedAt)) {
+              return [];
+            }
+            return [{registration, entry, accountId, joinedAt}];
+          });
+          const profiles = rows.length === 0 ? [] : await transaction.getAll(
+              ...rows.map((row) => accounts.doc(row.accountId)),
+          );
+          const existingProfiles = profiles.filter((profile) => profile.exists);
+          const names = new Map(existingProfiles.map(
+              (profile) => [profile.id, recipientDisplayName(profile)],
+          ));
+
+          return rows.map((row) => ({
+            id: row.registration.id,
+            name: names.get(row.accountId) ||
+              (typeof row.entry.name === "string" ? row.entry.name.trim() : ""),
+            lotteryId: lottery.id,
+            accountId: row.accountId,
+            joinedAt: row.joinedAt,
+            drawStatus: typeof row.entry.drawStatus === "string" ?
+              row.entry.drawStatus : "WAITING",
+            backupPosition: Number.isInteger(row.entry.backupPosition) ?
+              row.entry.backupPosition : 0,
+          })).sort((left, right) => left.joinedAt - right.joinedAt);
+        }, {readOnly: true},
+    ),
+  );
+
   const sendLotteryNotification = onCall(async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Firebase sign-in is required.");
@@ -335,6 +397,7 @@ function lotteryNotifications(db) {
 
   return {
     listLotteryNotificationRecipients,
+    getOwnerLotteryWaitlist,
     sendLotteryNotification,
     listReceivedLotteryNotifications,
     listSentLotteryNotifications,

@@ -84,6 +84,16 @@ service cloud.firestore {
       return /databases/$(database)/documents/waitingList/$(lotteryId + '_' + accountId);
     }
 
+    // Owners can read registrations for their own lottery without accessing profiles.
+    function ownsLottery(lotteryId) {
+      let lotteryPath = lotteryRecord(lotteryId);
+      return request.auth != null && validId(lotteryId) && exists(lotteryPath) &&
+        validId(get(lotteryPath).data.get('campsiteId', '')) &&
+        exists(campsiteRecord(get(lotteryPath).data.get('campsiteId', ''))) &&
+        get(campsiteRecord(get(lotteryPath).data.get('campsiteId', '')))
+          .data.get('ownerID', '') == 'auth_' + request.auth.uid;
+    }
+
     function drawOpen(lottery) {
       return lottery.get('drawCompleted', false) == false &&
         lottery.get('drawStatus', 'PENDING') == 'PENDING';
@@ -159,7 +169,10 @@ service cloud.firestore {
     }
 
     match /waitingList/{registrationId} {
-      allow read: if request.auth != null;
+      // Only the entrant, current campsite owner, or admin can read a registration.
+      // Names remain in account profiles and are exposed to owners only by the callable.
+      allow read: if verifiedAccount(resource.data.accountId) ||
+        ownsLottery(resource.data.lotteryId) || notificationAdmin();
       allow create: if validRegistration(request.resource.data, registrationId) &&
         verifiedJoin(request.resource.data);
       allow delete: if validRegistration(resource.data, registrationId) &&
