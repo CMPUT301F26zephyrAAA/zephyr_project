@@ -3,6 +3,7 @@ package com.example.zephyrcampsites
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.google.firebase.storage.storage
@@ -98,6 +99,7 @@ class FirebaseConnector(target: String, firestore: FirebaseFirestore = Firebase.
      *
      * @param localList List stored locally, ex. _campsites
      * @param type Type of item stored in localList, passed in as class ex. Campsite::class.java
+     * @param waitForServerWhenEmpty Whether an empty cache must be confirmed by the server.
      * @param onError Method to respond when listener fails
      * @param onSuccess Method to respond when listener succeeds
      */
@@ -105,11 +107,20 @@ class FirebaseConnector(target: String, firestore: FirebaseFirestore = Firebase.
         localList: MutableList<T>,
         type: Class<T>,
         onError: (FirebaseFirestoreException?) -> Unit,
-        onSuccess: () -> Unit
+        onSuccess: () -> Unit,
+        waitForServerWhenEmpty: Boolean = false
     ) : ListenerRegistration {
-        return db.addSnapshotListener { snapshot, error ->
+        val metadataChanges = if (waitForServerWhenEmpty) {
+            MetadataChanges.INCLUDE
+        } else {
+            MetadataChanges.EXCLUDE
+        }
+        return db.addSnapshotListener(metadataChanges) { snapshot, error ->
             if (error != null) {
                 onError(error)
+                return@addSnapshotListener
+            }
+            if (waitForServerWhenEmpty && snapshot?.isEmpty == true && snapshot.metadata.isFromCache) {
                 return@addSnapshotListener
             }
             localList.clear()

@@ -47,7 +47,13 @@ before(async () => {
  */
 async function campsite() {
   const id = `site-${randomUUID()}`;
-  await db.doc(`campsite/${id}`).set({id, ownerID: owner.accountId});
+  // saveLotterySettings requires booking to fit the campsite's availability.
+  await db.doc(`campsite/${id}`).set({
+    id,
+    ownerID: owner.accountId,
+    bookingPeriodStart: new Date(Date.now() - day),
+    bookingPeriodEnd: new Date(Date.now() + 30 * day),
+  });
   return id;
 }
 
@@ -212,5 +218,6 @@ test("rules deny direct winner count writes", async () => {
   assert.equal(
       (await db.doc(`lottery/${started}`).get()).get("numberOfWinners"), 2);
 
-  assert.equal((await patch(before, {lotteryName: "Direct"})).status, 200);
+  // Owners save every lottery setting through saveLotterySettings.
+  assert.equal((await patch(before, {lotteryName: "Direct"})).status, 403);
 });

@@ -50,7 +50,12 @@ before(async () => {
  */
 async function campsite() {
   const id = `site-${randomUUID()}`;
-  await db.doc(`campsite/${id}`).set({id, ownerID: users.owner.accountId});
+  await db.doc(`campsite/${id}`).set({
+    id,
+    ownerID: users.owner.accountId,
+    bookingPeriodStart: new Date(Date.now() - day),
+    bookingPeriodEnd: new Date(Date.now() + 30 * day),
+  });
   return id;
 }
 
@@ -350,7 +355,7 @@ test("keeps winner reservations inside the booking period", async () => {
   assert.ok(inside.result, JSON.stringify(inside));
 });
 
-test("rules deny direct lottery creates and date changes", async () => {
+test("rules deny direct lottery creates and settings changes", async () => {
   const site = await campsite();
   const owner = users.owner;
   const created = await fetch(`${firestore}/lottery/direct-${randomUUID()}`, {
@@ -378,5 +383,7 @@ test("rules deny direct lottery creates and date changes", async () => {
   })).status, 403);
   assert.equal((await patch(owner, path, {
     lotteryName: "Renamed directly",
-  })).status, 200);
+  })).status, 403);
+  assert.equal((await patch(owner, path, {numberOfWinners: 2})).status, 403);
+  assert.equal((await patch(owner, path, {waitlistCapacity: 4})).status, 403);
 });
