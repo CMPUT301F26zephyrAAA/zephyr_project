@@ -52,8 +52,10 @@ async function createLottery(t, options = {}) {
 
   const lotteryRef = db.collection("lottery").doc(lotteryId);
   const resultRef = db.collection("lotteryDrawResults").doc(lotteryId);
+  const notificationRef = db.collection("lotteryNotifications")
+      .doc(`${lotteryId}-not-selected`);
 
-  const refs = [lotteryRef, resultRef];
+  const refs = [lotteryRef, resultRef, notificationRef];
   const entrants = [];
 
   t.after(async () => {
@@ -83,7 +85,8 @@ async function createLottery(t, options = {}) {
   await lotteryRef.set(lottery);
 
   for (let i = 0; i < entrantCount; i++) {
-    const accountId = `${lotteryId}-entrant-${i}`;
+    const accountId = options.accountIds ?
+        options.accountIds[i] : `${lotteryId}-entrant-${i}`;
     const registrationId = `${lotteryId}_${accountId}`;
 
     const accountRef = db.collection("accounts").doc(accountId);
@@ -119,6 +122,7 @@ async function createLottery(t, options = {}) {
     lotteryId,
     lotteryRef,
     resultRef,
+    notificationRef,
     entrants,
     refs,
   };
@@ -436,3 +440,175 @@ test("an invalid lottery does not block other lotteries", async (t) => {
   assert.equal(invalidLottery.get("drawAttemptId"), "");
   assert.equal(invalidResult.exists, false);
 });
+
+// AI Citation [AI-44]
+// Anthropic, Claude Code assisted with the US 01.03.02 not-selected
+// notification tests.
+// AI usage and citation documented in the team AI Documentation.
+/**
+ * Creates a campsite for a lottery fixture.
+ * @param {Object} t Node test context.
+ * @param {string|undefined} name Campsite name, or undefined for none.
+ * @return {Promise<string>} Campsite ID.
+ */
+async function createCampsite(t, name) {
+  const ref = db.collection("campsite").doc(`campsite-${randomUUID()}`);
+  t.after(() => ref.delete());
+  await ref.set(name === undefined ? {} : {name});
+  return ref.id;
+}
+
+test("notifies entrants who were not selected", async (t) => {
+  const campsiteId = await createCampsite(t, "Lakeview");
+  const fixture = await createLottery(t, {
+    lottery: {lotteryName: "Spring Draw", campsiteId},
+  });
+
+  await runDraw();
+
+  const result = await verifyResults(fixture, fixture.entrants, 2);
+  const notification = (await fixture.notificationRef.get()).data();
+
+  assert.deepEqual(
+      [...notification.intendedRecipientIds].sort(),
+      [...result.backupIds].sort(),
+  );
+  assert.deepEqual(
+      [...notification.deliveredRecipientIds].sort(),
+      [...result.backupIds].sort(),
+  );
+  for (const winnerId of result.winnerIds) {
+    assert.equal(notification.intendedRecipientIds.includes(winnerId), false);
+  }
+  assert.equal(notification.lotteryId, fixture.lotteryId);
+  assert.equal(notification.lotteryName, "Spring Draw");
+  assert.equal(notification.campsiteId, campsiteId);
+  assert.equal(notification.senderAccountId, "system");
+  assert.equal(
+      notification.message,
+      "You were not selected in the \"Spring Draw\" lottery for " +
+      "Lakeview. You are on the backup list in case a spot opens up.",
+  );
+  assert.ok(notification.sentAt);
+});
+
+test("does not deliver the notification to opted-out entrants",
+    async (t) => {
+      const fixture = await createLottery(t, {
+        entrantCount: 3,
+        numberOfWinners: 0,
+      });
+      const [optedOut, ...others] = fixture.entrants;
+      await optedOut.accountRef.update({notificationsEnabled: false});
+
+      await runDraw();
+
+      const notification = (await fixture.notificationRef.get()).data();
+      assert.equal(
+          notification.intendedRecipientIds.includes(optedOut.accountId), true);
+      assert.deepEqual(
+          [...notification.deliveredRecipientIds].sort(),
+          others.map((entrant) => entrant.accountId).sort(),
+      );
+
+      // The result is still saved for the app to show.
+      const registration = await optedOut.registrationRef.get();
+      assert.equal(registration.get("drawStatus"), "BACKUP");
+    });
+
+test("names every campsite and falls back when names are missing",
+    async (t) => {
+      const first = await createCampsite(t, "Lakeview");
+      const second = await createCampsite(t, "Pine Ridge");
+      const unnamed = await createCampsite(t);
+      const shared = await createLottery(t, {
+        entrantCount: 1,
+        numberOfWinners: 0,
+        lottery: {
+          lotteryName: "Spring Draw",
+          campsiteId: first,
+          campsiteIds: [first, second, unnamed],
+        },
+      });
+      const legacy = await createLottery(t, {
+        entrantCount: 1,
+        numberOfWinners: 0,
+        lottery: {campsiteId: unnamed},
+      });
+
+      await runDraw();
+
+      const sharedMessage = (await shared.notificationRef.get()).get("message");
+      assert.match(sharedMessage, / for Lakeview and Pine Ridge\. /);
+      const legacyNotification = (await legacy.notificationRef.get()).data();
+      assert.equal(legacyNotification.lotteryName, "Campsite lottery");
+      assert.match(
+          legacyNotification.message,
+          new RegExp("^You were not selected in the \"Campsite lottery\" " +
+              "lottery for your campsite\\. "),
+      );
+    });
+
+test("a repeated draw keeps a single notification", async (t) => {
+  const fixture = await createLottery(t);
+
+  await Promise.all([runDraw(), runDraw()]);
+  const first = (await fixture.notificationRef.get()).data();
+  await runDraw();
+  const second = (await fixture.notificationRef.get()).data();
+
+  assert.deepEqual(second, first);
+  const saved = await db.collection("lotteryNotifications")
+      .where("lotteryId", "==", fixture.lotteryId).get();
+  assert.equal(saved.size, 1);
+});
+
+test("sends no notification when every entrant wins", async (t) => {
+  const fixture = await createLottery(t, {
+    entrantCount: 2,
+    numberOfWinners: 2,
+  });
+
+  await runDraw();
+
+  await verifyResults(fixture, fixture.entrants, 2);
+  assert.equal((await fixture.notificationRef.get()).exists, false);
+});
+
+test("the inbox shows the notification unless the entrant opted out",
+    async (t) => {
+      const uids = [randomUUID(), randomUUID()];
+      const fixture = await createLottery(t, {
+        entrantCount: 2,
+        numberOfWinners: 0,
+        accountIds: uids.map((uid) => `auth_${uid}`),
+        lottery: {lotteryName: "Spring Draw"},
+      });
+      const [enabled, optedOut] = fixture.entrants;
+      await optedOut.accountRef.update({notificationsEnabled: false});
+
+      await runDraw();
+
+      const fft =
+          require("firebase-functions-test")({projectId: "demo-zephyr"});
+      t.after(() => fft.cleanup());
+      const {listReceivedLotteryNotifications} =
+          require("../lotteryNotifications")(db);
+      const listReceived = fft.wrap(listReceivedLotteryNotifications);
+
+      const received = await listReceived({
+        data: {accountId: enabled.accountId},
+        auth: {uid: uids[0]},
+      });
+      assert.deepEqual(
+          received.map((entry) => [entry.id, entry.lotteryName]),
+          [[fixture.notificationRef.id, "Spring Draw"]],
+      );
+      assert.match(received[0].message, /^You were not selected in the /);
+
+      const hidden = await listReceived({
+        data: {accountId: optedOut.accountId},
+        auth: {uid: uids[1]},
+      });
+      assert.deepEqual(hidden, []);
+    });

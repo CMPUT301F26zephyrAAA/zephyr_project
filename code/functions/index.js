@@ -6,6 +6,7 @@ const {setGlobalOptions} = require("firebase-functions/v2");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+const {FieldValue} = require("firebase-admin/firestore");
 
 // Connect the Cloud Function to our Firebase project.
 admin.initializeApp();
@@ -270,8 +271,113 @@ async function recoverExpiredLotteryDraw(lotteryId) {
 }
 
 
-// Export the helper so we can test the winner selection separately.
+// AI Citation [AI-44]
+// Anthropic, Claude Code assisted with the US 01.03.02 not-selected
+// notification saved by the lottery draw.
+// AI usage and citation documented in the team AI Documentation.
+/**
+ * Joins campsite names for a sentence, such as "A, B, and C".
+ *
+ * @param {Array<string>} names Campsite names.
+ * @return {string} Names joined for the message.
+ */
+function joinCampsiteNames(names) {
+  if (names.length <= 2) {
+    return names.join(" and ");
+  }
+  return names.slice(0, -1).join(", ") + ", and " + names[names.length - 1];
+}
+
+/**
+ * Builds the message sent to entrants who were not selected.
+ *
+ * @param {string} lotteryName Lottery name.
+ * @param {Array<string>} campsiteNames Names of the lottery's campsites.
+ * @return {string} Notification message.
+ */
+function notSelectedMessage(lotteryName, campsiteNames) {
+  const campsites = campsiteNames.length > 0 ?
+    joinCampsiteNames(campsiteNames) : "your campsite";
+  return `You were not selected in the "${lotteryName}" lottery for ` +
+    `${campsites}. You are on the backup list in case a spot opens up.`;
+}
+
+/**
+ * Prepares the in-app notification for entrants who were not selected.
+ *
+ * Reads each backup's notification preference and the campsite names.
+ * The draw saves the record in its own transaction, under an ID tied to
+ * the lottery, so a retried draw cannot send it twice. Only entrants who
+ * allow notifications are listed as delivered.
+ *
+ * @param {Object} transaction Current draw transaction.
+ * @param {string} lotteryId ID of the lottery.
+ * @param {Object} lottery Current lottery data.
+ * @param {Array<Object>} backups Entrants who were not selected.
+ * @return {Promise<Object|null>} Notification reference and record, or
+ *     null when every entrant won.
+ */
+async function buildNotSelectedNotification(
+    transaction, lotteryId, lottery, backups) {
+  if (backups.length === 0) {
+    return null;
+  }
+
+  const profiles = await transaction.getAll(...backups.map(
+      (backup) => db.collection("accounts").doc(backup.accountId),
+  ));
+
+  // Older lotteries only have campsiteId.
+  const campsiteIds = [...new Set(
+      (Array.isArray(lottery.campsiteIds) && lottery.campsiteIds.length > 0 ?
+        lottery.campsiteIds : [lottery.campsiteId])
+          .filter((id) => typeof id === "string" && id.trim() !== ""),
+  )];
+  const campsites = campsiteIds.length > 0 ?
+      await transaction.getAll(...campsiteIds.map(
+          (id) => db.collection("campsite").doc(id),
+      )) : [];
+  const campsiteNames = campsites
+      .map((campsite) => campsite.get("name"))
+      .filter((name) => typeof name === "string" && name.trim() !== "")
+      .map((name) => name.trim());
+
+  const lotteryName = typeof lottery.lotteryName === "string" &&
+      lottery.lotteryName.trim() !== "" ?
+      lottery.lotteryName.trim() : "Campsite lottery";
+
+  // A missing preference counts as enabled, as in lotteryNotifications.js.
+  const delivered = profiles.filter((profile) => {
+    const preference = profile.get("notificationsEnabled");
+    return preference === undefined || preference === null ||
+      preference === true;
+  });
+
+  return {
+    ref: db.collection("lotteryNotifications").doc(`${lotteryId}-not-selected`),
+    record: {
+      lotteryId,
+      lotteryName,
+      campsiteId: campsiteIds[0] || "",
+      // Keeps draw results out of every owner's sent history.
+      senderAccountId: "system",
+      message: notSelectedMessage(lotteryName, campsiteNames),
+      allEntrants: false,
+      intendedRecipientIds: profiles.map((profile) => profile.id),
+      recipientNames: Object.fromEntries(profiles.map((profile) => {
+        const name = profile.get("name");
+        return [profile.id, typeof name === "string" && name.trim() !== "" ?
+          name.trim() : "Unnamed entrant"];
+      })),
+      deliveredRecipientIds: delivered.map((profile) => profile.id),
+      sentAt: FieldValue.serverTimestamp(),
+    },
+  };
+}
+
+// Export the helpers so we can test them separately.
 exports.selectWinners = selectWinners;
+exports.notSelectedMessage = notSelectedMessage;
 
 /**
  * Atomically saves winners, backups, and completed lottery results.
@@ -400,6 +506,11 @@ async function saveLotteryDraw(
       throw new Error("Eligible waiting list changed during the draw");
     }
 
+    // Transactions need every read before the first write.
+    const notSelected = await buildNotSelectedNotification(
+        transaction, lotteryId, lottery, backups,
+    );
+
     // Update the selected winners.
     for (const winner of winners) {
       const winnerRef = db.collection("waitingList").doc(winner.id);
@@ -432,6 +543,11 @@ async function saveLotteryDraw(
       backupCount: backups.length,
       completedAt: completedAt,
     });
+
+    // Save the not-selected notification with the results it describes.
+    if (notSelected) {
+      transaction.set(notSelected.ref, notSelected.record);
+    }
 
     // Mark the lottery as completed.
     transaction.update(lotteryRef, {
