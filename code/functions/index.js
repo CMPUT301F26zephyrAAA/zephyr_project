@@ -303,24 +303,26 @@ function notSelectedMessage(lotteryName, campsiteNames) {
 }
 
 /**
- * Prepares the in-app notification for entrants who were not selected.
+ * Prepares one in-app notification for each entrant who was not selected.
  *
  * Reads each backup's notification preference and the campsite names.
- * The draw saves the record in its own transaction, under an ID tied to
- * the lottery, so a retried draw cannot send it twice. Only entrants who
- * allow notifications are listed as delivered.
+ * Each entrant gets a small record, so a large waitlist cannot push one
+ * document past Firestore's size limit. The draw saves the records in its
+ * own transaction, under IDs tied to the lottery and entrant, so a retried
+ * draw cannot send them twice. Entrants who opted out are recorded as
+ * intended recipients but not delivered the notification.
  *
  * @param {Object} transaction Current draw transaction.
  * @param {string} lotteryId ID of the lottery.
  * @param {Object} lottery Current lottery data.
  * @param {Array<Object>} backups Entrants who were not selected.
- * @return {Promise<Object|null>} Notification reference and record, or
- *     null when every entrant won.
+ * @return {Promise<Array<Object>>} Notification references and records,
+ *     empty when every entrant won.
  */
-async function buildNotSelectedNotification(
+async function buildNotSelectedNotifications(
     transaction, lotteryId, lottery, backups) {
   if (backups.length === 0) {
-    return null;
+    return [];
   }
 
   const profiles = await transaction.getAll(...backups.map(
@@ -342,37 +344,45 @@ async function buildNotSelectedNotification(
       .filter((name) => typeof name === "string" && name.trim() !== "")
       .map((name) => name.trim());
 
-  const lotteryName = typeof lottery.lotteryName === "string" &&
-      lottery.lotteryName.trim() !== "" ?
+  const hasLotteryName = typeof lottery.lotteryName === "string" &&
+      lottery.lotteryName.trim() !== "";
+  const lotteryName = hasLotteryName ?
       lottery.lotteryName.trim() : "Campsite lottery";
 
-  // A missing preference counts as enabled, as in lotteryNotifications.js.
-  const delivered = profiles.filter((profile) => {
-    const preference = profile.get("notificationsEnabled");
-    return preference === undefined || preference === null ||
-      preference === true;
-  });
+  // saveLotterySettings requires these, so a fallback means an older or
+  // malformed record. Log it without stopping the draw.
+  if (!hasLotteryName) {
+    logger.warn(`Lottery ${lotteryId} has no name for its notification.`);
+  }
+  if (campsiteNames.length < campsiteIds.length || campsiteIds.length === 0) {
+    logger.warn(
+        `Lottery ${lotteryId} is missing campsite names for its notification.`,
+    );
+  }
 
-  return {
-    ref: db.collection("lotteryNotifications").doc(`${lotteryId}-not-selected`),
-    record: {
-      lotteryId,
-      lotteryName,
-      campsiteId: campsiteIds[0] || "",
-      // Keeps draw results out of every owner's sent history.
-      senderAccountId: "system",
-      message: notSelectedMessage(lotteryName, campsiteNames),
-      allEntrants: false,
-      intendedRecipientIds: profiles.map((profile) => profile.id),
-      recipientNames: Object.fromEntries(profiles.map((profile) => {
-        const name = profile.get("name");
-        return [profile.id, typeof name === "string" && name.trim() !== "" ?
-          name.trim() : "Unnamed entrant"];
-      })),
-      deliveredRecipientIds: delivered.map((profile) => profile.id),
-      sentAt: FieldValue.serverTimestamp(),
-    },
-  };
+  const message = notSelectedMessage(lotteryName, campsiteNames);
+  return profiles.map((profile) => {
+    // A missing preference counts as enabled, as in lotteryNotifications.js.
+    const preference = profile.get("notificationsEnabled");
+    const enabled = preference === undefined || preference === null ||
+      preference === true;
+    return {
+      ref: db.collection("lotteryNotifications")
+          .doc(`${lotteryId}-not-selected-${profile.id}`),
+      record: {
+        lotteryId,
+        lotteryName,
+        campsiteId: campsiteIds[0] || "",
+        // Keeps draw results out of every owner's sent history.
+        senderAccountId: "system",
+        message,
+        allEntrants: false,
+        intendedRecipientIds: [profile.id],
+        deliveredRecipientIds: enabled ? [profile.id] : [],
+        sentAt: FieldValue.serverTimestamp(),
+      },
+    };
+  });
 }
 
 // Export the helpers so we can test them separately.
@@ -507,7 +517,7 @@ async function saveLotteryDraw(
     }
 
     // Transactions need every read before the first write.
-    const notSelected = await buildNotSelectedNotification(
+    const notSelected = await buildNotSelectedNotifications(
         transaction, lotteryId, lottery, backups,
     );
 
@@ -544,9 +554,9 @@ async function saveLotteryDraw(
       completedAt: completedAt,
     });
 
-    // Save the not-selected notification with the results it describes.
-    if (notSelected) {
-      transaction.set(notSelected.ref, notSelected.record);
+    // Save the not-selected notifications with the results they describe.
+    for (const notification of notSelected) {
+      transaction.set(notification.ref, notification.record);
     }
 
     // Mark the lottery as completed.

@@ -52,10 +52,7 @@ async function createLottery(t, options = {}) {
 
   const lotteryRef = db.collection("lottery").doc(lotteryId);
   const resultRef = db.collection("lotteryDrawResults").doc(lotteryId);
-  const notificationRef = db.collection("lotteryNotifications")
-      .doc(`${lotteryId}-not-selected`);
-
-  const refs = [lotteryRef, resultRef, notificationRef];
+  const refs = [lotteryRef, resultRef];
   const entrants = [];
 
   t.after(async () => {
@@ -92,8 +89,10 @@ async function createLottery(t, options = {}) {
     const accountRef = db.collection("accounts").doc(accountId);
     const registrationRef =
         db.collection("waitingList").doc(registrationId);
+    const notificationRef = db.collection("lotteryNotifications")
+        .doc(`${lotteryId}-not-selected-${accountId}`);
 
-    refs.push(accountRef, registrationRef);
+    refs.push(accountRef, registrationRef, notificationRef);
 
     await accountRef.set({
       id: accountId,
@@ -115,6 +114,7 @@ async function createLottery(t, options = {}) {
       accountId,
       accountRef,
       registrationRef,
+      notificationRef,
     });
   }
 
@@ -122,7 +122,6 @@ async function createLottery(t, options = {}) {
     lotteryId,
     lotteryRef,
     resultRef,
-    notificationRef,
     entrants,
     refs,
   };
@@ -458,7 +457,31 @@ async function createCampsite(t, name) {
   return ref.id;
 }
 
-test("notifies entrants who were not selected", async (t) => {
+/**
+ * Reads the not-selected notification saved for an entrant.
+ * @param {Object} entrant Fixture entrant.
+ * @return {Promise<Object|undefined>} Saved notification, if any.
+ */
+async function notificationFor(entrant) {
+  return (await entrant.notificationRef.get()).data();
+}
+
+/**
+ * Splits fixture entrants by the saved draw result.
+ * @param {Object} fixture Lottery fixture.
+ * @param {Object} result Saved draw result.
+ * @return {{winners: Array<Object>, losers: Array<Object>}} Entrants.
+ */
+function splitByResult(fixture, result) {
+  return {
+    winners: fixture.entrants.filter(
+        (entrant) => result.winnerIds.includes(entrant.accountId)),
+    losers: fixture.entrants.filter(
+        (entrant) => result.backupIds.includes(entrant.accountId)),
+  };
+}
+
+test("notifies each entrant who was not selected", async (t) => {
   const campsiteId = await createCampsite(t, "Lakeview");
   const fixture = await createLottery(t, {
     lottery: {lotteryName: "Spring Draw", campsiteId},
@@ -467,53 +490,54 @@ test("notifies entrants who were not selected", async (t) => {
   await runDraw();
 
   const result = await verifyResults(fixture, fixture.entrants, 2);
-  const notification = (await fixture.notificationRef.get()).data();
+  const {winners, losers} = splitByResult(fixture, result);
+  assert.equal(losers.length, 3);
 
-  assert.deepEqual(
-      [...notification.intendedRecipientIds].sort(),
-      [...result.backupIds].sort(),
-  );
-  assert.deepEqual(
-      [...notification.deliveredRecipientIds].sort(),
-      [...result.backupIds].sort(),
-  );
-  for (const winnerId of result.winnerIds) {
-    assert.equal(notification.intendedRecipientIds.includes(winnerId), false);
+  for (const loser of losers) {
+    const notification = await notificationFor(loser);
+    assert.deepEqual(notification.intendedRecipientIds, [loser.accountId]);
+    assert.deepEqual(notification.deliveredRecipientIds, [loser.accountId]);
+    assert.equal(notification.lotteryId, fixture.lotteryId);
+    assert.equal(notification.lotteryName, "Spring Draw");
+    assert.equal(notification.campsiteId, campsiteId);
+    assert.equal(notification.senderAccountId, "system");
+    assert.equal(
+        notification.message,
+        "You were not selected in the \"Spring Draw\" lottery for " +
+        "Lakeview. You are on the backup list in case a spot opens up.",
+    );
+    assert.ok(notification.sentAt);
   }
-  assert.equal(notification.lotteryId, fixture.lotteryId);
-  assert.equal(notification.lotteryName, "Spring Draw");
-  assert.equal(notification.campsiteId, campsiteId);
-  assert.equal(notification.senderAccountId, "system");
-  assert.equal(
-      notification.message,
-      "You were not selected in the \"Spring Draw\" lottery for " +
-      "Lakeview. You are on the backup list in case a spot opens up.",
-  );
-  assert.ok(notification.sentAt);
+  for (const winner of winners) {
+    assert.equal(await notificationFor(winner), undefined);
+  }
 });
 
 test("does not deliver the notification to opted-out entrants",
     async (t) => {
       const fixture = await createLottery(t, {
         entrantCount: 3,
-        numberOfWinners: 0,
+        numberOfWinners: 1,
       });
-      const [optedOut, ...others] = fixture.entrants;
-      await optedOut.accountRef.update({notificationsEnabled: false});
+      // Opt everyone out, so whoever loses has opted out.
+      for (const entrant of fixture.entrants) {
+        await entrant.accountRef.update({notificationsEnabled: false});
+      }
 
       await runDraw();
 
-      const notification = (await fixture.notificationRef.get()).data();
-      assert.equal(
-          notification.intendedRecipientIds.includes(optedOut.accountId), true);
-      assert.deepEqual(
-          [...notification.deliveredRecipientIds].sort(),
-          others.map((entrant) => entrant.accountId).sort(),
-      );
+      const result = await verifyResults(fixture, fixture.entrants, 1);
+      const {losers} = splitByResult(fixture, result);
+      assert.equal(losers.length, 2);
+      for (const loser of losers) {
+        const notification = await notificationFor(loser);
+        assert.deepEqual(notification.intendedRecipientIds, [loser.accountId]);
+        assert.deepEqual(notification.deliveredRecipientIds, []);
 
-      // The result is still saved for the app to show.
-      const registration = await optedOut.registrationRef.get();
-      assert.equal(registration.get("drawStatus"), "BACKUP");
+        // The result is still saved for the app to show.
+        const registration = await loser.registrationRef.get();
+        assert.equal(registration.get("drawStatus"), "BACKUP");
+      }
     });
 
 test("names every campsite and falls back when names are missing",
@@ -522,8 +546,8 @@ test("names every campsite and falls back when names are missing",
       const second = await createCampsite(t, "Pine Ridge");
       const unnamed = await createCampsite(t);
       const shared = await createLottery(t, {
-        entrantCount: 1,
-        numberOfWinners: 0,
+        entrantCount: 2,
+        numberOfWinners: 1,
         lottery: {
           lotteryName: "Spring Draw",
           campsiteId: first,
@@ -531,16 +555,23 @@ test("names every campsite and falls back when names are missing",
         },
       });
       const legacy = await createLottery(t, {
-        entrantCount: 1,
-        numberOfWinners: 0,
+        entrantCount: 2,
+        numberOfWinners: 1,
         lottery: {campsiteId: unnamed},
       });
 
       await runDraw();
 
-      const sharedMessage = (await shared.notificationRef.get()).get("message");
-      assert.match(sharedMessage, / for Lakeview and Pine Ridge\. /);
-      const legacyNotification = (await legacy.notificationRef.get()).data();
+      const sharedResult = await verifyResults(shared, shared.entrants, 1);
+      const [sharedLoser] = splitByResult(shared, sharedResult).losers;
+      assert.match(
+          (await notificationFor(sharedLoser)).message,
+          / for Lakeview and Pine Ridge\. /,
+      );
+
+      const legacyResult = await verifyResults(legacy, legacy.entrants, 1);
+      const [legacyLoser] = splitByResult(legacy, legacyResult).losers;
+      const legacyNotification = await notificationFor(legacyLoser);
       assert.equal(legacyNotification.lotteryName, "Campsite lottery");
       assert.match(
           legacyNotification.message,
@@ -549,18 +580,20 @@ test("names every campsite and falls back when names are missing",
       );
     });
 
-test("a repeated draw keeps a single notification", async (t) => {
+test("a repeated draw keeps one notification per entrant", async (t) => {
   const fixture = await createLottery(t);
 
   await Promise.all([runDraw(), runDraw()]);
-  const first = (await fixture.notificationRef.get()).data();
+  const result = await verifyResults(fixture, fixture.entrants, 2);
+  const {losers} = splitByResult(fixture, result);
+  const first = await Promise.all(losers.map(notificationFor));
   await runDraw();
-  const second = (await fixture.notificationRef.get()).data();
+  const second = await Promise.all(losers.map(notificationFor));
 
   assert.deepEqual(second, first);
   const saved = await db.collection("lotteryNotifications")
       .where("lotteryId", "==", fixture.lotteryId).get();
-  assert.equal(saved.size, 1);
+  assert.equal(saved.size, losers.length);
 });
 
 test("sends no notification when every entrant wins", async (t) => {
@@ -572,22 +605,27 @@ test("sends no notification when every entrant wins", async (t) => {
   await runDraw();
 
   await verifyResults(fixture, fixture.entrants, 2);
-  assert.equal((await fixture.notificationRef.get()).exists, false);
+  const saved = await db.collection("lotteryNotifications")
+      .where("lotteryId", "==", fixture.lotteryId).get();
+  assert.equal(saved.size, 0);
 });
 
 test("the inbox shows the notification unless the entrant opted out",
     async (t) => {
-      const uids = [randomUUID(), randomUUID()];
+      const uids = [randomUUID(), randomUUID(), randomUUID()];
       const fixture = await createLottery(t, {
-        entrantCount: 2,
-        numberOfWinners: 0,
+        entrantCount: 3,
+        numberOfWinners: 1,
         accountIds: uids.map((uid) => `auth_${uid}`),
         lottery: {lotteryName: "Spring Draw"},
       });
-      const [enabled, optedOut] = fixture.entrants;
-      await optedOut.accountRef.update({notificationsEnabled: false});
 
       await runDraw();
+
+      const result = await verifyResults(fixture, fixture.entrants, 1);
+      const {winners, losers} = splitByResult(fixture, result);
+      const [enabled, optedOut] = losers;
+      await optedOut.accountRef.update({notificationsEnabled: false});
 
       const fft =
           require("firebase-functions-test")({projectId: "demo-zephyr"});
@@ -595,20 +633,19 @@ test("the inbox shows the notification unless the entrant opted out",
       const {listReceivedLotteryNotifications} =
           require("../lotteryNotifications")(db);
       const listReceived = fft.wrap(listReceivedLotteryNotifications);
-
-      const received = await listReceived({
-        data: {accountId: enabled.accountId},
-        auth: {uid: uids[0]},
+      const inbox = (entrant) => listReceived({
+        data: {accountId: entrant.accountId},
+        auth: {uid: entrant.accountId.slice("auth_".length)},
       });
+
+      const received = await inbox(enabled);
       assert.deepEqual(
           received.map((entry) => [entry.id, entry.lotteryName]),
-          [[fixture.notificationRef.id, "Spring Draw"]],
+          [[enabled.notificationRef.id, "Spring Draw"]],
       );
       assert.match(received[0].message, /^You were not selected in the /);
 
-      const hidden = await listReceived({
-        data: {accountId: optedOut.accountId},
-        auth: {uid: uids[1]},
-      });
-      assert.deepEqual(hidden, []);
+      // Opting out after the draw also hides the notification.
+      assert.deepEqual(await inbox(optedOut), []);
+      assert.deepEqual(await inbox(winners[0]), []);
     });
