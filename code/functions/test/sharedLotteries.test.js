@@ -1,5 +1,6 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-// Tests the callables with an in-memory transaction fixture.
+// Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Tests production callables with an in-memory transaction fixture.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {sharedLotteryHandlers} = require("../sharedLotteries");
@@ -25,10 +26,13 @@ const timestamp = (ms) => ({toMillis: () => ms});
 function fixture() {
   const rows = {
     "accounts/auth_owner": {},
-    "campsite/1": {ownerID: "auth_owner"},
-    "campsite/2": {ownerID: "auth_owner"},
+    "campsite/1": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
+    "campsite/2": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
     "campsite/3": {ownerID: "auth_other"},
-    "campsite/4": {ownerID: "auth_owner"},
+    "campsite/4": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
   };
   let pending = Promise.resolve();
   const snapshot = (path) => ({
@@ -135,7 +139,20 @@ test("owner saves multiple campsites they own", async () => {
   assert.ok(f.rows["lotteryBookingLocks/2"]);
 });
 
-test("create and edit check every linked campsite", async () => {
+test("a secondary campsite must cover the lottery booking range", async () => {
+  const f = fixture();
+  f.rows["campsite/2"].bookingPeriodEnd = timestamp(59);
+  await assert.rejects(f.saveLotterySettings(request("owner", settings)),
+      {code: "failed-precondition"});
+  f.rows["campsite/2"].bookingPeriodEnd = timestamp(60);
+  await f.saveLotterySettings(request("owner", settings));
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...settings, create: false, bookingEnd: 61,
+  })), {code: "failed-precondition"});
+  assert.equal(f.rows["lottery/shared"].bookingEnd, 60);
+});
+
+test("create and edit check for overlaps on linked campsites", async () => {
   const f = fixture();
   f.rows["lottery/legacy"] = {
     campsiteId: "2", bookingStart: 70, bookingEnd: 80,
@@ -151,6 +168,34 @@ test("create and edit check every linked campsite", async () => {
     ...settings, lotteryId: "unrelated", campsiteIds: ["4"],
   }));
   assert.equal(f.rows["lottery/shared"].bookingEnd, 60);
+});
+
+test("campsite edits are checked and lock at registration", async () => {
+  const f = fixture();
+  await f.saveLotterySettings(request("owner", settings));
+  f.rows["lottery/conflict"] = {
+    campsiteId: "4", bookingStart: 45, bookingEnd: 65,
+  };
+  const edit = {...settings, create: false};
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...edit, campsiteIds: ["1", "4"],
+  })), {code: "already-exists"});
+  delete f.rows["lottery/conflict"];
+  await f.saveLotterySettings(request("owner", {
+    ...edit, campsiteIds: ["2", "4"],
+  }));
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["2", "4"]);
+  assert.equal(f.rows["lottery/shared"].campsiteId, "2");
+
+  f.rows["lottery/shared"].registrationStart = 1;
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...edit, registrationStart: 1,
+  })), {code: "failed-precondition"});
+  await f.saveLotterySettings(request("owner", {
+    ...edit, registrationStart: 1, campsiteIds: ["2", "4"],
+    lotteryName: "Renamed",
+  }));
+  assert.equal(f.rows["lottery/shared"].lotteryName, "Renamed");
 });
 
 test("availability requires a winner, linked site, and dates", async () => {
@@ -173,6 +218,48 @@ test("availability requires a winner, linked site, and dates", async () => {
   );
 });
 
+test("availability returns only active booked ranges within the " +
+    "owner-approved period", async () => {
+  const f = fixture();
+  await draw(f);
+  f.rows["campsite/2"].bookingPeriodStart = timestamp(35);
+  f.rows["campsite/2"].bookingPeriodEnd = timestamp(55);
+  f.rows["reservation/active"] = {
+    campsiteId: "2",
+    bookedPeriodStart: timestamp(40),
+    bookedPeriodEnd: timestamp(45),
+    cancelled: false,
+  };
+  f.rows["reservation/cancelled"] = {
+    campsiteId: "2",
+    bookedPeriodStart: timestamp(46),
+    bookedPeriodEnd: timestamp(50),
+    cancelled: true,
+  };
+  f.rows["reservation/other-site"] = {
+    campsiteId: "1",
+    bookedPeriodStart: timestamp(35),
+    bookedPeriodEnd: timestamp(55),
+    cancelled: false,
+  };
+
+  const availability = await f.listLotteryBookingAvailability(
+      request("a", {lotteryId: "shared", campsiteId: "2"}),
+  );
+
+  assert.deepEqual(availability, {
+    bookingStart: 35,
+    bookingEnd: 55,
+    bookedPeriods: [{start: 40, end: 45}],
+  });
+  await assert.rejects(
+      f.listLotteryBookingAvailability(
+          request("backup", {lotteryId: "shared", campsiteId: "2"}),
+      ),
+      {code: "permission-denied"},
+  );
+});
+
 test("one reservation per offer and no overlaps on the same site", async () => {
   const f = fixture();
   await draw(f);
@@ -182,6 +269,7 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   assert.equal(saved.lotteryId, "shared");
   assert.equal(saved.status, "confirmed");
   assert.equal(saved.bookedPeriodStart.toMillis(), 30);
+  assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, 1);
   assert.deepEqual(
       await f.confirmLotteryBooking(request("a", stay)), {reservationId},
   );
@@ -241,18 +329,19 @@ test("past legacy stays do not consume a new winning offer", async () => {
   await f.confirmLotteryBooking(request("a", {...stay, campsiteId: "1"}));
 });
 
-test("overlapping legacy stays consume the offer", async () => {
+test("linked legacy stays consume the offer when they overlap", async () => {
   const f = fixture();
   await draw(f);
   f.rows["reservation/legacy"] = {
     accountId: "auth_a",
-    campsiteId: "1",
+    campsiteId: "2",
     bookedPeriodStart: timestamp(25),
     bookedPeriodEnd: timestamp(31),
     cancelled: false,
   };
 
-  await assert.rejects(f.confirmLotteryBooking(request("a", stay)),
+  const primaryStay = {...stay, campsiteId: "1"};
+  await assert.rejects(f.confirmLotteryBooking(request("a", primaryStay)),
       {
         code: "already-exists",
         message: "A reservation already exists for this offer.",

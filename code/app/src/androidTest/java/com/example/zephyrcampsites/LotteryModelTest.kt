@@ -17,6 +17,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -82,7 +83,14 @@ class LotteryModelTest {
         for (id in listOf(campsiteId, otherCampsiteId)) {
             await(
                 firestore.document("campsite/$id")
-                    .set(mapOf("id" to id, "ownerID" to ownerId))
+                    .set(
+                        mapOf(
+                            "id" to id,
+                            "ownerID" to ownerId,
+                            "bookingPeriodStart" to java.util.Date(futureBase),
+                            "bookingPeriodEnd" to java.util.Date(futureBase + 30 * day)
+                        )
+                    )
             )
         }
         model = LotteryModel(firestore, FirebaseFunctions.getInstance(session))
@@ -192,9 +200,14 @@ class LotteryModelTest {
         )
         waitForLottery("started-$suffix")
 
-        assertThrows(IllegalArgumentException::class.java) {
+        val error = awaitFailure(
             update("started-$suffix", bookingDayStart + day, bookingDayStart + 2 * day)
-        }
+        )
+        assertEquals(
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+            (error as? FirebaseFunctionsException)?.code
+        )
+        assertMessage(error, "locked after registration opens")
     }
 
     @Test
@@ -288,11 +301,12 @@ class LotteryModelTest {
     ): Task<Unit> {
         val result = TaskCompletionSource<Unit>()
         // Send the registration start the local copy holds, as the Edit Lottery screen does.
-        val localRegistrationStart = model.lotteries.first { it.id == lotteryId }.registrationStart
+        val localLottery = model.lotteries.first { it.id == lotteryId }
         model.updateLottery(
             lotteryId = lotteryId,
+            campsiteIds = localLottery.participatingCampsiteIds(),
             lotteryName = lotteryName,
-            registrationStart = localRegistrationStart,
+            registrationStart = localLottery.registrationStart,
             registrationEnd = registrationEnd,
             bookingStart = bookingStart,
             bookingEnd = bookingEnd,

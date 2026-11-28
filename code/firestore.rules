@@ -80,12 +80,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/lottery/$(lotteryId);
     }
 
-    function lotteryOwner(lottery) {
-      let campsiteId = lottery.get('campsiteId', '');
-      return validId(campsiteId) && exists(campsiteRecord(campsiteId)) ?
-        get(campsiteRecord(campsiteId)).data.get('ownerID', '') : '';
-    }
-
     function registrationRecord(lotteryId, accountId) {
       return /databases/$(database)/documents/waitingList/$(lotteryId + '_' + accountId);
     }
@@ -127,12 +121,10 @@ service cloud.firestore {
     match /lottery/{lotteryId} {
       allow read: if true;
       // Callables enforce the registration cutoff and serialize booking periods.
+      // The winner count changes only through saveLotterySettings, which locks it
+      // with server time once registration starts.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
         (validCountUpdate(lotteryId) ||
-          (verifiedAccount(lotteryOwner(resource.data)) && drawOpen(resource.data) &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'lotteryName', 'numberOfWinners', 'waitlistCapacity'
-            ])) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationEnd'])));
       allow delete: if notificationAdmin();
