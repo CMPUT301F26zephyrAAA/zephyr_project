@@ -1,6 +1,10 @@
-
+// Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Persists lottery settings and observes lottery records in Firestore.
 package com.example.zephyrcampsites
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestore
@@ -27,8 +31,12 @@ class LotteryModel(
 
     val lotteries = mutableStateListOf<Lottery>()
 
-    private val connector = FirebaseConnector("lottery", firestore)
+    var isLoading by mutableStateOf(true)
+        private set
+    var loadFailed by mutableStateOf(false)
+        private set
 
+    private val connector = FirebaseConnector("lottery", firestore)
     private var lotteryListener: ListenerRegistration? = null
 
     /**
@@ -104,88 +112,11 @@ class LotteryModel(
     }
 
 
-    /**
-     * Updates the number of winners before registration starts.
-     */
-    fun updateNumberOfWinners(lotteryId: String, newCount: Int) {
-        val lottery = lotteries.find { it.id == lotteryId }
-            ?: throw IllegalArgumentException("Lottery not found.")
-
-        // Winner count can only be changed before registration starts.
-        LotteryValidator().validateRegistrationNotStarted(
-            lottery.registrationStart,
-            System.currentTimeMillis()
-        )
-
-        // Check that the winner count is positive.
-        LotteryValidator().validateNumberOfWinners(newCount)
-
-        lottery.numberOfWinners = newCount
-
-        // Save the updated value to Firebase.
-        firestore
-            .collection("lottery")
-            .document(lotteryId)
-            .update("numberOfWinners", newCount)
-    }
-    /**
-     * Updates the waitlist capacity for a lottery.
-     */
-    fun updateWaitlistCapacity(lotteryId: String, newCapacity: Int?) {
-        val lottery = lotteries.find { it.id == lotteryId }
-            ?: throw IllegalArgumentException("Lottery not found.")
-
-        val lotteryRef = firestore.collection("lottery").document(lotteryId)
-
-        // Check the latest capacity and entrant count from Firebase.
-        firestore.runTransaction { transaction ->
-            val document = transaction.get(lotteryRef)
-
-            require(document.exists()) {
-                "Lottery not found."
-            }
-
-            val currentCount = document.getLong("entrantCount")
-                ?: throw IllegalStateException("Entrant count is missing.")
-
-            val oldCapacity = document.getLong("waitlistCapacity")?.toInt()
-
-            val registrationStart = document.getLong("registrationStart")
-                ?: throw IllegalStateException("Registration start is missing.")
-
-            val registrationStarted =
-                System.currentTimeMillis() >= registrationStart
-
-            // Check if the new capacity is allowed.
-            if (newCapacity != oldCapacity) {
-                LotteryCapacityValidator.validateCapacityUpdate(
-                    oldCapacity = oldCapacity,
-                    newCapacity = newCapacity,
-                    registrationStarted = registrationStarted,
-                    entrantCount = currentCount
-                )
-            }
-
-            // Save the new capacity.
-            transaction.update(lotteryRef, "waitlistCapacity", newCapacity)
-
-            true
-        }
-            .addOnSuccessListener {
-                // Update the local value after Firebase succeeds.
-                lottery.waitlistCapacity = newCapacity
-            }
-            .addOnFailureListener { exception ->
-                android.util.Log.e(
-                    "LotteryModel",
-                    "Failed to update waitlist capacity",
-                    exception
-                )
-            }
-    }
-
+    // AI citation. OpenAI Codex, US 02.04.06 lottery edit form, navigation and Firebase write, 2026-11-27 (Edmonton).
+    /** Saves listing settings after checking the current owner and registration cutoff. */
     fun updateLottery(
         lotteryId: String,
+        campsiteIds: List<String>,
         lotteryName: String,
         registrationStart: Long,
         registrationEnd: Long,
@@ -196,95 +127,12 @@ class LotteryModel(
         onSuccess: () -> Unit,
         onFailure: (Exception) -> Unit
     ) {
-        // Find the lottery that needs to be updated.
-        val lottery = lotteries.find { it.id == lotteryId }
-            ?: throw IllegalArgumentException("Lottery not found.")
-
-        val now = System.currentTimeMillis()
-
-        // Check the lottery name.
-        require(lotteryName.isNotBlank()) {
-            "Lottery name cannot be empty."
-        }
-
-        // Registration dates cannot be changed after registration starts.
-        require(
-            now < lottery.registrationStart ||
-                    (registrationStart == lottery.registrationStart &&
-                            registrationEnd == lottery.registrationEnd)
-        ) {
-            "Registration period cannot be changed after registration starts."
-        }
-
-        // Booking dates cannot be changed after registration starts.
-        require(
-            now < lottery.registrationStart ||
-                    (bookingStart == lottery.bookingStart &&
-                            bookingEnd == lottery.bookingEnd)
-        ) {
-            "Booking period cannot be changed after registration starts."
-        }
-
-        // Check that the registration period is valid.
-        require(registrationStart < registrationEnd) {
-            "Invalid registration period."
-        }
-
-        // A changed registration start date must be in the future.
-        if (registrationStart != lottery.registrationStart) {
-            require(registrationStart > now) {
-                "Registration start must be in the future."
-            }
-        }
-
-        // Registration must finish before booking begins.
-        LotteryValidator().validateRegistrationBeforeBooking(
-            registrationEnd,
-            bookingStart
-        )
-
-        require(registrationEnd < bookingStart && bookingStart < bookingEnd) {
-            "Booking must start after registration ends and end after it starts."
-        }
-
-        // Check that a newly changed booking start is in the future.
-        if (bookingStart != lottery.bookingStart) {
-            require(bookingStart > System.currentTimeMillis()) {
-                "Booking start must be in the future."
-            }
-        }
-
-        // Check for overlapping booking periods on the same campsite.
-        lotteries
-            .filter { other ->
-                other.id != lotteryId &&
-                        other.participatingCampsiteIds().any { it in lottery.participatingCampsiteIds() }
-            }
-            .forEach { other ->
-                LotteryValidator().validateNoBookingOverlap(
-                    bookingStart,
-                    bookingEnd,
-                    other.bookingStart,
-                    other.bookingEnd
-                )
-            }
-
-        // Winner count can only be changed before registration starts.
-        if (numberOfWinners != lottery.numberOfWinners) {
-            LotteryValidator().validateRegistrationNotStarted(
-                lottery.registrationStart,
-                now
-            )
-        }
-
-        // Check that the winner count is valid.
-        LotteryValidator().validateNumberOfWinners(numberOfWinners)
-
-
+        require(campsiteIds.isNotEmpty()) { "Select at least one campsite." }
         functions.getHttpsCallable("saveLotterySettings")
             .call(
                 mapOf(
                     "lotteryId" to lotteryId,
+                    "campsiteIds" to campsiteIds,
                     "lotteryName" to lotteryName,
                     "registrationStart" to registrationStart,
                     "registrationEnd" to registrationEnd,
@@ -310,7 +158,10 @@ class LotteryModel(
         lotteryListener = connector.initializeListener(
             localList = lotteries,
             type = Lottery::class.java,
+            waitForServerWhenEmpty = true,
             onError = { error ->
+                loadFailed = true
+                isLoading = false
                 android.util.Log.e(
                     "LotteryModel",
                     "Failed to load lotteries",
@@ -318,6 +169,8 @@ class LotteryModel(
                 )
             },
             onSuccess = {
+                loadFailed = false
+                isLoading = false
                 android.util.Log.d(
                     "LotteryModel",
                     "Lotteries loaded successfully"

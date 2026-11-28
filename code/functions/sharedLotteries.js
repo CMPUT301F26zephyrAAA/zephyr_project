@@ -1,6 +1,7 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-// Saves lottery periods and winning reservations in transactions.
-// OpenAI, Codex, US 02.04.02, shared lottery transactions, 2026-11-27.
+// Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Persists lottery periods and winning reservations in server transactions.
+// OpenAI, Codex, 2026-11-27. US 02.04.02 lottery and booking transactions.
 const {createHash} = require("node:crypto");
 
 const validId = (value) => typeof value === "string" &&
@@ -20,7 +21,7 @@ function usesLotteryOffer(booking, lotteryId, lottery) {
   }
   const start = booking.get("bookedPeriodStart")?.toMillis?.();
   const end = booking.get("bookedPeriodEnd")?.toMillis?.();
-  return booking.get("campsiteId") === lottery.campsiteId &&
+  return sitesFor(lottery).includes(booking.get("campsiteId")) &&
     booking.get("cancelled") !== true && start < end &&
     overlaps(start, end, lottery.bookingStart, lottery.bookingEnd);
 }
@@ -105,7 +106,7 @@ function sharedLotteryHandlers(db, {
     const dates = [
       registrationStart, registrationEnd, bookingStart, bookingEnd,
     ];
-    if (!validId(lotteryId) || !lotteryName ||
+    if (!validId(lotteryId) || !lotteryName || lotteryName.length > 200 ||
         !dates.every((value) => Number.isSafeInteger(value) && value > 0 &&
           value <= 253402300799999) ||
         !(registrationStart < registrationEnd &&
@@ -126,14 +127,22 @@ function sharedLotteryHandlers(db, {
       const ref = lotteries.doc(lotteryId);
       const saved = await transaction.get(ref);
       const current = saved.data();
+      if (data.create !== true && !current) {
+        fail("not-found", "Lottery not found.");
+      }
+      const previousIds = current ? sitesFor(current) : [];
       const ids = data.create === true ? data.campsiteIds :
-        current && sitesFor(current);
+        data.campsiteIds ?? previousIds;
       if (!Array.isArray(ids) || !ids.length || !ids.every(validId) ||
           new Set(ids).size !== ids.length || ids.length > 100) {
         fail("invalid-argument", "Select up to 100 distinct campsites.");
       }
+      const affectedIds = [...new Set([...previousIds, ...ids])];
+      if (!affectedIds.every(validId)) {
+        fail("failed-precondition", "The lottery has an invalid campsite.");
+      }
       const sites = await transaction.getAll(
-          ...ids.map((id) => campsites.doc(id)),
+          ...affectedIds.map((id) => campsites.doc(id)),
       );
       if (sites.some((site) => site.get("ownerID") !== accountId)) {
         fail("permission-denied", "You must own every participating campsite.");
@@ -149,25 +158,36 @@ function sharedLotteryHandlers(db, {
         fail("already-exists", "This lottery already exists.");
       }
 
+      const sitesChanged = ids.length !== previousIds.length ||
+        ids.some((id) => !previousIds.includes(id));
       if (current) {
+        if (now() >= current.registrationEnd) {
+          fail("failed-precondition",
+              "Lottery has already finished. Cannot edit details.");
+        }
         if (current.drawCompleted ||
             !["PENDING", undefined].includes(current.drawStatus)) {
           fail("failed-precondition", "The draw has already started.");
         }
         const started = now() >= current.registrationStart;
-        if (started && ["registrationStart", "registrationEnd", "bookingStart",
-          "bookingEnd", "numberOfWinners"]
-            .some((key) => current[key] !== settings[key])) {
-          fail("failed-precondition",
-              "The dates and winner count are locked after registration " +
-              "opens.");
-        }
+        const datesChanged = [
+          "registrationStart", "registrationEnd", "bookingStart", "bookingEnd",
+        ].some((key) => current[key] !== settings[key]);
+        const savedWinners = current.numberOfWinners ?? 1;
+        const winnersChanged = savedWinners !== numberOfWinners;
         const oldCapacity = current.waitlistCapacity ?? null;
+        if (started && (datesChanged || winnersChanged ||
+          sitesChanged || oldCapacity !== waitlistCapacity)) {
+          fail("failed-precondition",
+              "Lottery settings are locked after registration opens.");
+        }
+        if (started) {
+          transaction.update(ref, {lotteryName});
+          return {lotteryId};
+        }
         if (oldCapacity !== waitlistCapacity &&
-            ((waitlistCapacity !== null &&
-                waitlistCapacity < current.entrantCount) ||
-             (started && (oldCapacity === null || waitlistCapacity === null ||
-               waitlistCapacity <= oldCapacity)))) {
+            waitlistCapacity !== null &&
+            waitlistCapacity < (current.entrantCount ?? 0)) {
           fail("failed-precondition",
               "The waitlist capacity cannot be changed to that value.");
         }
@@ -177,9 +197,24 @@ function sharedLotteryHandlers(db, {
         fail("invalid-argument", "Registration must start in the future.");
       }
 
-      if (!current || current.bookingStart !== bookingStart ||
-          current.bookingEnd !== bookingEnd) {
-        const locks = await lockSites(transaction, ids);
+      for (const site of sites) {
+        if (!ids.includes(site.id)) {
+          continue;
+        }
+        const availableStart = site.get("bookingPeriodStart")?.toMillis?.();
+        const availableEnd = site.get("bookingPeriodEnd")?.toMillis?.();
+        if (!Number.isFinite(availableStart) ||
+            !Number.isFinite(availableEnd) ||
+            bookingStart < availableStart || bookingEnd > availableEnd) {
+          fail("failed-precondition",
+              "Booking must fit each selected campsite's availability.");
+        }
+      }
+
+      if (!current || sitesChanged ||
+        current.bookingStart !== bookingStart ||
+        current.bookingEnd !== bookingEnd) {
+        const locks = await lockSites(transaction, affectedIds);
         const candidates = await transaction.get(
             lotteries.where("bookingEnd", ">=", bookingStart),
         );
@@ -197,7 +232,8 @@ function sharedLotteryHandlers(db, {
       }
 
       if (current) {
-        transaction.update(ref, settings);
+        transaction.update(ref, sitesChanged ?
+          {...settings, campsiteId: ids[0], campsiteIds: ids} : settings);
       } else {
         transaction.create(ref, {...settings, id: lotteryId,
           campsiteId: ids[0], campsiteIds: ids, entrantCount: 0,
