@@ -1289,6 +1289,18 @@ test("admin owner revocation preserves records and blocks new owner activity",
       const audit = db.doc("ownerRemovalAudit/" + revokedOwner.accountId);
       const marker = "revokedCampsiteOwners/" + revokedOwner.accountId;
       const now = Date.now();
+      const request = {
+        ownerId: revokedOwner.accountId,
+        reason: "Policy violation",
+      };
+      const withoutSites = await call("removeOwnerPrivileges", admin, request);
+      assert.equal(withoutSites.error.status, "FAILED_PRECONDITION");
+      const profile = db.doc("accounts/" + revokedOwner.accountId);
+      const beforeRemoval = await profile.get();
+      assert.notEqual(beforeRemoval.get("ownerPrivilegesRevoked"), true);
+      assert.equal((await audit.get()).exists, false);
+      assert.equal((await db.doc(marker).get()).exists, false);
+
       await site.set({ownerID: revokedOwner.accountId});
       await lottery.set({
         campsiteId: site.id,
@@ -1306,10 +1318,6 @@ test("admin owner revocation preserves records and blocks new owner activity",
       const joined = await registration(reviewer, 1, true, lottery.id);
       assert.equal(joined.status, 200);
 
-      const request = {
-        ownerId: revokedOwner.accountId,
-        reason: "Policy violation",
-      };
       assert.equal(
           (await call("removeOwnerPrivileges", reviewer, request)).error.status,
           "PERMISSION_DENIED",

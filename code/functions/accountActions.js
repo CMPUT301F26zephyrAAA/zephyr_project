@@ -99,6 +99,14 @@ module.exports = (db) => {
             "failed-precondition", "This profile is not a registered owner.",
         );
       }
+      const ownedSites = await transaction.get(
+          campsites.where("ownerID", "==", ownerId).limit(1),
+      );
+      if (ownedSites.empty) {
+        throw new HttpsError(
+            "failed-precondition", "This profile has no registered campsites.",
+        );
+      }
       transaction.update(owner.ref, {ownerPrivilegesRevoked: true});
       transaction.create(revoked.ref, {revoked: true});
       transaction.create(db.collection("ownerRemovalAudit").doc(ownerId), {

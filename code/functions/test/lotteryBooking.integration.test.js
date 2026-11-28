@@ -350,7 +350,7 @@ test("keeps winner reservations inside the booking period", async () => {
   assert.ok(inside.result, JSON.stringify(inside));
 });
 
-test("rules deny direct lottery creates and date changes", async () => {
+test("direct lottery edits enforce the registration cutoff", async () => {
   const site = await campsite();
   const owner = users.owner;
   const created = await fetch(`${firestore}/lottery/direct-${randomUUID()}`, {
@@ -377,6 +377,22 @@ test("rules deny direct lottery creates and date changes", async () => {
     registrationEnd: values.bookingEnd + day,
   })).status, 403);
   assert.equal((await patch(owner, path, {
+    numberOfWinners: values.numberOfWinners + 1,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
+    waitlistCapacity: 50,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
     lotteryName: "Renamed directly",
+  })).status, 200);
+
+  const unopenedLottery = await seed({
+    campsiteId: site,
+    campsiteIds: [site],
+    ...settings(),
+  });
+  assert.equal((await patch(owner, `lottery/${unopenedLottery}`, {
+    numberOfWinners: 2,
+    waitlistCapacity: 50,
   })).status, 200);
 });
