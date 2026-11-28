@@ -6,13 +6,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
 
+// AI Citation [AI-42]
+// Anthropic, Claude Code assisted with making Firestore and Functions
+// injectable for emulator tests and stopping the listener.
+// AI usage and citation documented in the team AI Documentation.
 /**
  * Manages campsite lotteries and connects them to Firebase.
+ *
+ * @param firestore Database used for lotteries. Tests pass a local emulator instance.
+ * @param functions Cloud Functions used to save lotteries. Tests pass a local emulator instance.
+ * @property lotteries Local copy of the lottery collection, updated by a snapshot listener.
  */
-class LotteryModel : ObservableModel<LotteryModel>() {
+class LotteryModel(
+    private val firestore: FirebaseFirestore = Firebase.firestore,
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
+) : ObservableModel<LotteryModel>() {
 
     val lotteries = mutableStateListOf<Lottery>()
 
@@ -21,7 +36,8 @@ class LotteryModel : ObservableModel<LotteryModel>() {
     var loadFailed by mutableStateOf(false)
         private set
 
-    private val connector = FirebaseConnector("lottery")
+    private val connector = FirebaseConnector("lottery", firestore)
+    private var lotteryListener: ListenerRegistration? = null
 
     /**
      * Creates a lottery for a campsite.
@@ -75,7 +91,7 @@ class LotteryModel : ObservableModel<LotteryModel>() {
 
         // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
         val lotteryId = UUID.randomUUID().toString()
-        FirebaseFunctions.getInstance().getHttpsCallable("saveLotterySettings")
+        functions.getHttpsCallable("saveLotterySettings")
             .call(
                 mapOf(
                     "create" to true,
@@ -112,7 +128,7 @@ class LotteryModel : ObservableModel<LotteryModel>() {
         onFailure: (Exception) -> Unit
     ) {
         require(campsiteIds.isNotEmpty()) { "Select at least one campsite." }
-        FirebaseFunctions.getInstance().getHttpsCallable("saveLotterySettings")
+        functions.getHttpsCallable("saveLotterySettings")
             .call(
                 mapOf(
                     "lotteryId" to lotteryId,
@@ -130,8 +146,16 @@ class LotteryModel : ObservableModel<LotteryModel>() {
             .addOnFailureListener { onFailure(it) }
     }
 
+    /**
+     * Stops the lottery snapshot listener.
+     */
+    fun stopListening() {
+        lotteryListener?.remove()
+        lotteryListener = null
+    }
+
     init {
-        connector.initializeListener(
+        lotteryListener = connector.initializeListener(
             localList = lotteries,
             type = Lottery::class.java,
             waitForServerWhenEmpty = true,
