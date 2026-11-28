@@ -49,6 +49,7 @@ import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
 private val AvailableReservationDateColor = Color(0xFFE8F2E6)
+private val CheckoutReservationDateColor = Color(0xFFCDE9D2)
 private val BookedReservationDateColor = Color(0xFFF9DEDC)
 private val BlockedReservationDateColor = Color(0xFFE2E2E2)
 private val SelectedReservationDateColor = Color(0xFF2F6841)
@@ -119,12 +120,12 @@ internal object LotteryBookingPickerController {
         timeZone: TimeZone,
         nowMillis: Long = System.currentTimeMillis()
     ): Set<Long> {
-        val today = dayStartMillis(nowMillis, timeZone)
+        val firstFutureDay = nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone)
         return buildSet {
             for (day in 1..daysInMonth(month, timeZone)) {
                 val start = dayStartMillis(month, day, timeZone)
                 val end = nextDayStart(start, timeZone)
-                if (start >= today &&
+                if (start >= firstFutureDay &&
                     start >= availability.bookingStartMillis &&
                     end <= availability.bookingEndMillis &&
                     availability.bookedPeriods.none { period ->
@@ -134,6 +135,61 @@ internal object LotteryBookingPickerController {
                     add(start)
                 }
             }
+        }
+    }
+
+    /**
+     * Returns valid exclusive checkout dates after the selected check-in date.
+     *
+     * A checkout boundary can be booked or outside the check-in range because no
+     * stay occupies that date. It only needs every preceding night to be free.
+     */
+    fun availableCheckoutDayStarts(
+        month: ReservationBookingMonth,
+        checkInMillis: Long,
+        availability: LotteryBookingAvailability,
+        timeZone: TimeZone,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Set<Long> {
+        if (checkInMillis <= 0L) {
+            return emptySet()
+        }
+        return buildSet {
+            for (day in 1..daysInMonth(month, timeZone)) {
+                val checkout = dayStartMillis(month, day, timeZone)
+                if (checkout > checkInMillis && isAvailableStay(
+                        checkInMillis,
+                        checkout,
+                        availability,
+                        timeZone,
+                        nowMillis
+                    )
+                ) {
+                    add(checkout)
+                }
+            }
+        }
+    }
+
+    /** Returns whether there is at least one future night that the entrant can book. */
+    fun hasAnyAvailableCheckIn(
+        availability: LotteryBookingAvailability,
+        timeZone: TimeZone,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (availability.bookingStartMillis >= availability.bookingEndMillis) {
+            return false
+        }
+        var month = monthFor(availability.bookingStartMillis, timeZone)
+        val finalMonth = monthFor(availability.bookingEndMillis, timeZone)
+        while (true) {
+            if (availableDayStarts(month, availability, timeZone, nowMillis).isNotEmpty()) {
+                return true
+            }
+            if (month == finalMonth) {
+                return false
+            }
+            month = shiftMonth(month, 1)
         }
     }
 
@@ -151,7 +207,7 @@ internal object LotteryBookingPickerController {
         var night = checkInMillis
         while (night < checkoutMillis) {
             val nextNight = nextDayStart(night, timeZone)
-            if (night < dayStartMillis(nowMillis, timeZone) ||
+            if (night < nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone) ||
                 night < availability.bookingStartMillis ||
                 nextNight > availability.bookingEndMillis ||
                 availability.bookedPeriods.any { period ->
@@ -179,6 +235,7 @@ internal fun LotteryBookingPicker(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
+    otherCampsiteNames: List<String> = emptyList(),
     onConfirmed: () -> Unit,
     onDecline: () -> Unit
 ) {
@@ -197,6 +254,7 @@ internal fun LotteryBookingPicker(
             lottery = lottery,
             campsite = campsite,
             controller = controller,
+            otherCampsiteNames = otherCampsiteNames,
             onDismiss = { open = false },
             onConfirmed = {
                 open = false
@@ -216,6 +274,7 @@ private fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
+    otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
     onConfirmed: () -> Unit,
     onDecline: () -> Unit
@@ -227,11 +286,6 @@ private fun ReservationDateSelectionDialog(
     var loading by remember(lottery.id, campsite.id) { mutableStateOf(true) }
     var error by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
-    var checkInMillis by remember(lottery.id, campsite.id) { mutableLongStateOf(0L) }
-    var checkoutMillis by remember(lottery.id, campsite.id) { mutableLongStateOf(0L) }
-    var visibleMonth by remember(lottery.id, campsite.id) {
-        mutableStateOf(LotteryBookingPickerController.monthFor(lottery.bookingStart, timeZone))
-    }
 
     fun refreshAvailability() {
         controller.getBookingAvailability(
@@ -271,21 +325,6 @@ private fun ReservationDateSelectionDialog(
     }
 
     val currentAvailability = availability
-    val availableDays = currentAvailability?.let {
-        LotteryBookingPickerController.availableDayStarts(visibleMonth, it, timeZone)
-    }.orEmpty()
-    val hasAnyAvailableDate = currentAvailability?.let {
-        var month = LotteryBookingPickerController.monthFor(it.bookingStartMillis, timeZone)
-        val finalMonth = LotteryBookingPickerController.monthFor(it.bookingEndMillis, timeZone)
-        while (month != finalMonth) {
-            if (LotteryBookingPickerController.availableDayStarts(month, it, timeZone).isNotEmpty()) {
-                return@let true
-            }
-            month = LotteryBookingPickerController.shiftMonth(month, 1)
-        }
-        LotteryBookingPickerController.availableDayStarts(month, it, timeZone).isNotEmpty()
-    } ?: false
-    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
     Dialog(
         onDismissRequest = { if (!confirming) onDismiss() },
@@ -329,82 +368,14 @@ private fun ReservationDateSelectionDialog(
                     }
                 }
 
-                !hasAnyAvailableDate -> {
-                    NoAvailableDates(onDecline = onDecline)
-                }
-
                 else -> {
-                    val isSelectionComplete = checkInMillis > 0L && checkoutMillis > checkInMillis &&
-                        LotteryBookingPickerController.isAvailableStay(
-                            checkInMillis,
-                            checkoutMillis,
-                            currentAvailability,
-                            timeZone
-                        )
-                    Text("Choose check-in and check-out dates. Booked and owner-blocked dates are unavailable.")
-                    ReservationMonthHeader(
-                        visibleMonth = visibleMonth,
-                        timeZone = timeZone,
-                        onPreviousMonth = {
-                            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, -1)
-                        },
-                        onNextMonth = {
-                            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, 1)
-                        }
-                    )
-                    ReservationCalendar(
-                        month = visibleMonth,
-                        availableDays = availableDays,
+                    ReservationDateSelectionContent(
                         availability = currentAvailability,
-                        checkInMillis = checkInMillis,
-                        checkoutMillis = checkoutMillis,
                         timeZone = timeZone,
-                        onSelectDay = { selectedDay ->
-                            when {
-                                checkInMillis == 0L || checkoutMillis > 0L -> {
-                                    checkInMillis = selectedDay
-                                    checkoutMillis = 0L
-                                    error = null
-                                }
-
-                                selectedDay <= checkInMillis -> {
-                                    checkInMillis = selectedDay
-                                    checkoutMillis = 0L
-                                    error = null
-                                }
-
-                                LotteryBookingPickerController.isAvailableStay(
-                                    checkInMillis,
-                                    selectedDay,
-                                    currentAvailability,
-                                    timeZone
-                                ) -> {
-                                    checkoutMillis = selectedDay
-                                    error = null
-                                }
-
-                                else -> {
-                                    checkInMillis = selectedDay
-                                    checkoutMillis = 0L
-                                    error = "Choose a continuous range of available dates."
-                                }
-                            }
-                        }
-                    )
-                    ReservationLegend()
-                    if (checkInMillis > 0L) {
-                        Text(
-                            if (checkoutMillis > checkInMillis) {
-                                "Check-in: ${dateFormat.format(checkInMillis)}\n" +
-                                    "Check-out: ${dateFormat.format(checkoutMillis)}"
-                            } else {
-                                "Check-in: ${dateFormat.format(checkInMillis)}\nSelect a check-out date."
-                            }
-                        )
-                    }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    Button(
-                        onClick = {
+                        otherCampsiteNames = otherCampsiteNames,
+                        confirming = confirming,
+                        confirmationError = error,
+                        onConfirm = { checkInMillis, checkoutMillis ->
                             confirming = true
                             error = null
                             controller.checkOrConfirmBooking(
@@ -421,24 +392,135 @@ private fun ReservationDateSelectionDialog(
                                 }
                             )
                         },
-                        enabled = isSelectionComplete && !confirming,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (confirming) "Confirming…" else "Confirm Reservation")
-                    }
-                    OutlinedButton(
-                        onClick = onDecline,
-                        enabled = !confirming,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Decline")
-                    }
+                        onDecline = onDecline
+                    )
                 }
             }
             if (currentAvailability != null && loading) {
                 Text("Updating availability…", style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+}
+
+/** Renders a testable calendar state once Firebase has supplied availability. */
+@Composable
+internal fun ReservationDateSelectionContent(
+    availability: LotteryBookingAvailability,
+    timeZone: TimeZone,
+    otherCampsiteNames: List<String> = emptyList(),
+    confirming: Boolean = false,
+    confirmationError: String? = null,
+    nowMillis: Long = System.currentTimeMillis(),
+    onConfirm: (Long, Long) -> Unit,
+    onDecline: () -> Unit
+) {
+    var checkInMillis by remember(availability) { mutableLongStateOf(0L) }
+    var checkoutMillis by remember(availability) { mutableLongStateOf(0L) }
+    var visibleMonth by remember(availability.bookingStartMillis, availability.bookingEndMillis) {
+        mutableStateOf(LotteryBookingPickerController.monthFor(availability.bookingStartMillis, timeZone))
+    }
+    val checkInDays = LotteryBookingPickerController.availableDayStarts(
+        visibleMonth,
+        availability,
+        timeZone,
+        nowMillis
+    )
+    val choosingCheckout = checkInMillis > 0L && checkoutMillis == 0L
+    val checkoutDays = if (choosingCheckout) {
+        LotteryBookingPickerController.availableCheckoutDayStarts(
+            visibleMonth,
+            checkInMillis,
+            availability,
+            timeZone,
+            nowMillis
+        )
+    } else {
+        emptySet()
+    }
+    val isSelectionComplete = checkInMillis > 0L && checkoutMillis > checkInMillis &&
+        LotteryBookingPickerController.isAvailableStay(
+            checkInMillis,
+            checkoutMillis,
+            availability,
+            timeZone,
+            nowMillis
+        )
+    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+
+    if (!LotteryBookingPickerController.hasAnyAvailableCheckIn(availability, timeZone, nowMillis)) {
+        NoAvailableDates(otherCampsiteNames, onDecline)
+        return
+    }
+
+    Text(
+        if (choosingCheckout) {
+            "Choose a check-out date. A booked date can still be a valid check-out boundary."
+        } else {
+            "Choose a check-in date. Booked and owner-blocked dates are unavailable."
+        }
+    )
+    ReservationMonthHeader(
+        visibleMonth = visibleMonth,
+        timeZone = timeZone,
+        onPreviousMonth = {
+            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, -1)
+        },
+        onNextMonth = {
+            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, 1)
+        }
+    )
+    ReservationCalendar(
+        month = visibleMonth,
+        checkInDays = checkInDays,
+        checkoutDays = checkoutDays,
+        choosingCheckout = choosingCheckout,
+        availability = availability,
+        checkInMillis = checkInMillis,
+        checkoutMillis = checkoutMillis,
+        timeZone = timeZone,
+        onSelectDay = { selectedDay ->
+            if (choosingCheckout) {
+                checkoutMillis = selectedDay
+            } else {
+                checkInMillis = selectedDay
+                checkoutMillis = 0L
+            }
+        }
+    )
+    ReservationLegend()
+    if (checkInMillis > 0L) {
+        Text(
+            if (checkoutMillis > checkInMillis) {
+                "Check-in: ${dateFormat.format(checkInMillis)}\n" +
+                    "Check-out: ${dateFormat.format(checkoutMillis)}"
+            } else {
+                "Check-in: ${dateFormat.format(checkInMillis)}\nSelect a check-out date."
+            }
+        )
+    }
+    if (choosingCheckout) {
+        TextButton(onClick = {
+            checkInMillis = 0L
+            checkoutMillis = 0L
+        }) {
+            Text("Change check-in date")
+        }
+    }
+    confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Button(
+        onClick = { onConfirm(checkInMillis, checkoutMillis) },
+        enabled = isSelectionComplete && !confirming,
+        modifier = Modifier.fillMaxWidth().testTag("ConfirmReservation")
+    ) {
+        Text(if (confirming) "Confirming…" else "Confirm Reservation")
+    }
+    OutlinedButton(
+        onClick = onDecline,
+        enabled = !confirming,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Decline")
     }
 }
 
@@ -465,7 +547,9 @@ private fun ReservationMonthHeader(
 @Composable
 private fun ReservationCalendar(
     month: ReservationBookingMonth,
-    availableDays: Set<Long>,
+    checkInDays: Set<Long>,
+    checkoutDays: Set<Long>,
+    choosingCheckout: Boolean,
     availability: LotteryBookingAvailability,
     checkInMillis: Long,
     checkoutMillis: Long,
@@ -493,7 +577,9 @@ private fun ReservationCalendar(
                     Spacer(modifier = Modifier.weight(1f).height(46.dp))
                 } else {
                     val dayStart = LotteryBookingPickerController.dayStartMillis(month, dayOfMonth, timeZone)
-                    val isAvailable = dayStart in availableDays
+                    val isCheckInDay = dayStart in checkInDays
+                    val isCheckoutDay = dayStart in checkoutDays
+                    val isSelectable = if (choosingCheckout) isCheckoutDay else isCheckInDay
                     val isBooked = availability.bookedPeriods.any { period ->
                         dayStart < period.endMillis && period.startMillis <
                             LotteryBookingPickerController.dayStartMillis(
@@ -508,7 +594,8 @@ private fun ReservationCalendar(
                             dayStart > checkInMillis && dayStart < checkoutMillis)
                     val color = when {
                         isSelected -> SelectedReservationDateColor
-                        isAvailable -> AvailableReservationDateColor
+                        isCheckoutDay -> CheckoutReservationDateColor
+                        isCheckInDay -> AvailableReservationDateColor
                         isBooked -> BookedReservationDateColor
                         else -> BlockedReservationDateColor
                     }
@@ -519,7 +606,7 @@ private fun ReservationCalendar(
                             .padding(2.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(color)
-                            .clickable(enabled = isAvailable) { onSelectDay(dayStart) }
+                            .clickable(enabled = isSelectable) { onSelectDay(dayStart) }
                             .testTag("ReservationDate_$dayStart"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -542,7 +629,9 @@ private fun ReservationLegend() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ReservationLegendItem("Available", AvailableReservationDateColor)
+        ReservationLegendItem("Check-in", AvailableReservationDateColor)
+        Spacer(modifier = Modifier.width(12.dp))
+        ReservationLegendItem("Check-out", CheckoutReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
         ReservationLegendItem("Booked", BookedReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
@@ -564,7 +653,7 @@ private fun ReservationLegendItem(label: String, color: Color) {
 }
 
 @Composable
-private fun NoAvailableDates(onDecline: () -> Unit) {
+private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -579,7 +668,11 @@ private fun NoAvailableDates(onDecline: () -> Unit) {
             textAlign = TextAlign.Center
         )
         Text(
-            "You can no longer make a reservation for this lottery.",
+            if (otherCampsiteNames.isEmpty()) {
+                "You can no longer make a reservation for this lottery."
+            } else {
+                "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
+            },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall
         )

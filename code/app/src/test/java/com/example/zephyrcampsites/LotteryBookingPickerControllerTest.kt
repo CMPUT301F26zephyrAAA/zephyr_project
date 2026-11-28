@@ -57,4 +57,50 @@ class LotteryBookingPickerControllerTest {
             )
         )
     }
+
+    @Test
+    fun checkoutCanBeBookedWhenTheStayEndsBeforeIt() {
+        val availability = LotteryBookingAvailability(
+            bookingStartMillis = day(10),
+            bookingEndMillis = day(18),
+            bookedPeriods = listOf(BookedReservationPeriod(day(12), day(14)))
+        )
+
+        val checkInDays = LotteryBookingPickerController.availableDayStarts(
+            december, availability, utc, day(1)
+        )
+        val checkoutDays = LotteryBookingPickerController.availableCheckoutDayStarts(
+            december, day(10), availability, utc, day(1)
+        )
+
+        assertFalse(day(12) in checkInDays)
+        assertTrue(day(12) in checkoutDays)
+        assertFalse(day(13) in checkoutDays)
+    }
+
+    @Test
+    fun todayCannotStartAStayAndAnInvalidPeriodHasNoDates() {
+        val futureAvailability = LotteryBookingAvailability(
+            bookingStartMillis = day(10),
+            bookingEndMillis = day(13),
+            bookedPeriods = emptyList()
+        )
+        val invalidAvailability = LotteryBookingAvailability(
+            bookingStartMillis = day(20),
+            bookingEndMillis = day(10),
+            bookedPeriods = emptyList()
+        )
+
+        val availableDays = LotteryBookingPickerController.availableDayStarts(
+            december, futureAvailability, utc, day(10)
+        )
+
+        assertFalse(day(10) in availableDays)
+        assertTrue(day(11) in availableDays)
+        assertFalse(
+            LotteryBookingPickerController.hasAnyAvailableCheckIn(
+                invalidAvailability, utc, day(1)
+            )
+        )
+    }
 }

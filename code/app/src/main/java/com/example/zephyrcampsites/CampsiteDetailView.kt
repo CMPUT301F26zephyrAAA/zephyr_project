@@ -661,6 +661,10 @@ class CampsiteDetailView {
                                             lottery = lottery,
                                             campsite = campsite,
                                             controller = reservationOfferController,
+                                            otherCampsiteNames = lottery.participatingCampsiteIds()
+                                                .filter { it != campsite.id }
+                                                .map { lotteryCampsiteNames[it] ?: it }
+                                                .distinct(),
                                             onConfirmed = { justConfirmed = true },
                                             onDecline = { showDeclineConfirmation = true }
                                         )
