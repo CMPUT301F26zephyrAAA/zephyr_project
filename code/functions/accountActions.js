@@ -1,7 +1,7 @@
 // Verified profile access, lottery declines, and campsite feedback.
 // AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, 2026-11-27.
 // See the team AI Documentation Google Doc.
-// Hiral - [AI-10] OpenAI ChatGPT Add admin removal flow
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");

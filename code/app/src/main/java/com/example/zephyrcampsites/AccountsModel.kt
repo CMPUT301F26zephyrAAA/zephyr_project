@@ -1,4 +1,4 @@
-// Hiral - [AI-10] OpenAI ChatGPT Add admin removal flow
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 // Reads accounts and coordinates authenticated profile creation and updates.
 package com.example.zephyrcampsites
 import com.google.firebase.Firebase

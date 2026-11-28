@@ -2,7 +2,7 @@
 // OpenAI, ChatGPT assisted with entrant eligibility validation,
 // interrupted draw recovery, scheduling, and failure handling.
 // AI usage and citations documented in the GitHub Wiki.
-// Hiral - [AI-10] OpenAI ChatGPT Add admin removal flow
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");

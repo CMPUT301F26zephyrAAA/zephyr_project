@@ -1,4 +1,4 @@
-// Hiral - [AI-10] OpenAI ChatGPT Add admin removal flow
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 // Builds the role selector and the available actions for each app mode.
 package com.example.zephyrcampsites
 

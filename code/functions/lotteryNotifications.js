@@ -3,7 +3,7 @@
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27.
 // Generated the delivery and authorization code.
 // See the team's AI documentation.
-// Hiral - [AI-10] OpenAI ChatGPT Add admin removal flow
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {error: logError} = require("firebase-functions/logger");
 const {FieldValue} = require("firebase-admin/firestore");
