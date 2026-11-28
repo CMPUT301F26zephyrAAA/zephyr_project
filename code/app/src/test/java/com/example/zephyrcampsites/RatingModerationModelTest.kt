@@ -25,6 +25,7 @@ import org.junit.Test
 import org.mockito.Mockito.*
 
 // Hiral - [AI-05] OpenAI, ChatGPT, Testing Admin Rating Deletion.
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 /**
  * Local JUnit tests for admin rating moderation.
  *

@@ -1,4 +1,3 @@
-// Shows campsite feedback and confirms admin moderation actions.
 package com.example.zephyrcampsites
 
 import androidx.activity.compose.BackHandler
@@ -15,7 +14,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-// Hiral - [AI-03] OpenAI, ChatGPT, US-03.09.01
+// Hiral - [AI-03] OpenAI, ChatGPT, US-03.09.01.
+// Shows campsite feedback and confirms admin moderation actions.
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 /**
  * Displays a list of ratings and reviews for a campsite.
  *

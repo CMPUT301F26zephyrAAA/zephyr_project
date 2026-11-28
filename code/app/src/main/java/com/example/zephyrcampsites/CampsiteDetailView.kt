@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 // status display and decline confirmation UI.
 // AI usage and citation documented in the GitHub Wiki.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 
 import android.content.Intent
 import androidx.compose.foundation.Image

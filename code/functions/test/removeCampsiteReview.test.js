@@ -1,5 +1,6 @@
 // Tests the review moderation callable with a fake Firestore transaction.
 // OpenAI, Codex, US 03.10.01 review moderation tests, 2026-11-28.
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {FieldValue} = require("firebase-admin/firestore");

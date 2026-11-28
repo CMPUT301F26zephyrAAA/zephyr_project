@@ -259,6 +259,7 @@ class RatingModel(
     }
 
     // OpenAI, Codex, US 03.10.01 review moderation, 2026-11-28.
+    // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
     /**
      * Removes the selected written review through the admin-only callable.
      *
