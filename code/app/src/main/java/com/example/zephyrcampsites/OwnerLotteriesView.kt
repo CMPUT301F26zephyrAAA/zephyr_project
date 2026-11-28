@@ -36,6 +36,8 @@ internal fun OwnerLotteriesView(
     accountId: String,
     lotteries: List<Lottery>,
     canCreateLottery: Boolean,
+    isLoading: Boolean = false,
+    loadFailed: Boolean = false,
     onBack: () -> Unit,
     onCreateLottery: () -> Unit,
     onOpenLottery: (String) -> Unit
@@ -51,7 +53,12 @@ internal fun OwnerLotteriesView(
             }
         }
     }
-    val visibleLotteries = lotteries.filter { (it.registrationEnd <= now) == showPast }
+    val matchingLotteries = lotteries.filter { (it.registrationEnd <= now) == showPast }
+    val visibleLotteries = if (showPast) {
+        matchingLotteries.sortedByDescending { it.registrationEnd }
+    } else {
+        matchingLotteries.sortedBy { it.registrationEnd }
+    }
 
     LotteryListScreen(
         title = "My Lotteries",
@@ -86,15 +93,20 @@ internal fun OwnerLotteriesView(
             }
         }
     ) {
-        if (visibleLotteries.isEmpty()) {
+        if (isLoading || loadFailed || visibleLotteries.isEmpty()) {
             item {
                 Text(
-                    text = if (showPast) "No past lotteries." else "No active lotteries.",
+                    text = when {
+                        loadFailed -> "Unable to load lotteries."
+                        isLoading -> "Loading lotteries…"
+                        showPast -> "No past lotteries."
+                        else -> "No active lotteries."
+                    },
                     modifier = Modifier.padding(12.dp)
                 )
             }
         }
-        items(visibleLotteries, key = { it.id }) { lottery ->
+        items(if (isLoading || loadFailed) emptyList() else visibleLotteries, key = { it.id }) { lottery ->
             val status = when {
                 lottery.drawCompleted -> "Winners drawn"
                 now >= lottery.registrationEnd -> "Closed"

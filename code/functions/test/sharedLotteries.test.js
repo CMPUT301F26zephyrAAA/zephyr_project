@@ -18,10 +18,13 @@ const timestamp = (ms) => ({toMillis: () => ms});
 function fixture() {
   const rows = {
     "accounts/auth_owner": {},
-    "campsite/1": {ownerID: "auth_owner"},
-    "campsite/2": {ownerID: "auth_owner"},
+    "campsite/1": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
+    "campsite/2": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
     "campsite/3": {ownerID: "auth_other"},
-    "campsite/4": {ownerID: "auth_owner"},
+    "campsite/4": {ownerID: "auth_owner",
+      bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
   };
   let pending = Promise.resolve();
   const snapshot = (path) => ({
@@ -114,6 +117,19 @@ test("owner saves all campsite links together and cannot include someone else's 
   assert.equal(f.rows["lottery/shared"].campsiteId, "1");
   assert.ok(f.rows["lotteryBookingLocks/1"]);
   assert.ok(f.rows["lotteryBookingLocks/2"]);
+});
+
+test("a secondary campsite must cover the whole lottery booking range", async () => {
+  const f = fixture();
+  f.rows["campsite/2"].bookingPeriodEnd = timestamp(59);
+  await assert.rejects(f.saveLotterySettings(request("owner", settings)),
+      {code: "failed-precondition"});
+  f.rows["campsite/2"].bookingPeriodEnd = timestamp(60);
+  await f.saveLotterySettings(request("owner", settings));
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...settings, create: false, bookingEnd: 61,
+  })), {code: "failed-precondition"});
+  assert.equal(f.rows["lottery/shared"].bookingEnd, 60);
 });
 
 test("a linked campsite conflicts with legacy and shared lotteries on create or edit", async () => {

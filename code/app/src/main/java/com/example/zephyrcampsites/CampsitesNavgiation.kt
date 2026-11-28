@@ -544,6 +544,8 @@ internal fun CampsitesNavigation(
                                     lotteries = lotteryModel.lotteries.filter {
                                         OWNER in owner.userType && ownsCampsite(it.campsiteId)
                                     },
+                                    isLoading = lotteryModel.isLoading || campsiteModel.isLoading,
+                                    loadFailed = lotteryModel.loadFailed || campsiteModel.error != null,
                                     canCreateLottery = campsiteModel.campsites.any {
                                         OWNER in owner.userType && it.ownerID == owner.id
                                     },

@@ -2,6 +2,9 @@
 // Persists lottery settings and observes lottery records in Firestore.
 package com.example.zephyrcampsites
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.UUID
@@ -12,6 +15,11 @@ import java.util.UUID
 class LotteryModel : ObservableModel<LotteryModel>() {
 
     val lotteries = mutableStateListOf<Lottery>()
+
+    var isLoading by mutableStateOf(true)
+        private set
+    var loadFailed by mutableStateOf(false)
+        private set
 
     private val connector = FirebaseConnector("lottery")
 
@@ -88,89 +96,6 @@ class LotteryModel : ObservableModel<LotteryModel>() {
     }
 
 
-    /**
-     * Updates the number of winners before registration starts.
-     */
-    fun updateNumberOfWinners(lotteryId: String, newCount: Int) {
-        val lottery = lotteries.find { it.id == lotteryId }
-            ?: throw IllegalArgumentException("Lottery not found.")
-
-        // Winner count can only be changed before registration starts.
-        LotteryValidator().validateRegistrationNotStarted(
-            lottery.registrationStart,
-            System.currentTimeMillis()
-        )
-
-        // Check that the winner count is positive.
-        LotteryValidator().validateNumberOfWinners(newCount)
-
-        lottery.numberOfWinners = newCount
-
-        // Save the updated value to Firebase.
-        com.google.firebase.firestore.FirebaseFirestore.getInstance()
-            .collection("lottery")
-            .document(lotteryId)
-            .update("numberOfWinners", newCount)
-    }
-    /**
-     * Updates the waitlist capacity for a lottery.
-     */
-    fun updateWaitlistCapacity(lotteryId: String, newCapacity: Int?) {
-        val lottery = lotteries.find { it.id == lotteryId }
-            ?: throw IllegalArgumentException("Lottery not found.")
-
-        val firestore =
-            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-
-        val lotteryRef = firestore.collection("lottery").document(lotteryId)
-
-        // Check the latest capacity and entrant count from Firebase.
-        firestore.runTransaction { transaction ->
-            val document = transaction.get(lotteryRef)
-
-            require(document.exists()) {
-                "Lottery not found."
-            }
-
-            val currentCount = document.getLong("entrantCount")
-                ?: throw IllegalStateException("Entrant count is missing.")
-
-            val oldCapacity = document.getLong("waitlistCapacity")?.toInt()
-
-            val registrationStart = document.getLong("registrationStart")
-                ?: throw IllegalStateException("Registration start is missing.")
-
-            val registrationStarted =
-                System.currentTimeMillis() >= registrationStart
-
-            // Check if the new capacity is allowed.
-            if (newCapacity != oldCapacity) {
-                LotteryCapacityValidator.validateCapacityUpdate(
-                    oldCapacity = oldCapacity,
-                    newCapacity = newCapacity,
-                    registrationStarted = registrationStarted,
-                    entrantCount = currentCount
-                )
-            }
-
-            // Save the new capacity.
-            transaction.update(lotteryRef, "waitlistCapacity", newCapacity)
-
-            true
-        }
-            .addOnSuccessListener {
-                // Update the local value after Firebase succeeds.
-                lottery.waitlistCapacity = newCapacity
-            }
-            .addOnFailureListener { exception ->
-                android.util.Log.e(
-                    "LotteryModel",
-                    "Failed to update waitlist capacity",
-                    exception
-                )
-            }
-    }
-
     // AI citation. OpenAI Codex, US 02.04.06 lottery edit form, navigation and Firebase write, 2026-11-27 (Edmonton).
     /** Saves listing settings after checking the current owner and registration cutoff. */
     fun updateLottery(
@@ -209,7 +134,10 @@ class LotteryModel : ObservableModel<LotteryModel>() {
         connector.initializeListener(
             localList = lotteries,
             type = Lottery::class.java,
+            waitForServerWhenEmpty = true,
             onError = { error ->
+                loadFailed = true
+                isLoading = false
                 android.util.Log.e(
                     "LotteryModel",
                     "Failed to load lotteries",
@@ -217,6 +145,8 @@ class LotteryModel : ObservableModel<LotteryModel>() {
                 )
             },
             onSuccess = {
+                loadFailed = false
+                isLoading = false
                 android.util.Log.d(
                     "LotteryModel",
                     "Lotteries loaded successfully"

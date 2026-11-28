@@ -45,20 +45,6 @@ class LotteryController(
     }
 
     /**
-     * Updates the number of winners for a lottery.
-     */
-    fun updateNumberOfWinners(lotteryId: String, newCount: Int) {
-        lotteryModel.updateNumberOfWinners(lotteryId, newCount)
-    }
-
-    /**
-     * Updates the waitlist capacity for a lottery.
-     */
-    fun updateWaitlistCapacity(lotteryId: String, newCapacity: Int?) {
-        lotteryModel.updateWaitlistCapacity(lotteryId, newCapacity)
-    }
-
-    /**
     Find a lottery using its ID.*/
     fun getLotteryById(lotteryId: String): Lottery? {
         return lotteryModel.lotteries.find {

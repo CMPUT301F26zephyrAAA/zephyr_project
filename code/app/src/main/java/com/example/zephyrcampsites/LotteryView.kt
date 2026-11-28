@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -603,370 +604,406 @@ class LotteryView (
         onBackClick: () -> Unit
     ) {
         val lottery = lotteryController.getLotteryById(lotteryId)
-
         if (lottery == null) {
             Text("Lottery not found.")
             return
         }
 
-        val formatter = SimpleDateFormat(
-            "yyyy-MM-dd HH:mm",
-            Locale.US
-        ).apply {
-            isLenient = false
-            timeZone = TimeZone.getTimeZone("America/Edmonton")
-        }
-
-        var lotteryName by remember(lotteryId) {
-            mutableStateOf(lottery.lotteryName)
-        }
-
-        var registrationStart by remember(lotteryId) {
-            mutableStateOf(formatter.format(Date(lottery.registrationStart)))
-        }
-
-        var registrationEnd by remember(lotteryId) {
-            mutableStateOf(formatter.format(Date(lottery.registrationEnd)))
-        }
-
-        var bookingStart by remember(lotteryId) {
-            mutableStateOf(formatter.format(Date(lottery.bookingStart)))
-        }
-
-        var bookingEnd by remember(lotteryId) {
-            mutableStateOf(formatter.format(Date(lottery.bookingEnd)))
-        }
-
-        var numberOfWinners by remember(lotteryId) {
-            mutableStateOf(lottery.numberOfWinners.toString())
-        }
-
-        var waitlistCapacity by remember(lotteryId) {
-            mutableStateOf(lottery.waitlistCapacity?.toString() ?: "")
-        }
-
-        // Message to show validation errors or update status.
-        var message by remember(lotteryId) {
-            mutableStateOf("")
-        }
-
-        val original = remember(lotteryId) { lottery }
-        var selectedCampsiteIds by remember(lotteryId) {
-            mutableStateOf(lottery.participatingCampsiteIds())
-        }
-        var saving by remember(lotteryId) { mutableStateOf(false) }
-        var registrationStarted by remember(lottery.registrationStart) {
-            mutableStateOf(System.currentTimeMillis() >= lottery.registrationStart)
-        }
-        LaunchedEffect(lottery.registrationStart) {
-            delay(
-                (lottery.registrationStart - System.currentTimeMillis()).coerceAtLeast(0)
+        LotteryEditForm(lottery, ownedCampsites, onSaveClick, onBackClick) { draft, success, failure ->
+            lotteryController.updateLottery(
+                lotteryId = draft.id,
+                campsiteIds = draft.campsiteIds,
+                lotteryName = draft.lotteryName,
+                registrationStart = draft.registrationStart,
+                registrationEnd = draft.registrationEnd,
+                bookingStart = draft.bookingStart,
+                bookingEnd = draft.bookingEnd,
+                numberOfWinners = draft.numberOfWinners,
+                waitlistCapacity = draft.waitlistCapacity,
+                onSuccess = success,
+                onFailure = failure
             )
-            registrationStarted = true
-        }
-        val canEditSettings = !registrationStarted && !lottery.drawCompleted &&
-            lottery.drawStatus == "PENDING"
-
-        BackHandler(enabled = saving) {}
-
-        fun parseDate(text: String, saved: Long, field: String): Long {
-            if (text == formatter.format(Date(saved))) {
-                return saved
-            }
-            val position = java.text.ParsePosition(0)
-            val date = formatter.parse(text, position)
-            require(date != null && text.length == 16 && position.index == text.length) {
-                "Enter a valid ${field.lowercase()} using YYYY-MM-DD HH:mm."
-            }
-            return date.time
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-            Text(
-                text = "EDIT LOTTERY",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.DarkGray
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = "Lottery Name:",
-                color = Color(0xFF2E8B75)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = lotteryName,
-                onValueChange = { lotteryName = it },
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Registration Period:",
-                color = Color(0xFF2E8B75)
-            )
-
-            Text(
-                text = "Format: YYYY-MM-DD HH:mm",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = if (canEditSettings) registrationStart else formatter.format(Date(lottery.registrationStart)),
-                    onValueChange = { registrationStart = it },
-                    placeholder = { Text("Start date") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    enabled = canEditSettings && !saving
-                )
-
-                Text("to")
-
-                OutlinedTextField(
-                    value = if (canEditSettings) registrationEnd else formatter.format(Date(lottery.registrationEnd)),
-                    onValueChange = { registrationEnd = it },
-                    placeholder = { Text("End date") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    enabled = canEditSettings && !saving
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Booking Period:",
-                color = Color(0xFF2E8B75)
-            )
-
-            Text(
-                text = "Format: YYYY-MM-DD HH:mm",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = if (canEditSettings) bookingStart else formatter.format(Date(lottery.bookingStart)),
-                    onValueChange = { bookingStart = it },
-                    placeholder = { Text("Start date") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    enabled = canEditSettings && !saving
-                )
-
-                Text("to")
-
-                OutlinedTextField(
-                    value = if (canEditSettings) bookingEnd else formatter.format(Date(lottery.bookingEnd)),
-                    onValueChange = { bookingEnd = it },
-                    placeholder = { Text("End date") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    enabled = canEditSettings && !saving
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Number of Winners:",
-                        color = Color(0xFF2E8B75)
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedTextField(
-                        value = if (canEditSettings) numberOfWinners else lottery.numberOfWinners.toString(),
-                        onValueChange = { numberOfWinners = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = canEditSettings && !saving,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number
-                        )
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Waitlist Limit:",
-                        color = Color(0xFF2E8B75)
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedTextField(
-                        value = if (canEditSettings) waitlistCapacity else lottery.waitlistCapacity?.toString().orEmpty(),
-                        onValueChange = { waitlistCapacity = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        placeholder = { Text("Unlimited") },
-                        enabled = canEditSettings && !saving,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number
-                        )
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            // Hiral - [AI-09] OpenAI ChatGPT Implement lottery listing edits
-            Text("Participating campsites", color = Color(0xFF2E8B75))
-            val currentCampsiteIds = if (canEditSettings) {
-                selectedCampsiteIds
-            } else {
-                lottery.participatingCampsiteIds()
-            }
-            ownedCampsites.forEach { campsite ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = campsite.id in currentCampsiteIds,
-                        enabled = canEditSettings && !saving,
-                        onCheckedChange = { checked ->
-                            selectedCampsiteIds = if (checked) {
-                                selectedCampsiteIds + campsite.id
-                            } else {
-                                selectedCampsiteIds - campsite.id
-                            }
-                        }
-                    )
-                    Text(campsite.name.ifBlank { campsite.id })
-                }
-            }
-            if (!canEditSettings) {
-                Text("Lottery settings are locked. You can still edit the name.")
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    enabled = !saving,
-                    onClick = {
-                        try {
-                            val settings = if (canEditSettings) original else lottery
-                            val start = if (canEditSettings) {
-                                parseDate(registrationStart, settings.registrationStart, "registration start")
-                            } else {
-                                settings.registrationStart
-                            }
-                            val end = if (canEditSettings) {
-                                parseDate(registrationEnd, settings.registrationEnd, "registration end")
-                            } else {
-                                settings.registrationEnd
-                            }
-                            val bookingStartTime = if (canEditSettings) {
-                                parseDate(bookingStart, settings.bookingStart, "booking start")
-                            } else {
-                                settings.bookingStart
-                            }
-                            val bookingEndTime = if (canEditSettings) {
-                                parseDate(bookingEnd, settings.bookingEnd, "booking end")
-                            } else {
-                                settings.bookingEnd
-                            }
-                            val winners = if (canEditSettings) {
-                                numberOfWinners.toIntOrNull()
-                                    ?: throw IllegalArgumentException("Invalid number of winners.")
-                            } else {
-                                settings.numberOfWinners
-                            }
-                            val capacity = when {
-                                !canEditSettings -> settings.waitlistCapacity
-                                waitlistCapacity.isBlank() -> null
-                                else -> waitlistCapacity.toIntOrNull()
-                                    ?: throw IllegalArgumentException("Invalid waitlist limit.")
-                            }
-
-                            message = ""
-                            saving = true
-                            lotteryController.updateLottery(
-                                lotteryId = lotteryId,
-                                campsiteIds = currentCampsiteIds,
-                                lotteryName = lotteryName,
-                                registrationStart = start,
-                                registrationEnd = end,
-                                bookingStart = bookingStartTime,
-                                bookingEnd = bookingEndTime,
-                                numberOfWinners = winners,
-                                waitlistCapacity = capacity,
-                                onSuccess = {
-                                    saving = false
-                                    onSaveClick()
-                                },
-                                onFailure = { exception ->
-                                    saving = false
-                                    message = exception.message ?: "Unable to save lottery changes."
-                                }
-                            )
-                        } catch (exception: IllegalArgumentException) {
-                            saving = false
-                            message = exception.message ?: "Invalid lottery information."
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF19483D),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(if (saving) "SAVING…" else "SAVE")
-                }
-
-                Button(
-                    enabled = !saving,
-                    onClick = onBackClick,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.LightGray,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Text("BACK")
-                }
-            }
-            if (message.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = message,
-                    color = Color(0xFF19483D)
-                )
-            }
         }
     }
 }
 
+/** Displays the edit form and submits a draft through the supplied save action. */
+@Composable
+internal fun LotteryEditForm(
+    lottery: Lottery,
+    ownedCampsites: List<Campsite>,
+    onSaveClick: () -> Unit,
+    onBackClick: () -> Unit,
+    onSave: (Lottery, () -> Unit, (Exception) -> Unit) -> Unit
+) {
+    val lotteryId = lottery.id
+    val formatter = SimpleDateFormat(
+        "yyyy-MM-dd HH:mm",
+        Locale.US
+    ).apply {
+        isLenient = false
+        timeZone = TimeZone.getTimeZone("America/Edmonton")
+    }
 
+    var lotteryName by remember(lotteryId) {
+        mutableStateOf(lottery.lotteryName)
+    }
+
+    var registrationStart by remember(lotteryId) {
+        mutableStateOf(formatter.format(Date(lottery.registrationStart)))
+    }
+
+    var registrationEnd by remember(lotteryId) {
+        mutableStateOf(formatter.format(Date(lottery.registrationEnd)))
+    }
+
+    var bookingStart by remember(lotteryId) {
+        mutableStateOf(formatter.format(Date(lottery.bookingStart)))
+    }
+
+    var bookingEnd by remember(lotteryId) {
+        mutableStateOf(formatter.format(Date(lottery.bookingEnd)))
+    }
+
+    var numberOfWinners by remember(lotteryId) {
+        mutableStateOf(lottery.numberOfWinners.toString())
+    }
+
+    var waitlistCapacity by remember(lotteryId) {
+        mutableStateOf(lottery.waitlistCapacity?.toString() ?: "")
+    }
+
+    // Message to show validation errors or update status.
+    var message by remember(lotteryId) {
+        mutableStateOf("")
+    }
+
+    val original = remember(lotteryId) { lottery }
+    var selectedCampsiteIds by remember(lotteryId) {
+        mutableStateOf(lottery.participatingCampsiteIds())
+    }
+    var saving by remember(lotteryId) { mutableStateOf(false) }
+    var registrationStarted by remember(lottery.registrationStart) {
+        mutableStateOf(System.currentTimeMillis() >= lottery.registrationStart)
+    }
+    LaunchedEffect(lottery.registrationStart) {
+        delay(
+            (lottery.registrationStart - System.currentTimeMillis()).coerceAtLeast(0)
+        )
+        registrationStarted = true
+    }
+    var lotteryFinished by remember(lottery.registrationEnd) {
+        mutableStateOf(System.currentTimeMillis() >= lottery.registrationEnd)
+    }
+    LaunchedEffect(lottery.registrationEnd) {
+        delay((lottery.registrationEnd - System.currentTimeMillis()).coerceAtLeast(0))
+        lotteryFinished = true
+    }
+    val canEditSettings = !lotteryFinished && !registrationStarted && !lottery.drawCompleted &&
+        lottery.drawStatus == "PENDING"
+
+    BackHandler(enabled = saving) {}
+
+    fun parseDate(text: String, saved: Long, field: String): Long {
+        if (text == formatter.format(Date(saved))) {
+            return saved
+        }
+        val position = java.text.ParsePosition(0)
+        val date = formatter.parse(text, position)
+        require(date != null && text.length == 16 && position.index == text.length) {
+            "Enter a valid ${field.lowercase()} using YYYY-MM-DD HH:mm."
+        }
+        return date.time
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "EDIT LOTTERY",
+            style = MaterialTheme.typography.titleSmall,
+            color = Color.DarkGray
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Text(
+            text = "Lottery Name:",
+            color = Color(0xFF2E8B75)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = lotteryName,
+            onValueChange = { lotteryName = it },
+            enabled = !saving && !lotteryFinished,
+            modifier = Modifier.fillMaxWidth().testTag("lotteryEdit.lotteryName"),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "Registration Period:",
+            color = Color(0xFF2E8B75)
+        )
+
+        Text(
+            text = "Format: YYYY-MM-DD HH:mm",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.Gray
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = if (canEditSettings) registrationStart else formatter.format(Date(lottery.registrationStart)),
+                onValueChange = { registrationStart = it },
+                placeholder = { Text("Start date") },
+                modifier = Modifier.weight(1f).testTag("lotteryEdit.registrationStart"),
+                singleLine = true,
+                enabled = canEditSettings && !saving
+            )
+
+            Text("to")
+
+            OutlinedTextField(
+                value = if (canEditSettings) registrationEnd else formatter.format(Date(lottery.registrationEnd)),
+                onValueChange = { registrationEnd = it },
+                placeholder = { Text("End date") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                enabled = canEditSettings && !saving
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "Booking Period:",
+            color = Color(0xFF2E8B75)
+        )
+
+        Text(
+            text = "Format: YYYY-MM-DD HH:mm",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.Gray
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = if (canEditSettings) bookingStart else formatter.format(Date(lottery.bookingStart)),
+                onValueChange = { bookingStart = it },
+                placeholder = { Text("Start date") },
+                modifier = Modifier.weight(1f).testTag("lotteryEdit.bookingStart"),
+                singleLine = true,
+                enabled = canEditSettings && !saving
+            )
+
+            Text("to")
+
+            OutlinedTextField(
+                value = if (canEditSettings) bookingEnd else formatter.format(Date(lottery.bookingEnd)),
+                onValueChange = { bookingEnd = it },
+                placeholder = { Text("End date") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                enabled = canEditSettings && !saving
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Number of Winners:",
+                    color = Color(0xFF2E8B75)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = if (canEditSettings) numberOfWinners else lottery.numberOfWinners.toString(),
+                    onValueChange = { numberOfWinners = it },
+                    modifier = Modifier.fillMaxWidth().testTag("lotteryEdit.numberOfWinners"),
+                    singleLine = true,
+                    enabled = canEditSettings && !saving,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number
+                    )
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Waitlist Limit:",
+                    color = Color(0xFF2E8B75)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = if (canEditSettings) waitlistCapacity else lottery.waitlistCapacity?.toString().orEmpty(),
+                    onValueChange = { waitlistCapacity = it },
+                    modifier = Modifier.fillMaxWidth().testTag("lotteryEdit.waitlistCapacity"),
+                    singleLine = true,
+                    placeholder = { Text("Unlimited") },
+                    enabled = canEditSettings && !saving,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number
+                    )
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        // Hiral - [AI-09] OpenAI ChatGPT Implement lottery listing edits
+        Text("Participating campsites", color = Color(0xFF2E8B75))
+        val currentCampsiteIds = if (canEditSettings) {
+            selectedCampsiteIds
+        } else {
+            lottery.participatingCampsiteIds()
+        }
+        ownedCampsites.forEach { campsite ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = campsite.id in currentCampsiteIds,
+                    enabled = canEditSettings && !saving,
+                    onCheckedChange = { checked ->
+                        selectedCampsiteIds = if (checked) {
+                            selectedCampsiteIds + campsite.id
+                        } else {
+                            selectedCampsiteIds - campsite.id
+                        }
+                    }
+                )
+                Text(campsite.name.ifBlank { campsite.id })
+            }
+        }
+        if (lotteryFinished) {
+            Text("Lottery has already finished. Cannot edit details.")
+        } else if (!canEditSettings) {
+            Text("Lottery settings are locked. You can still edit the name.")
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                enabled = !saving && !lotteryFinished,
+                onClick = {
+                    try {
+                        val settings = if (canEditSettings) original else lottery
+                        val start = if (canEditSettings) {
+                            parseDate(registrationStart, settings.registrationStart, "registration start")
+                        } else {
+                            settings.registrationStart
+                        }
+                        val end = if (canEditSettings) {
+                            parseDate(registrationEnd, settings.registrationEnd, "registration end")
+                        } else {
+                            settings.registrationEnd
+                        }
+                        val bookingStartTime = if (canEditSettings) {
+                            parseDate(bookingStart, settings.bookingStart, "booking start")
+                        } else {
+                            settings.bookingStart
+                        }
+                        val bookingEndTime = if (canEditSettings) {
+                            parseDate(bookingEnd, settings.bookingEnd, "booking end")
+                        } else {
+                            settings.bookingEnd
+                        }
+                        val winners = if (canEditSettings) {
+                            numberOfWinners.toIntOrNull()
+                                ?: throw IllegalArgumentException("Invalid number of winners.")
+                        } else {
+                            settings.numberOfWinners
+                        }
+                        val capacity = when {
+                            !canEditSettings -> settings.waitlistCapacity
+                            waitlistCapacity.isBlank() -> null
+                            else -> waitlistCapacity.toIntOrNull()
+                                ?: throw IllegalArgumentException("Invalid waitlist limit.")
+                        }
+
+                        message = ""
+                        saving = true
+                        val editedName = lotteryName
+                        val draft = Lottery(lotteryId).apply {
+                            campsiteIds = currentCampsiteIds
+                            this.lotteryName = editedName
+                            this.registrationStart = start
+                            this.registrationEnd = end
+                            this.bookingStart = bookingStartTime
+                            this.bookingEnd = bookingEndTime
+                            this.numberOfWinners = winners
+                            this.waitlistCapacity = capacity
+                        }
+                        onSave(
+                            draft,
+                            {
+                                saving = false
+                                onSaveClick()
+                            },
+                            { exception ->
+                                saving = false
+                                message = exception.message ?: "Unable to save lottery changes."
+                            }
+                        )
+                    } catch (exception: IllegalArgumentException) {
+                        saving = false
+                        message = exception.message ?: "Invalid lottery information."
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF19483D),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(if (saving) "SAVING…" else "SAVE")
+            }
+
+            Button(
+                enabled = !saving,
+                onClick = onBackClick,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.LightGray,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("BACK")
+            }
+        }
+        if (message.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = message,
+                color = Color(0xFF19483D)
+            )
+        }
+    }
+}

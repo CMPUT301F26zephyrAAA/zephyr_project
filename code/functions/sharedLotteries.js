@@ -152,6 +152,19 @@ function sharedLotteryHandlers(db, {
         fail("invalid-argument", "Registration must start in the future.");
       }
 
+      for (const site of sites) {
+        if (!ids.includes(site.id)) {
+          continue;
+        }
+        const availableStart = site.get("bookingPeriodStart")?.toMillis?.();
+        const availableEnd = site.get("bookingPeriodEnd")?.toMillis?.();
+        if (!Number.isFinite(availableStart) || !Number.isFinite(availableEnd) ||
+            bookingStart < availableStart || bookingEnd > availableEnd) {
+          fail("failed-precondition",
+              "The booking period must fit within every selected campsite's availability.");
+        }
+      }
+
       if (!current || sitesChanged ||
         current.bookingStart !== bookingStart || current.bookingEnd !== bookingEnd) {
         const locks = await lockSites(transaction, affectedIds);
