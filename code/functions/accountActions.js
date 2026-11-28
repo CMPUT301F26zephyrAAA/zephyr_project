@@ -7,6 +7,7 @@ const {FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
+const {notificationsEnabled} = require("./lotteryNotifications");
 
 /**
  * Builds the authenticated account endpoints used by the Android app.
@@ -21,6 +22,7 @@ module.exports = (db) => {
   const waitlist = db.collection("waitingList");
   const results = db.collection("lotteryDrawResults");
   const revokedOwners = db.collection("revokedCampsiteOwners");
+  const notifications = db.collection("lotteryNotifications");
 
   /**
    * Validates a Firestore document ID supplied by the caller.
@@ -69,7 +71,117 @@ module.exports = (db) => {
   }
 
   // OpenAI Codex, US 03.07.01 owner revocation, 2026-11-28.
-  /** Revokes owner access and saves an immutable audit record together. */
+  /**
+   * Cancels active bookings and lotteries in the revocation transaction.
+   * @param {Object} transaction Firestore revocation transaction.
+   * @param {Object[]} sites Saved campsites owned by the revoked account.
+   * @param {string} adminId Administrator performing the revocation.
+   */
+  async function cancelOwnerActivity(transaction, sites, adminId) {
+    const now = Date.now();
+    const cancellations = await Promise.all(sites.map(async (site) => {
+      const [bookings, draws] = await Promise.all([
+        transaction.get(reservations.where("campsiteId", "==", site.id)),
+        transaction.get(lotteries.where("campsiteId", "==", site.id)),
+      ]);
+      const siteName = site.get("name") || "Campsite";
+      const affected = bookings.docs.filter((booking) =>
+        booking.get("cancelled") !== true &&
+        booking.get("status") !== "cancelled" &&
+        booking.get("bookedPeriodEnd")?.toMillis?.() > now,
+      ).map((booking) => ({
+        ref: booking.ref,
+        fields: {cancelled: true, status: "cancelled"},
+        title: siteName,
+        message: "The campsite owner's profile has been shut down, so your " +
+          "reservation has been cancelled.",
+        recipients: [booking.get("accountId")],
+      }));
+      const activeLotteries = draws.docs.filter((lottery) =>
+        lottery.get("drawStatus") !== "CANCELLED" &&
+        (lottery.get("bookingEnd") ?? lottery.get("registrationEnd")) > now,
+      );
+      const cancelledLotteries = await Promise.all(
+          activeLotteries.map(async (lottery) => {
+            const [entries, result] = await Promise.all([
+              transaction.get(waitlist.where("lotteryId", "==", lottery.id)),
+              transaction.get(results.doc(lottery.id)),
+            ]);
+            const declined = new Set(result.get("declinedIds") ?? []);
+            const recipients = entries.docs.filter((entry) =>
+              entry.get("drawStatus") !== "DECLINED",
+            ).map((entry) => entry.get("accountId"));
+            recipients.push(...(result.get("winnerIds") ?? []));
+            recipients.push(...(result.get("backupIds") ?? []));
+            return {
+              ref: lottery.ref,
+              fields: {drawStatus: "CANCELLED"},
+              title: lottery.get("lotteryName") || "Campsite lottery",
+              message: "The campsite owner's profile has been shut down, " +
+                "so the lottery you entered has been cancelled. " +
+                "No draw will take place.",
+              recipients: recipients.filter((id) => !declined.has(id)),
+              lotteryId: lottery.id,
+            };
+          }),
+      );
+      return [...affected, ...cancelledLotteries].map((record) => ({
+        ...record,
+        campsiteId: site.id,
+        recipients: [...new Set(record.recipients)].filter((recipient) =>
+          typeof recipient === "string" &&
+          /^auth_[^/]{1,123}$/.test(recipient),
+        ),
+      }));
+    }));
+    const affected = cancellations.flat();
+    const recipientIds = new Set(affected.flatMap((row) => row.recipients));
+    const profileRefs = [...recipientIds].map((uid) => accounts.doc(uid));
+    const profiles = profileRefs.length ?
+      await transaction.getAll(...profileRefs) : [];
+    const enabled = new Set(profiles.filter((profile) =>
+      profile.exists && profile.get("deletionPending") !== true &&
+      notificationsEnabled(profile),
+    ).map((profile) => profile.id));
+
+    const notices = [];
+    for (const row of affected) {
+      const recipients = row.recipients.filter((uid) => enabled.has(uid));
+      for (let offset = 0; offset < recipients.length; offset += 100) {
+        const batch = recipients.slice(offset, offset + 100);
+        notices.push({
+          lotteryId: row.lotteryId ?? "",
+          lotteryName: row.title,
+          campsiteId: row.campsiteId,
+          message: row.message,
+          senderAccountId: adminId,
+          allEntrants: false,
+          intendedRecipientIds: batch,
+          deliveredRecipientIds: batch,
+        });
+      }
+    }
+    // Preserve atomicity if the affected records exceed a single transaction.
+    if (affected.length + notices.length + 3 > 450) {
+      throw new HttpsError(
+          "failed-precondition", "Too many active records to cancel together.",
+      );
+    }
+    const timestamp = FieldValue.serverTimestamp();
+    for (const row of affected) {
+      transaction.update(row.ref, {
+        ...row.fields,
+        cancelledAt: timestamp,
+        cancelledBy: adminId,
+        cancellationReason: "Campsite owner privileges were removed.",
+      });
+    }
+    for (const notice of notices) {
+      transaction.create(notifications.doc(), {...notice, sentAt: timestamp});
+    }
+  }
+
+  /** Cancels active activity and revokes owner access with an audit record. */
   const removeOwnerPrivileges = authenticated(async (data, auth) => {
     if (auth.token.admin !== true) {
       throw new HttpsError(
@@ -100,13 +212,14 @@ module.exports = (db) => {
         );
       }
       const ownedSites = await transaction.get(
-          campsites.where("ownerID", "==", ownerId).limit(1),
+          campsites.where("ownerID", "==", ownerId),
       );
       if (ownedSites.empty) {
         throw new HttpsError(
             "failed-precondition", "This profile has no registered campsites.",
         );
       }
+      await cancelOwnerActivity(transaction, ownedSites.docs, adminId);
       transaction.update(owner.ref, {ownerPrivilegesRevoked: true});
       transaction.create(revoked.ref, {revoked: true});
       transaction.create(db.collection("ownerRemovalAudit").doc(ownerId), {
@@ -314,6 +427,7 @@ module.exports = (db) => {
         !account.exists ||
         account.get("deletionPending") === true ||
         lottery.get("drawCompleted") !== true ||
+        lottery.get("drawStatus") === "CANCELLED" ||
         entry.get("drawStatus") !== "WINNER" ||
         entry.get("accountId") !== accountId ||
         entry.get("lotteryId") !== lotteryId ||

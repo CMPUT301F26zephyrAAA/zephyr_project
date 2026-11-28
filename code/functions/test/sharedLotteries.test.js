@@ -35,15 +35,17 @@ function fixture() {
       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
   };
   let pending = Promise.resolve();
+  let nextDocumentId = 0;
   const snapshot = (path) => ({
     id: path.split("/")[1],
+    ref: path,
     exists: path in rows,
     data: () => rows[path],
     get: (key) => rows[path]?.[key],
   });
   const db = {
     collection: (name) => ({
-      doc: (id) => name + "/" + id,
+      doc: (id = "generated-" + ++nextDocumentId) => name + "/" + id,
       where: (key, op, value) => ({name, key, op, value}),
     }),
     runTransaction: (handler) => {
@@ -57,7 +59,7 @@ function fixture() {
               .filter(([path, data]) => path.startsWith(name + "/") &&
                 (op === "==" ? data[key] === value : data[key] >= value))
               .map(([path]) => snapshot(path));
-          return {docs};
+          return {docs, empty: docs.length === 0};
         };
         const response = await handler({
           get,
@@ -483,4 +485,56 @@ test("revocation prevents bookings and preserves history", async () => {
     key.startsWith("reservation/"),
   );
   assert.equal(reservations.length, 1);
+});
+
+test("revocation cancels active records and notifies entrants", async () => {
+  const f = fixture();
+  const now = Date.now();
+  f.rows["accounts/auth_a"] = {};
+  f.rows["accounts/auth_b"] = {notificationsEnabled: false};
+  const lottery = {campsiteId: "1", bookingEnd: now + 60000,
+    drawStatus: "COMPLETED", drawCompleted: true, entrantCount: 2};
+  f.rows["lottery/active"] = lottery;
+  const drawResult = {winnerIds: ["auth_a", "auth_b"]};
+  f.rows["lotteryDrawResults/active"] = drawResult;
+  const entry = {
+    lotteryId: "active", accountId: "auth_a", drawStatus: "WINNER",
+  };
+  f.rows["waitingList/active_auth_a"] = entry;
+  const booking = {campsiteId: "1", accountId: "auth_a",
+    bookedPeriodEnd: timestamp(now + 60000), cancelled: false};
+  f.rows["reservation/current"] = booking;
+  f.rows["reservation/past"] = {
+    ...booking, bookedPeriodEnd: timestamp(now - 1),
+  };
+  f.rows["reservation/optout"] = {...booking, accountId: "auth_b"};
+  f.rows["reservation/other"] = {...booking, campsiteId: "3"};
+  const {removeOwnerPrivileges} = accountActions(f.db);
+  const revoke = {
+    auth: {uid: "admin", token: {admin: true}},
+    data: {ownerId: "auth_owner", reason: "Policy violation"},
+  };
+  await removeOwnerPrivileges.run(revoke);
+  await removeOwnerPrivileges.run(revoke);
+  assert.equal(f.rows["accounts/auth_owner"].ownerPrivilegesRevoked, true);
+  assert.equal(booking.cancelled, true);
+  assert.equal(booking.accountId, "auth_a");
+  assert.equal(f.rows["reservation/optout"].cancelled, true);
+  assert.equal(f.rows["reservation/past"].cancelled, false);
+  assert.equal(f.rows["reservation/other"].cancelled, false);
+  assert.equal(lottery.drawStatus, "CANCELLED");
+  assert.equal(lottery.entrantCount, 2);
+  assert.equal(f.rows["waitingList/active_auth_a"], entry);
+  assert.deepEqual(drawResult.winnerIds, ["auth_a", "auth_b"]);
+  const notices = Object.entries(f.rows).filter(([path]) =>
+    path.startsWith("lotteryNotifications/"),
+  ).map(([, notice]) => notice);
+  assert.equal(notices.length, 2);
+  for (const notice of notices) {
+    assert.deepEqual(notice.deliveredRecipientIds, ["auth_a"]);
+    assert.match(notice.message, /owner's profile has been shut down/);
+    assert.match(notice.message, /has been cancelled/);
+  }
+  const lotteryNotice = notices.find((notice) => notice.lotteryId === "active");
+  assert.match(lotteryNotice.message, /No draw will take place/);
 });

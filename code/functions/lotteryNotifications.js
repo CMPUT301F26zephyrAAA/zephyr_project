@@ -421,3 +421,4 @@ function deliveryCounts(record) {
 }
 
 module.exports = lotteryNotifications;
+module.exports.notificationsEnabled = notificationsEnabled;

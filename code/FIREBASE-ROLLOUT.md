@@ -116,6 +116,10 @@ scheduled lottery draw, and Android build together. The app observes the
 server-written revocation flags before displaying entrant listings or enabling owner mode.
 Administrators can review the reason and server timestamp in `ownerRemovalAudit`.
 Campsites, lottery entries and results, and reservations remain available in Firestore.
+Revocation cancels reservations that have yet to check out and lotteries whose
+booking period is still open. The transaction writes cancellation notices to the
+existing in-app inbox for affected entrants with notifications enabled. Completed
+stays and closed lotteries retain their original status.
 
 The booking callable reads `revokedCampsiteOwners/{ownerID}` in the same transaction
 that creates a reservation. Deploy it and the lottery settings callables with the

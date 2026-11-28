@@ -324,7 +324,11 @@ class AdminBrowseProfileView {
                 title = { Text("Remove owner privileges?") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("This hides the owner's campsites and blocks new registrations and bookings. Existing records are kept.")
+                        Text(
+                            "This hides the owner's campsites and cancels active reservations and " +
+                                "lotteries. Entrants with notifications enabled are notified. " +
+                                "Records are kept for administrator review."
+                        )
                         OutlinedTextField(
                             value = reason,
                             onValueChange = { reason = it },

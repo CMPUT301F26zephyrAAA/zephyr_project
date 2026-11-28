@@ -1280,12 +1280,14 @@ test("sent names survive profile changes and older records still look them up",
       }
     });
 
-test("admin owner revocation preserves records and blocks new owner activity",
+test("owner revocation cancels activity and preserves history",
     async () => {
       const {admin, revokedOwner, reviewer} = accounts;
       const site = db.doc("campsite/revocation-" + suffix);
       const lottery = db.doc("lottery/revocation-" + suffix);
       const booking = db.doc("reservation/revocation-" + suffix);
+      const completed = db.doc("reservation/revocation-past-" + suffix);
+      const optedOutBooking = db.doc("reservation/revocation-optout-" + suffix);
       const audit = db.doc("ownerRemovalAudit/" + revokedOwner.accountId);
       const marker = "revokedCampsiteOwners/" + revokedOwner.accountId;
       const now = Date.now();
@@ -1308,15 +1310,27 @@ test("admin owner revocation preserves records and blocks new owner activity",
         registrationStart: now - 60000,
         registrationEnd: now + 600000,
       });
-      await booking.set({
+      const bookingData = {
         accountId: reviewer.accountId,
         campsiteId: site.id,
         cancelled: false,
         bookedPeriodStart: Timestamp.fromMillis(now + 3600000),
         bookedPeriodEnd: Timestamp.fromMillis(now + 7200000),
+      };
+      await booking.set(bookingData);
+      await completed.set({
+        ...bookingData,
+        bookedPeriodStart: Timestamp.fromMillis(now - 7200000),
+        bookedPeriodEnd: Timestamp.fromMillis(now - 3600000),
+      });
+      await optedOutBooking.set({
+        ...bookingData,
+        accountId: accounts.optedOut.accountId,
       });
       const joined = await registration(reviewer, 1, true, lottery.id);
       assert.equal(joined.status, 200);
+      const result = db.doc("lotteryDrawResults/" + lottery.id);
+      await result.set({winnerIds: [reviewer.accountId]});
 
       assert.equal(
           (await call("removeOwnerPrivileges", reviewer, request)).error.status,
@@ -1340,6 +1354,28 @@ test("admin owner revocation preserves records and blocks new owner activity",
       assert.ok(entry.timestamp instanceof Timestamp);
       await call("removeOwnerPrivileges", admin, {...request, reason: "Retry"});
       assert.deepEqual((await audit.get()).data(), entry);
+
+      const cancelled = (await booking.get()).data();
+      assert.equal(cancelled.status, "cancelled");
+      assert.equal(cancelled.cancelled, true);
+      assert.equal(cancelled.accountId, reviewer.accountId);
+      assert.equal(cancelled.cancelledBy, admin.accountId);
+      assert.ok(cancelled.cancelledAt instanceof Timestamp);
+      assert.equal((await completed.get()).get("cancelled"), false);
+      assert.equal((await optedOutBooking.get()).get("cancelled"), true);
+      assert.equal((await lottery.get()).get("drawStatus"), "CANCELLED");
+      const winners = (await result.get()).get("winnerIds");
+      assert.deepEqual(winners, [reviewer.accountId]);
+      const notices = (await inbox(reviewer)).result.filter((notification) =>
+        notification.message.includes("has been cancelled"),
+      );
+      assert.equal(notices.length, 2);
+      const optedOutNotices = await db.collection("lotteryNotifications")
+          .where("deliveredRecipientIds", "array-contains",
+              accounts.optedOut.accountId).get();
+      assert.ok(optedOutNotices.docs.every((notice) =>
+        notice.get("campsiteId") !== site.id,
+      ));
 
       const blockedJoin = await registration(admin, 2, true, lottery.id);
       assert.equal(blockedJoin.status, 403);
