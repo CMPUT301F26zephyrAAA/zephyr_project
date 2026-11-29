@@ -13,12 +13,17 @@ internal data class LotteryNotificationRecipient(val accountId: String, val name
 /** Counts from a confirmed Firebase send. */
 internal data class LotteryNotificationResult(val intended: Int, val delivered: Int)
 
-/** A stored notification as seen by one recipient. */
+/**
+ * A stored notification as seen by one recipient.
+ *
+ * @property confirmation Saved reservation details when the notice confirms a booking.
+ */
 internal data class ReceivedLotteryNotification(
     val id: String,
     val lotteryName: String,
     val message: String,
-    val sentAtMillis: Long
+    val sentAtMillis: Long,
+    val confirmation: ReservationConfirmation? = null
 )
 
 // AI Citation [AI-40]
@@ -125,19 +130,25 @@ internal class LotteryNotificationModel(
     }
 
     /**
-     * Loads the current account's in-app notifications.
+     * Loads the current account's in-app notifications or refreshes a tapped notice.
      * @param accountId Current Firebase Auth profile ID.
+     * @param notificationId Selected notification ID, if refreshing one notice.
      * @return Delivered messages in newest-first order.
      */
-    fun loadReceived(accountId: String): Task<List<ReceivedLotteryNotification>> {
-        return call("listReceivedLotteryNotifications", accountId) {
+    fun loadReceived(
+        accountId: String,
+        notificationId: String? = null
+    ): Task<List<ReceivedLotteryNotification>> {
+        val data = notificationId?.let { mapOf("notificationId" to it) }.orEmpty()
+        return call("listReceivedLotteryNotifications", accountId, data) {
             (it as List<*>).map { entry ->
                 val notification = entry as Map<*, *>
                 ReceivedLotteryNotification(
                     id = notification["id"] as String,
                     lotteryName = notification["lotteryName"] as String,
                     message = notification["message"] as String,
-                    sentAtMillis = (notification["sentAtMillis"] as Number).toLong()
+                    sentAtMillis = (notification["sentAtMillis"] as Number).toLong(),
+                    confirmation = ReservationConfirmation.fromResponse(notification["confirmation"])
                 )
             }
         }

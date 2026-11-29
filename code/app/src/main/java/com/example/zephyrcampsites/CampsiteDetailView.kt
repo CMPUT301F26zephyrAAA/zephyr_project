@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -389,21 +390,33 @@ class CampsiteDetailView {
         var drawStatusError by remember(lottery?.id, accountId) { mutableStateOf("") }
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
-        var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
-        var confirmationReceipt by remember(lottery?.id, accountId) {
-            mutableStateOf<ReservationReceipt?>(null)
+        // AI Citation [AI-54]
+        // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from campsite details.
+        // See Bhav's entry in the team AI Documentation Google Doc.
+        var justConfirmed by rememberSaveable(lottery?.id, accountId) { mutableStateOf(false) }
+        var confirmation by rememberSaveable(campsite?.id, accountId) {
+            mutableStateOf<ReservationConfirmation?>(null)
+        }
+        var confirmationSiteId by rememberSaveable(lottery?.id, accountId) {
+            mutableStateOf<String?>(null)
         }
         val notifyReservation = rememberReservationConfirmationNotifier(
             accountId.orEmpty(), account?.notificationsEnabled == true
         )
-        confirmationReceipt?.let { receipt ->
-            ReservationConfirmedDialog(
-                receipt = receipt,
-                notificationsEnabled = account?.notificationsEnabled == true,
-                onDone = { confirmationReceipt = null }
-            )
-        }
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
+
+        if (showEntrantActions && accountId != null) {
+            confirmation?.let { saved ->
+                val bookedSite = (lotteryCampsites + listOfNotNull(campsite))
+                    .firstOrNull { it.id == confirmationSiteId }
+                ReservationConfirmationDialog(
+                    confirmation = saved,
+                    receipt = saved.toReceipt(bookedSite),
+                    notificationsEnabled = account?.notificationsEnabled == true,
+                    onClose = { confirmation = null }
+                )
+            }
+        }
 
         LaunchedEffect(showEntrantActions, lottery?.id, accountId, waitingListController) {
             joinError = ""
@@ -710,10 +723,11 @@ class CampsiteDetailView {
                                             campsite = campsite,
                                             controller = reservationOfferController,
                                             lotteryCampsites = lotteryCampsites,
-                                            onConfirmed = { receipt ->
-                                                confirmationReceipt = receipt
+                                            onConfirmed = { saved, bookedSite ->
+                                                confirmation = saved
+                                                confirmationSiteId = bookedSite.id
                                                 justConfirmed = true
-                                                notifyReservation(receipt)
+                                                notifyReservation(saved.toReceipt(bookedSite))
                                             },
                                             onDecline = { showDeclineConfirmation = true }
                                         )

@@ -45,14 +45,16 @@ before(async () => {
 });
 
 /**
- * Creates a campsite owned by the test owner.
+ * Creates a campsite owned by the supplied test owner.
+ * @param {Object} owner Owner account fixture.
  * @return {Promise<string>} Campsite ID.
  */
-async function campsite() {
+async function campsite(owner = users.owner) {
   const id = `site-${randomUUID()}`;
   await db.doc(`campsite/${id}`).set({
     id,
-    ownerID: users.owner.accountId,
+    ownerID: owner.accountId,
+    pricePerNight: 65.25,
     maxOccupancy: 4,
     bookingPeriodStart: new Date(Date.now() - day),
     bookingPeriodEnd: new Date(Date.now() + 30 * day),

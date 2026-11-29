@@ -1,10 +1,15 @@
-// Coordinates the owner's active and past reservations, details, chat, and cancellation.
+// Coordinates the owner's active and past reservations, details, chat, and rejection flow.
 package com.example.zephyrcampsites
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,6 +19,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -47,7 +54,11 @@ internal fun OwnerReservationsScreen(
     var errorMessage by remember(owner.id) { mutableStateOf<String?>(null) }
     var selectedReservationId by remember(owner.id) { mutableStateOf<String?>(null) }
     var showChat by remember(owner.id, selectedReservationId) { mutableStateOf(false) }
-    var cancellationTarget by remember(owner.id) { mutableStateOf<OwnerReservation?>(null) }
+    var rejectionTarget by remember(owner.id) { mutableStateOf<OwnerReservation?>(null) }
+    var rejectionReason by remember(owner.id) { mutableStateOf("") }
+    var rejectionError by remember(owner.id) { mutableStateOf<String?>(null) }
+    var isRejecting by remember(owner.id) { mutableStateOf(false) }
+    var successMessage by remember(owner.id) { mutableStateOf<String?>(null) }
     var selectedTab by remember(owner.id) { mutableStateOf(OwnerReservationTab.ACTIVE) }
 
     fun serverNow(): Long {
@@ -143,6 +154,7 @@ internal fun OwnerReservationsScreen(
             isLoading = isLoading,
             isRefreshing = isRefreshing,
             errorMessage = errorMessage,
+            successMessage = successMessage,
             onRefresh = ::loadReservations,
             onRetry = ::loadReservations,
             onSelectTab = { tab ->
@@ -160,8 +172,12 @@ internal fun OwnerReservationsScreen(
             isPast = isPast,
             errorMessage = errorMessage,
             onMessageEntrant = if (chatReservation != null) { { showChat = true } } else { null },
-            onCancel = if (!isPast && reservation.startMillis > serverNowMillis) {
-                { cancellationTarget = reservation }
+            onReject = if (reservation.canBeRejected(serverNowMillis)) {
+                {
+                    rejectionTarget = reservation
+                    rejectionReason = ""
+                    rejectionError = null
+                }
             } else {
                 null
             },
@@ -169,43 +185,85 @@ internal fun OwnerReservationsScreen(
         )
     }
 
-    cancellationTarget?.let { target ->
+    rejectionTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { cancellationTarget = null },
-            title = { Text("Cancel this reservation?") },
+            onDismissRequest = {
+                if (!isRejecting) {
+                    rejectionTarget = null
+                }
+            },
+            title = { Text("Reject Reservation?") },
             text = {
-                Text("The booking will stay in the reservation history as cancelled.")
+                Column {
+                    Text(
+                        "The entrant will be notified, and these dates will become available again."
+                    )
+                    OutlinedTextField(
+                        value = rejectionReason,
+                        onValueChange = { value ->
+                            if (value.length <= 500) {
+                                rejectionReason = value
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Rejection reason (optional)") },
+                        supportingText = { Text("Up to 500 characters") },
+                        enabled = !isRejecting
+                    )
+                    rejectionError?.let {
+                        Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                    }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { cancellationTarget = null }) {
-                    Text("Keep reservation")
+                TextButton(
+                    onClick = { rejectionTarget = null },
+                    enabled = !isRejecting
+                ) {
+                    Text("Go Back")
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    modifier = Modifier.testTag("confirmReservationRejection"),
+                    enabled = !isRejecting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.error
+                    ),
                     onClick = {
-                        cancellationTarget = null
                         if (target.startMillis <= serverNow()) {
+                            rejectionTarget = null
                             errorMessage =
-                                "This booking has reached check-in and can no longer be cancelled."
+                                "This reservation has already started and cannot be rejected."
                         } else {
-                            errorMessage = null
-                            controller.cancelOwnerReservation(
+                            isRejecting = true
+                            rejectionError = null
+                            controller.rejectOwnerReservation(
                                 reservation = target,
                                 owner = owner,
-                                onSuccess = {
+                                reason = rejectionReason.trim(),
+                                onSuccess = { result ->
+                                    isRejecting = false
+                                    rejectionTarget = null
                                     selectedReservationId = null
+                                    selectedTab = OwnerReservationTab.PAST
+                                    successMessage = if (result.entrantNotified) {
+                                        "Reservation rejected. The entrant has been notified."
+                                    } else {
+                                        "Reservation rejected. The entrant has notifications turned off."
+                                    }
                                     loadReservations()
                                 },
                                 onError = {
-                                    errorMessage =
-                                        "Unable to cancel. Refresh to check the booking's current status."
+                                    isRejecting = false
+                                    rejectionError =
+                                        "Unable to reject. Refresh to check the reservation's current status."
                                 }
                             )
                         }
                     }
                 ) {
-                    Text("Confirm cancellation")
+                    Text(if (isRejecting) "Rejecting…" else "Reject Reservation")
                 }
             }
         )

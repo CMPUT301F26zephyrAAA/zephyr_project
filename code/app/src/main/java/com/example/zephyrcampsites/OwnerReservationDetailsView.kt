@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +34,7 @@ internal fun OwnerReservationDetailsView(
     isPast: Boolean,
     errorMessage: String?,
     onMessageEntrant: (() -> Unit)?,
-    onCancel: (() -> Unit)?,
+    onReject: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     val dateFormat = remember {
@@ -41,13 +42,7 @@ internal fun OwnerReservationDetailsView(
     }
     val startDate = remember(reservation.startMillis) { Date(reservation.startMillis) }
     val endDate = remember(reservation.endMillis) { Date(reservation.endMillis) }
-    val status = if (isPast) {
-        "Completed"
-    } else if (reservation.startMillis > currentTimeMillis) {
-        "Confirmed · Upcoming"
-    } else {
-        "Confirmed · Current stay"
-    }
+    val status = reservation.displayStatus(currentTimeMillis)
     val duration = remember(startDate, endDate) {
         calculateReservationNights(startDate, endDate)
     }
@@ -135,10 +130,26 @@ internal fun OwnerReservationDetailsView(
                 Text("Message Entrant")
             }
         }
-        onCancel?.let { cancel ->
-            Button(onClick = cancel, modifier = Modifier.fillMaxWidth()) {
-                Text("Cancel reservation")
+        onReject?.let { reject ->
+            Button(
+                onClick = reject,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                )
+            ) {
+                Text("Reject Reservation")
             }
+        }
+        if (onReject == null && !reservation.cancelled) {
+            Text(
+                text = if (isPast) {
+                    "Completed reservations cannot be rejected."
+                } else {
+                    "This reservation has already started and cannot be rejected."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
             Text("Back to Reservations")

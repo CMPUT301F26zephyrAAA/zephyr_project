@@ -1,41 +1,136 @@
 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
-// Displays the booking rules and the receipt shown after Firebase confirms a stay.
+// Shows the saved booking details after confirmation and from the entrant inbox.
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation Google Doc.
 package com.example.zephyrcampsites
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import java.math.BigDecimal
+import java.text.DateFormat
 import java.text.NumberFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Shows the committed reservation with Back and Done returning to the source screen.
+ *
+ * @param confirmation Details saved by the booking transaction.
+ * @param receipt Export details for a newly saved reservation.
+ * @param notificationsEnabled Whether the entrant opted into notifications.
+ * @param onClose Returns the entrant to the booking entry point or inbox.
+ */
+@Composable
+internal fun ReservationConfirmationDialog(
+    confirmation: ReservationConfirmation,
+    receipt: ReservationReceipt? = null,
+    notificationsEnabled: Boolean = false,
+    onClose: () -> Unit
+) {
+    val dateFormat = remember(confirmation.bookingTimeZone) {
+        DateFormat.getDateInstance(DateFormat.MEDIUM).apply {
+            confirmation.bookingTimeZone?.let { timeZone = TimeZone.getTimeZone(it) }
+        }
+    }
+    val totalPrice = remember(confirmation.totalPriceCents) {
+        confirmation.totalPriceCents?.let { cents ->
+            NumberFormat.getCurrencyInstance(Locale.CANADA).format(BigDecimal.valueOf(cents, 2))
+        } ?: "Unavailable"
+    }
+
+    val nightlyPrice = confirmation.bookedNightlyPrice?.let {
+        NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize().testTag("ReservationConfirmation")) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                TextButton(onClick = onClose) { Text("Back") }
+                val title = if (confirmation.cancelled) {
+                    "Reservation cancelled"
+                } else {
+                    "Reservation confirmed"
+                }
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(confirmation.campsiteName, style = MaterialTheme.typography.titleLarge)
+                        Text("Check-in: ${dateFormat.format(Date(confirmation.startMillis))}")
+                        Text("Check-out: ${dateFormat.format(Date(confirmation.endMillis))}")
+                        Text("Guests: ${confirmation.numberOfGuests ?: "Not recorded"}")
+                        if (nightlyPrice != null) {
+                            Text("Booked Nightly Price: $nightlyPrice")
+                        }
+                        Text("Total price: $totalPrice")
+                    }
+                }
+                if (notificationsEnabled) {
+                    Text("Check your notifications for a copy of this confirmation.")
+                }
+                if (receipt != null && !confirmation.cancelled) {
+                    ReservationCsvDownload(
+                        receipt = receipt,
+                        confirmationStyle = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
+                ) {
+                    Text("Done")
+                }
+            }
+        }
+    }
+}
 
 internal val ReservationActionGreen = Color(0xFF193C32)
 private val SecondaryButtonGray = Color(0xFFD9D9D9)
@@ -117,78 +212,3 @@ internal fun ReservationRulesDialog(
         }
     )
 }
-
-@Composable
-internal fun ReservationConfirmedDialog(
-    receipt: ReservationReceipt,
-    notificationsEnabled: Boolean,
-    onDone: () -> Unit
-) {
-    val currency = NumberFormat.getCurrencyInstance(Locale.CANADA)
-    val nightlyPrice = receipt.bookedNightlyPrice?.let(currency::format)
-    val cost = receipt.reservationCost?.let(currency::format)
-    Dialog(
-        onDismissRequest = onDone,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(Color.White).padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    "RESERVATION CONFIRMED",
-                    color = Color.Black,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("Good day!", color = Color.Black)
-                Text(
-                    "Your reservation at ${receipt.campsiteName} has been confirmed " +
-                        "for ${receipt.confirmationCheckIn} to ${receipt.confirmationCheckout}.",
-                    color = Color.Black
-                )
-                Text(
-                    "Number of Guests: ${receipt.guestCount ?: "N/A"}\n" +
-                        "Booked Nightly Price: ${nightlyPrice ?: "Unavailable"}\n" +
-                        "Reservation Cost: ${cost ?: "Unavailable"}",
-                    color = Color.Black
-                )
-                if (notificationsEnabled) {
-                    Text("Check your notifications for a copy of this confirmation.", color = Color.Black)
-                }
-                Text("Kind Regards,\nCampsite Owner", color = Color.Black)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    ReservationCsvDownload(
-                        receipt = receipt,
-                        confirmationStyle = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Button(
-                    onClick = onDone,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(5.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
-                ) { Text("DONE") }
-            }
-            Button(
-                onClick = onDone,
-                modifier = Modifier.align(Alignment.End),
-                shape = RoundedCornerShape(5.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SecondaryButtonGray,
-                    contentColor = Color.Black
-                )
-            ) { Text("BACK") }
-        }
-    }
-}
-
