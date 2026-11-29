@@ -109,6 +109,8 @@ class CampsiteModel(
 
                 newCampsite.compressedImages =
                     compressedImages.toList()
+                val uploadedAt = Date()
+                newCampsite.imageUploadDates = compressedImages.associate { imageDigest(it) to uploadedAt }
 
                 val imageBytes = compressedImages.sumOf {
                     it.toByteArray(Charsets.UTF_8).size
@@ -207,6 +209,9 @@ class CampsiteModel(
 
                     if (newCompressedImages.isNotEmpty()) {
                         fieldsToUpdate["compressedImages"] = updatedImages
+                        newCompressedImages.forEach { image ->
+                            fieldsToUpdate["imageUploadDates.${imageDigest(image)}"] = FieldValue.serverTimestamp()
+                        }
                     }
 
                     transaction.update(reference, fieldsToUpdate)

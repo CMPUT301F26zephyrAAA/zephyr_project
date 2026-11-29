@@ -19,7 +19,8 @@ data class Account(
     var phoneNumber: String = "",
     var notificationsEnabled: Boolean = true,
     var imagePath: String = "",
-    var compressedImage: String = ""
+    var compressedImage: String = "",
+    var imageUploadedAt: java.util.Date? = null
 ) : DataHolder(id)
 
 /** Returns a signed-in profile with admin access derived from its verified Auth claim. */

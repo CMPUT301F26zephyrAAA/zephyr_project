@@ -73,6 +73,7 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
             notificationsEnabled = document.getBoolean("notificationsEnabled") ?: true
             imagePath = document.getString("imagePath") ?: ""
             compressedImage = document.getString("compressedImage") ?: ""
+            imageUploadedAt = (document.get("imageUploadedAt") as? com.google.firebase.Timestamp)?.toDate()
         }
     }
 
@@ -209,6 +210,7 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
 
                 val updatedData = mapOf(
                     "compressedImage" to compressedImage,
+                    "imageUploadedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                     "imagePath" to ""
                 )
 
@@ -326,6 +328,7 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
                                 document.getBoolean("notificationsEnabled") ?: true,
                             imagePath = document.getString("imagePath") ?: "",
                             compressedImage = document.getString("compressedImage") ?: "",
+                            imageUploadedAt = (document.get("imageUploadedAt") as? com.google.firebase.Timestamp)?.toDate(),
                         )
                     }
                 )

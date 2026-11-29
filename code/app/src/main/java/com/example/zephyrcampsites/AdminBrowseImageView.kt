@@ -1,9 +1,25 @@
+// Renders the uploaded image gallery and removal confirmation.
 package com.example.zephyrcampsites
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,16 +33,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** Holds the selected parent record and image path used by administrative image removal. */
-data class AdminImage(
-    val ownerId: String,
-    val ownerName: String,
-    val path: String,
-    val type: String,
-    val isCompressed: Boolean = false,
-    val imageIndex: Int = -1,
-)
 
 /** Observes profile and campsite image references for the authorized administrator. */
 @Composable
@@ -60,37 +66,20 @@ fun AdminBrowseImageView(
             )
         onDispose { listener.remove() }
     }
-    val profileImages =
-        profiles.mapNotNull { profile ->
-            when {
-                profile.compressedImage.isNotBlank() -> {
-                    AdminImage(
-                        ownerId = profile.id,
-                        ownerName = profile.name.ifBlank {
-                            "Unnamed Profile"
-                        },
-                        path = profile.compressedImage,
-                        type = "profile",
-                        isCompressed = true
-                    )
-                }
-
-                profile.imagePath.isNotBlank() -> {
-                    AdminImage(
-                        ownerId = profile.id,
-                        ownerName = profile.name.ifBlank {
-                            "Unnamed Profile"
-                        },
-                        path = profile.imagePath,
-                        type = "profile",
-                        isCompressed = false
-                    )
-                }
-
-                else -> null
+    val profileImages = profiles.flatMap { profile ->
+        listOf(profile.compressedImage to true, profile.imagePath to false)
+            .filter { (path, _) -> path.isNotBlank() }
+            .map { (path, compressed) ->
+                AdminImage(
+                    ownerId = profile.id,
+                    ownerName = profile.name.ifBlank { "Unnamed Profile" },
+                    path = path,
+                    type = "profile",
+                    isCompressed = compressed,
+                    uploadedAt = if (compressed) profile.imageUploadedAt else null,
+                )
             }
-        }
-
+    }
     val campsiteImages =
         campsiteModel.campsites.flatMap { campsite ->
 
@@ -120,7 +109,8 @@ fun AdminBrowseImageView(
                                 path = encodedImage,
                                 type = "campsite",
                                 isCompressed = true,
-                                imageIndex = index
+                                imageIndex = index,
+                                uploadedAt = campsite.imageUploadDates[imageDigest(encodedImage)]
                             )
                         }
                     }
@@ -136,6 +126,7 @@ fun AdminBrowseImageView(
         onRemove,
         onBack,
         loadImage,
+        loadStorageDate = AdminImageModerationModel::loadStorageDate,
     )
 }
 
@@ -152,12 +143,16 @@ fun AdminImageBrowser(
     onRemove: (AdminImage, () -> Unit, (Exception) -> Unit) -> Unit,
     onBack: () -> Unit,
     loadImage: (String, (String?) -> Unit) -> Unit,
+    loadStorageDate: (String, (Date?) -> Unit) -> Unit = { _, result -> result(null) },
 ) {
     if (account == null || "admin" !in account.userType || account.id.isBlank()) {
         Text("Administrator access required.")
         return
     }
-    var selected by remember { mutableStateOf<AdminImage?>(null) }
+    var selected by remember(account.id) { mutableStateOf<AdminImage?>(null) }
+    var tab by rememberSaveable(account.id) { mutableStateOf(AdminImageTab.ALL) }
+    var removedImages by remember(account.id) { mutableStateOf(emptyList<AdminImage>()) }
+    val filtered = images.filter { tab.includes(it) && removedImages.none(it::matches) }
     var confirm by remember(selected) { mutableStateOf(false) }
     var deleting by remember(selected) { mutableStateOf(false) }
     var removalError by remember(selected) { mutableStateOf<String?>(null) }
@@ -168,82 +163,63 @@ fun AdminImageBrowser(
     }
     val image = selected
     Column(
-        Modifier.fillMaxSize().padding(20.dp),
+        Modifier.fillMaxSize().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             if (image == null) {
-                "BROWSE IMAGES (ADMIN)"
+                "Uploaded Images"
             } else {
                 "IMAGE DETAILS"
             },
             style = MaterialTheme.typography.headlineMedium,
         )
         if (image == null) {
+            AdminImageTabs(tab) { tab = it }
+            if (removedImages.isNotEmpty()) {
+                Text("Image removed.")
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             when {
                 loading -> CircularProgressIndicator()
                 error != null -> Unit
-                images.isEmpty() -> Text("No images found.")
-                else ->
-                    LazyColumn(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            images,
-                            key = {
-                                if (it.isCompressed) {
-                                    "${it.type}:${it.ownerId}:compressed:${it.imageIndex}"
-                                } else {
-                                    "${it.type}:${it.ownerId}:${it.path}"
-                                }
-                            }
-                        ) { item ->
-                            OutlinedButton(
-                                onClick = { selected = item },
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .testTag("AdminImage_${item.ownerId}_${if (item.isCompressed) item.imageIndex else item.path}"),
+                filtered.isEmpty() -> Text("No images found.")
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(filtered) { item ->
+                        Column {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable(role = Role.Button) { selected = item }
+                                    .testTag("AdminImage_${item.ownerId}_${if (item.isCompressed) item.imageIndex else item.path}"),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Column {
-                                    if (item.isCompressed) {
-                                        AdminCompressedImage(
-                                            encodedImage = item.path,
-                                            modifier = Modifier.fillMaxWidth().height(150.dp)
-                                        )
-                                    } else {
-                                        StorageImage(
-                                            item.path,
-                                            loadImage,
-                                            Modifier.fillMaxWidth().height(150.dp)
-                                        )
-                                    }
-                                    Text(item.ownerName)
-                                    Text("Type: ${item.type}")
-                                }
+                                ImagePreview(item, loadImage, Modifier.fillMaxSize(), ContentScale.Crop)
                             }
+                            Text(
+                                item.ownerName,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ImageUploadDate(item, loadStorageDate)
                         }
                     }
+                }
             }
             OutlinedButton(onClick = onBack) { Text("BACK") }
         } else {
-            if (image.isCompressed) {
-                AdminCompressedImage(
-                    encodedImage = image.path,
-                    modifier = Modifier.fillMaxWidth().height(250.dp)
-                )
-            } else {
-                StorageImage(
-                    image.path,
-                    loadImage,
-                    Modifier.fillMaxWidth().height(250.dp)
-                )
-            }
+            ImagePreview(image, loadImage, Modifier.fillMaxWidth().weight(1f), ContentScale.Fit)
             Text("Owner: ${image.ownerName}")
-            Text("Type: ${image.type}")
+            ImageUploadDate(image, loadStorageDate)
             removalError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.weight(1f))
             Button(
                 onClick = { confirm = true },
                 enabled = !deleting,
@@ -267,7 +243,7 @@ fun AdminImageBrowser(
             onDismissRequest = { confirm = false },
             title = { Text("Delete image?") },
             text = {
-                Text("This image will be permanently removed. The profile or campsite will remain.")
+                Text("Remove this image from the application?")
             },
             confirmButton = {
                 TextButton(
@@ -279,6 +255,7 @@ fun AdminImageBrowser(
                             image,
                             {
                                 deleting = false
+                                removedImages = removedImages + image
                                 selected = null
                             },
                             {
@@ -297,12 +274,72 @@ fun AdminImageBrowser(
     }
 }
 
+@Composable
+private fun AdminImageTabs(selected: AdminImageTab, onSelect: (AdminImageTab) -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    val border = Color(0xFF777777)
+    Row(Modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, border, shape).selectableGroup()) {
+        AdminImageTab.entries.forEachIndexed { index, tab ->
+            if (index > 0) {
+                VerticalDivider(color = border)
+            }
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .background(if (tab == selected) Color.White else Color(0xFFDEDEDE))
+                    .selectable(selected = tab == selected, role = Role.Tab, onClick = { onSelect(tab) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(tab.label, color = Color.Black, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageUploadDate(
+    image: AdminImage,
+    loadStorageDate: (String, (Date?) -> Unit) -> Unit,
+) {
+    var storageDate by remember(image.path) { mutableStateOf<Date?>(null) }
+    if (!image.isCompressed && image.uploadedAt == null) {
+        DisposableEffect(image.path) {
+            var active = true
+            loadStorageDate(image.path) { uploadedAt ->
+                if (active) {
+                    storageDate = uploadedAt
+                }
+            }
+            onDispose { active = false }
+        }
+    }
+    val date = image.uploadedAt ?: storageDate
+    Text(
+        date?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(it) } ?: "Date unavailable",
+        style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+@Composable
+private fun ImagePreview(
+    image: AdminImage,
+    loadImage: (String, (String?) -> Unit) -> Unit,
+    modifier: Modifier,
+    scale: ContentScale,
+) {
+    if (image.isCompressed) {
+        AdminCompressedImage(image.path, modifier, scale)
+    } else {
+        StorageImage(image.path, loadImage, modifier, scale)
+    }
+}
+
 /** Displays a resolved image, loading indicator, or missing-image fallback. */
 @Composable
 fun StorageImage(
     path: String,
     loadImage: (String, (String?) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
 ) {
     var url by remember(path) { mutableStateOf<String?>(null) }
     var loading by remember(path) { mutableStateOf(path.isNotBlank()) }
@@ -324,7 +361,7 @@ fun StorageImage(
                 model = url,
                 contentDescription = "Stored image",
                 modifier = modifier,
-                contentScale = ContentScale.Fit,
+                contentScale = contentScale,
                 onError = {
                     url = null
                     loading = false
@@ -338,7 +375,8 @@ fun StorageImage(
 @Composable
 fun AdminCompressedImage(
     encodedImage: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
 ) {
     val result by produceState<Pair<Boolean, android.graphics.Bitmap?>>(
         initialValue = false to null,
@@ -363,7 +401,7 @@ fun AdminCompressedImage(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Compressed image",
             modifier = modifier,
-            contentScale = ContentScale.Fit
+            contentScale = contentScale
         )
         !finished -> CircularProgressIndicator()
         else -> Text("Image unavailable")

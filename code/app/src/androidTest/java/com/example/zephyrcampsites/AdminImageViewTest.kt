@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 /** Checks image selection, confirmation, failure feedback, and access using local fixtures. */
 @RunWith(AndroidJUnit4::class)
 class AdminImageViewTest {
@@ -81,6 +82,7 @@ class AdminImageViewTest {
         compose.onNodeWithTag("RemoveImage").performClick()
         compose.onNodeWithTag("ConfirmRemoveImage").performClick()
         compose.onNodeWithText("No images found.").assertIsDisplayed()
+        compose.onNodeWithText("Image removed.").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, requests) }
     }
 
@@ -125,7 +127,35 @@ class AdminImageViewTest {
         compose.onNodeWithTag("RemoveImage").assertIsNotEnabled()
         compose.onNodeWithText("BACK TO BROWSE").assertIsNotEnabled()
         compose.runOnIdle { complete!!() }
-        compose.onNodeWithText("BROWSE IMAGES (ADMIN)").assertIsDisplayed()
+        compose.onNodeWithText("Uploaded Images").assertIsDisplayed()
+    }
+
+    @Test
+    fun tabsShowTheSelectedImageCategory() {
+        val campsite = AdminImage(
+            "site", "Pine Ridge", "campsites/site/photo", "campsite",
+            uploadedAt = java.util.Date(1000000000000L),
+        )
+        compose.setContent {
+            AdminImageBrowser(
+                admin, listOf(image, campsite), false, null,
+                { _, _, _ -> }, {}, { _, result -> result(null) },
+            )
+        }
+        compose.onNodeWithText("All").assertIsSelected()
+        compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
+        compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
+        val uploadDate = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+            .format(requireNotNull(campsite.uploadedAt))
+        compose.onNodeWithText(uploadDate).assertIsDisplayed()
+
+        compose.onNodeWithText("Campsites").performClick().assertIsSelected()
+        compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
+        compose.onNodeWithText("Taylor Morgan").assertDoesNotExist()
+
+        compose.onNodeWithText("Profiles").performClick().assertIsSelected()
+        compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
+        compose.onNodeWithText("Pine Ridge").assertDoesNotExist()
     }
 
     private fun selectImage() {
