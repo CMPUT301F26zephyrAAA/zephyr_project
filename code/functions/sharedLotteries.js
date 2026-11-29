@@ -3,6 +3,7 @@
 // Saves lottery periods and winning reservations in server transactions.
 // OpenAI, Codex, US 02.04.02 lottery and booking transactions, 2026-11-27.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 const {createHash} = require("node:crypto");
 
 const validId = (value) => typeof value === "string" &&
@@ -282,7 +283,11 @@ function sharedLotteryHandlers(db, {
    */
   async function confirmLotteryBooking(request) {
     const {lotteryId, campsiteId, start, end, checkOnly,
-      rulesAccepted, rulesVersion} = request.data || {};
+      rulesAccepted, rulesVersion, numberOfGuests} = request.data || {};
+    if ((checkOnly !== true || numberOfGuests !== undefined) &&
+        (!Number.isSafeInteger(numberOfGuests) || numberOfGuests < 1)) {
+      fail("invalid-argument", "Enter a valid number of guests.");
+    }
     if (!validId(lotteryId) || !validId(campsiteId) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
         start >= end) {
@@ -322,7 +327,11 @@ function sharedLotteryHandlers(db, {
             existing.get("bookedPeriodEnd").toMillis() === end &&
             existing.get("cancelled") === false) {
           if (checkOnly !== true) {
-            return {reservationId};
+            return {
+              reservationId,
+              numberOfGuests: existing.get("numberOfGuests") ?? null,
+              bookedNightlyPrice: existing.get("bookedNightlyPrice") ?? null,
+            };
           }
         }
         fail("already-exists", "This winning offer has already been used.");
@@ -344,6 +353,15 @@ function sharedLotteryHandlers(db, {
         );
       }
 
+      const maxOccupancy = site.get("maxOccupancy");
+      if (numberOfGuests !== undefined &&
+          (!Number.isSafeInteger(maxOccupancy) ||
+            numberOfGuests > maxOccupancy)) {
+        fail("invalid-argument", "The party size exceeds campsite capacity.");
+      }
+      const nightlyPrice = site.get("pricePerNight");
+      const bookedNightlyPrice = Number.isFinite(nightlyPrice) &&
+          nightlyPrice >= 0 ? nightlyPrice : null;
       const siteStart = site.get("bookingPeriodStart")?.toMillis?.();
       const siteEnd = site.get("bookingPeriodEnd")?.toMillis?.();
       if (siteStart > 1 && siteEnd > siteStart &&
@@ -395,6 +413,8 @@ function sharedLotteryHandlers(db, {
         bookedPeriodStart: Timestamp.fromMillis(start),
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
+        numberOfGuests,
+        bookedNightlyPrice,
         rulesAcknowledgment: {
           entrantId: accountId,
           reservationId,
@@ -403,7 +423,11 @@ function sharedLotteryHandlers(db, {
           rulesText: rules.text,
         },
       });
-      return {reservationId};
+      return {
+        reservationId,
+        numberOfGuests,
+        bookedNightlyPrice,
+      };
     });
   }
 

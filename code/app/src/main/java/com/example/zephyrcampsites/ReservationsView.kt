@@ -31,7 +31,7 @@ import java.util.Locale
  * @param pastReservations Completed reservations sorted newest first.
  * @param campsiteForId Returns an already loaded campsite for a campsite ID.
  * @param onViewDetails Called when the entrant selects VIEW DETAILS.
- * @param onLotteriesClick Called when the entrant selects the Lotteries tab.
+ * @param lotteriesContent Displays the entrant’s joined lotteries.
  * @param unreadIndicator Displays unread message status for a reservation and its campsite owner.
  * @param imageContent Composable used to display an existing campsite image.
  */
@@ -39,6 +39,7 @@ import java.util.Locale
 // OpenAI, ChatGPT assisted with Compose reservation
 // UI structure, tabs, test tags, and accessibility.
 // AI usage and citations documented in the GitHub Wiki.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 @Composable fun ReservationsView(
     activeReservations: List<ReservedUser>,
     pastReservations: List<ReservedUser>,
@@ -46,7 +47,8 @@ import java.util.Locale
     onSelectedTabChange: (Int) -> Unit = {},
     campsiteForId: (String) -> Campsite?,
     onViewDetails: (ReservedUser) -> Unit,
-    onLotteriesClick: () -> Unit,
+    lotteriesContent: @Composable () -> Unit,
+    reservationsStateContent: (@Composable () -> Unit)? = null,
     unreadIndicator: @Composable (ReservedUser, String) -> Unit = { _, _ -> },
     imageContent: @Composable (Campsite) -> Unit = {
         Box(
@@ -107,13 +109,7 @@ import java.util.Locale
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
-                            onClick = {
-                                if (index == 0) {
-                                    onLotteriesClick()
-                                } else {
-                                    onSelectedTabChange(index)
-                                }
-                            }
+                            onClick = { onSelectedTabChange(index) }
                         )
                         .testTag(
                             when (index) {
@@ -127,6 +123,7 @@ import java.util.Locale
                 ) {
                     Text(
                         text = title,
+                        color = Color.Black,
                         fontSize = 12.sp,
                         fontWeight = if (selected) {
                             FontWeight.SemiBold
@@ -141,7 +138,11 @@ import java.util.Locale
 
         HorizontalDivider(color = Color.DarkGray)
 
-        if (reservations.isEmpty()) {
+        if (selectedTab == 0) {
+            lotteriesContent()
+        } else if (reservationsStateContent != null) {
+            reservationsStateContent()
+        } else if (reservations.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

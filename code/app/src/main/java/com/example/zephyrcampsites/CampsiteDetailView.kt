@@ -6,6 +6,7 @@ package com.example.zephyrcampsites
 // AI usage and citation documented in the GitHub Wiki.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 
 import android.content.Intent
 import androidx.compose.foundation.Image
@@ -102,7 +103,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
         onRemoved: () -> Unit = onBack,
@@ -190,7 +191,7 @@ class CampsiteDetailView {
             lottery = lottery,
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
-            lotteryCampsiteNames = lotteryCampsiteNames,
+            lotteryCampsites = lotteryCampsites,
             ratingController = ratingController,
             onRateCampsite = onRateCampsite,
             removing = removing,
@@ -261,7 +262,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         previewOwnerMode: Boolean = false,
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
@@ -389,6 +390,19 @@ class CampsiteDetailView {
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
+        var confirmationReceipt by remember(lottery?.id, accountId) {
+            mutableStateOf<ReservationReceipt?>(null)
+        }
+        val notifyReservation = rememberReservationConfirmationNotifier(
+            accountId.orEmpty(), account?.notificationsEnabled == true
+        )
+        confirmationReceipt?.let { receipt ->
+            ReservationConfirmedDialog(
+                receipt = receipt,
+                notificationsEnabled = account?.notificationsEnabled == true,
+                onDone = { confirmationReceipt = null }
+            )
+        }
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
 
         LaunchedEffect(showEntrantActions, lottery?.id, accountId, waitingListController) {
@@ -695,11 +709,12 @@ class CampsiteDetailView {
                                             lottery = lottery,
                                             campsite = campsite,
                                             controller = reservationOfferController,
-                                            otherCampsiteNames = lottery.participatingCampsiteIds()
-                                                .filter { it != campsite.id }
-                                                .map { lotteryCampsiteNames[it] ?: it }
-                                                .distinct(),
-                                            onConfirmed = { justConfirmed = true },
+                                            lotteryCampsites = lotteryCampsites,
+                                            onConfirmed = { receipt ->
+                                                confirmationReceipt = receipt
+                                                justConfirmed = true
+                                                notifyReservation(receipt)
+                                            },
                                             onDecline = { showDeclineConfirmation = true }
                                         )
                                     }
