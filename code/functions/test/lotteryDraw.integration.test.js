@@ -649,3 +649,29 @@ test("the inbox shows the notification unless the entrant opted out",
       assert.deepEqual(await inbox(optedOut), []);
       assert.deepEqual(await inbox(winners[0]), []);
     });
+
+test("completes the draw when names are very long", async (t) => {
+  const campsiteIds = [];
+  for (let i = 0; i < 5; i++) {
+    campsiteIds.push(await createCampsite(t, `${i}`.repeat(250000)));
+  }
+  const fixture = await createLottery(t, {
+    numberOfWinners: 1,
+    lottery: {
+      lotteryName: "L".repeat(5000),
+      campsiteId: campsiteIds[0],
+      campsiteIds,
+    },
+  });
+
+  await runDraw();
+
+  const result = await verifyResults(fixture, fixture.entrants, 1);
+  const {losers} = splitByResult(fixture, result);
+  for (const loser of losers) {
+    const notification = await notificationFor(loser);
+    assert.equal(Array.from(notification.lotteryName).length, 200);
+    assert.match(notification.message, /, and 2 more campsites\. /);
+    assert.ok(notification.message.length < 1000);
+  }
+});

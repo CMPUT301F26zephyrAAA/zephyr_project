@@ -138,3 +138,17 @@ test("names the lottery and every campsite in the not-selected message",
       assert.match(
           notSelectedMessage("Spring Draw", []), / for your campsite\. /);
     });
+
+test("shortens long names and counts campsites past the first three", () => {
+  const message = notSelectedMessage("L".repeat(5000), [
+    "A".repeat(5000), "Pine Ridge", "Aspen Grove", "Birch Bay", "Cedar Cove",
+  ]);
+  assert.match(message, new RegExp(`"${"L".repeat(199)}…" lottery`));
+  assert.match(message, new RegExp(` for ${"A".repeat(99)}…, Pine Ridge, ` +
+      "Aspen Grove, and 2 more campsites\\. "));
+  assert.ok(message.length < 1000, `message has ${message.length} characters`);
+  assert.match(
+      notSelectedMessage("Spring Draw", ["A", "B", "C", "D"]),
+      / for A, B, C, and 1 more campsite\. /,
+  );
+});

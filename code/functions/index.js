@@ -275,17 +275,48 @@ async function recoverExpiredLotteryDraw(lotteryId) {
 // Anthropic, Claude Code assisted with the US 01.03.02 not-selected
 // notification saved by the lottery draw.
 // AI usage and citation documented in the team AI Documentation.
+// Limits keep each notification small, so a long name cannot make the
+// draw's write fail. The lottery limit matches saveLotterySettings.
+const MAX_LOTTERY_NAME_LENGTH = 200;
+const MAX_CAMPSITE_NAME_LENGTH = 100;
+const MAX_LISTED_CAMPSITES = 3;
+
+/**
+ * Shortens text to a maximum number of characters, ending with "…".
+ *
+ * @param {string} text Text to shorten.
+ * @param {number} maxLength Maximum number of characters.
+ * @return {string} The text, shortened if needed.
+ */
+function shorten(text, maxLength) {
+  // Count characters, not UTF-16 units, so emoji are not split.
+  const characters = Array.from(text);
+  if (characters.length <= maxLength) {
+    return text;
+  }
+  return characters.slice(0, maxLength - 1).join("").trimEnd() + "…";
+}
+
 /**
  * Joins campsite names for a sentence, such as "A, B, and C".
+ *
+ * Lists at most three names, each shortened, and counts the rest.
  *
  * @param {Array<string>} names Campsite names.
  * @return {string} Names joined for the message.
  */
 function joinCampsiteNames(names) {
-  if (names.length <= 2) {
-    return names.join(" and ");
+  const listed = names.slice(0, MAX_LISTED_CAMPSITES)
+      .map((name) => shorten(name, MAX_CAMPSITE_NAME_LENGTH));
+  const remaining = names.length - listed.length;
+  if (remaining > 0) {
+    return `${listed.join(", ")}, and ${remaining} more ` +
+      (remaining === 1 ? "campsite" : "campsites");
   }
-  return names.slice(0, -1).join(", ") + ", and " + names[names.length - 1];
+  if (listed.length <= 2) {
+    return listed.join(" and ");
+  }
+  return listed.slice(0, -1).join(", ") + ", and " + listed[listed.length - 1];
 }
 
 /**
@@ -298,7 +329,8 @@ function joinCampsiteNames(names) {
 function notSelectedMessage(lotteryName, campsiteNames) {
   const campsites = campsiteNames.length > 0 ?
     joinCampsiteNames(campsiteNames) : "your campsite";
-  return `You were not selected in the "${lotteryName}" lottery for ` +
+  const name = shorten(lotteryName, MAX_LOTTERY_NAME_LENGTH);
+  return `You were not selected in the "${name}" lottery for ` +
     `${campsites}. You are on the backup list in case a spot opens up.`;
 }
 
@@ -347,7 +379,8 @@ async function buildNotSelectedNotifications(
   const hasLotteryName = typeof lottery.lotteryName === "string" &&
       lottery.lotteryName.trim() !== "";
   const lotteryName = hasLotteryName ?
-      lottery.lotteryName.trim() : "Campsite lottery";
+      shorten(lottery.lotteryName.trim(), MAX_LOTTERY_NAME_LENGTH) :
+      "Campsite lottery";
 
   // saveLotterySettings requires these, so a fallback means an older or
   // malformed record. Log it without stopping the draw.
