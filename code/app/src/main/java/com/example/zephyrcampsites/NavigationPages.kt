@@ -57,8 +57,9 @@ internal fun LotteryListScreen(
     }
 }
 
+/** Renders an action using the owner lottery list button style. */
 @Composable
-private fun LotteryListAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+internal fun LotteryListAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
@@ -86,23 +87,31 @@ internal fun LotteryListItem(label: String, onClick: () -> Unit) {
 
 @Composable
 internal fun NotificationLogsScreen(onBack: () -> Unit) {
-    FeaturePage("Notification Logs", onBack)
+    FeaturePage("Notification Logs", onBack, useLotteryBackStyle = true)
 }
 
 @Composable
 internal fun MakeAdminScreen(onBack: () -> Unit) {
-    FeaturePage("Make Admin", onBack)
+    FeaturePage("Make Admin", onBack, useLotteryBackStyle = true)
 }
 
 @Composable
-internal fun FeaturePage(title: String, onBack: () -> Unit) {
+internal fun FeaturePage(
+    title: String,
+    onBack: () -> Unit,
+    useLotteryBackStyle: Boolean = false,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Button(onClick = onBack) { Text("Back") }
+        if (useLotteryBackStyle) {
+            LotteryListAction("Back", onBack)
+        } else {
+            Button(onClick = onBack) { Text("Back") }
+        }
         Text(title, style = MaterialTheme.typography.headlineMedium)
     }
 }

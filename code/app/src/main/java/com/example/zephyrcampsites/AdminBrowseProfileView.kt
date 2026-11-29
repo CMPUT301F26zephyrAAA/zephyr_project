@@ -468,7 +468,7 @@ class AdminBrowseProfileView {
             else ->
                 Column {
                     Text(error ?: "Profile no longer exists.")
-                    OutlinedButton(onClick = onBack) { Text("BACK") }
+                    LotteryListAction("BACK", onBack)
                 }
         }
     }

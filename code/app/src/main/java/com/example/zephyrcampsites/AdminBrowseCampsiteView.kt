@@ -32,7 +32,7 @@ fun AdminCampsiteListView(
     if (account == null || "admin" !in account.userType || account.id.isBlank()) {
         Column {
             Text("Administrator access required.")
-            OutlinedButton(onClick = onBack) { Text("BACK") }
+            LotteryListAction("BACK", onBack)
         }
         return
     }
