@@ -25,7 +25,7 @@ const users = {};
 before(async () => {
   // Never run against a real project.
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8082");
-  for (const key of ["owner", "outsider", "winner"]) {
+  for (const key of ["owner", "outsider", "winner", "formerEntrant"]) {
     const response = await fetch(
         auth + "/identitytoolkit.googleapis.com/v1/accounts:signUp?key=local",
         {
@@ -315,7 +315,9 @@ test("locks dates by server time after registration starts", async () => {
   assert.ok(renamed.result, JSON.stringify(renamed));
 });
 
-test("keeps winner reservations inside the booking period", async () => {
+// AI Citation [AI-55] (Bhav Saluja). Verifies the booking and owner read path.
+// See the team AI Documentation Google Doc.
+test("winner booking requires current rules and valid dates", async () => {
   const site = await campsite();
   const values = settings({
     registrationStart: Date.now() - 2 * hour,
@@ -339,21 +341,148 @@ test("keeps winner reservations inside the booking period", async () => {
     winnerIds: [winner.accountId],
     declinedIds: [],
   });
-  const reserve = (start, end) => call("confirmLotteryBooking", winner, {
-    lotteryId,
-    campsiteId: site,
-    start,
-    end,
-  });
+  const offer = {lotteryId, campsiteId: site};
+  const getRules = async () => {
+    const response = await call(
+        "listLotteryBookingAvailability", winner, offer,
+    );
+    return response.result.rules;
+  };
+  const original = await getRules();
+  assert.equal(original.text, "");
+  const owner = users.owner;
+  const outsider = users.outsider;
+  assert.equal((await patch(outsider, `campsite/${site}`, {
+    rules: "Unauthorized edit",
+  })).status, 403);
+  const rulesText = "Quiet hours start at 10 pm.";
+  assert.ok((await patch(owner, `campsite/${site}`, {rules: rulesText})).ok);
+  const rules = await getRules();
+  assert.equal(rules.text, rulesText);
+  assert.notEqual(rules.version, original.version);
+  const reserve = (start, end, acknowledgment = {}) =>
+    call("confirmLotteryBooking", winner, {
+      ...offer, start, end, ...acknowledgment,
+    });
+  const acknowledgment = {rulesAccepted: true, rulesVersion: rules.version};
   const before = await reserve(values.bookingStart - day,
-      values.bookingStart + hour);
+      values.bookingStart + hour, acknowledgment);
   assert.ok(before.error, "reservation starting before the period accepted");
   const after = await reserve(values.bookingEnd - hour,
-      values.bookingEnd + day);
+      values.bookingEnd + day, acknowledgment);
   assert.ok(after.error, "reservation ending after the period accepted");
-  const inside = await reserve(values.bookingStart, values.bookingEnd);
+  const start = values.bookingStart;
+  const end = values.bookingEnd;
+  const missing = await reserve(start, end);
+  assert.equal(missing.error.status, "FAILED_PRECONDITION");
+  const stale = await reserve(start, end, {
+    ...acknowledgment, rulesVersion: original.version,
+  });
+  assert.equal(stale.error.details, "rules-changed");
+  assert.ok((await db.collection("reservation")
+      .where("campsiteId", "==", site).get()).empty);
+  const directUrl = `${firestore}/reservation/direct-${randomUUID()}`;
+  const direct = await fetch(directUrl, {
+    method: "PATCH",
+    headers: {
+      "Authorization": `Bearer ${winner.idToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({fields: {
+      campsiteId: {stringValue: site},
+      accountId: {stringValue: winner.accountId},
+      bookedPeriodStart: {timestampValue: new Date(start).toISOString()},
+      bookedPeriodEnd: {timestampValue: new Date(end).toISOString()},
+      cancelled: {booleanValue: false},
+      status: {stringValue: "confirmed"},
+    }}),
+  });
+  assert.equal(direct.status, 403);
+
+  const inside = await reserve(start, end, acknowledgment);
   assert.ok(inside.result, JSON.stringify(inside));
+  const {reservationId} = inside.result;
+  const reservation = db.doc(`reservation/${reservationId}`);
+  const saved = (await reservation.get()).get("rulesAcknowledgment");
+  assert.equal(saved.reservationId, reservationId);
+  assert.equal(saved.entrantId, winner.accountId);
+  assert.equal(saved.rulesVersion, rules.version);
+  assert.equal(saved.rulesText, rulesText);
+  assert.ok(saved.acknowledgedAt.toMillis() > 0);
+  assert.equal((await patch(winner, reservation.path, {
+    rulesAcknowledgment: "tampered",
+  })).status, 403);
+  await db.doc(`reservation/legacy-${site}`).set({
+    accountId: winner.accountId, campsiteId: site, cancelled: false,
+    bookedPeriodStart: new Date(start - day), bookedPeriodEnd: new Date(start),
+  });
+  const ownerList = await call("listOwnerReservations", owner, offer);
+  const rows = ownerList.result.reservations;
+  assert.equal(rows.find((row) => row.id === reservationId).rulesAcknowledged,
+      true);
+  const legacy = rows.find((row) => row.id === `legacy-${site}`);
+  assert.equal(legacy.rulesAcknowledged, false);
+  const outsiderList = await call("listOwnerReservations", outsider, offer);
+  assert.equal(outsiderList.error.status, "PERMISSION_DENIED");
 });
+
+// AI Citation [AI-55] (Bhav Saluja). Verifies the profile deletion follow-up.
+// See the team AI Documentation Google Doc.
+test("owner sees rules acknowledgment after entrant profile deletion",
+    async () => {
+      const site = await campsite();
+      const entrant = users.formerEntrant;
+      const confirmed = db.doc(`reservation/acknowledged-${site}`);
+      const legacy = db.doc(`reservation/legacy-${site}`);
+      const mislinked = db.doc(`reservation/mislinked-${site}`);
+      const pastStay = {
+        accountId: entrant.accountId,
+        campsiteId: site,
+        bookedPeriodStart: new Date(Date.now() - 3 * day),
+        bookedPeriodEnd: new Date(Date.now() - 2 * day),
+        status: "confirmed",
+        cancelled: false,
+      };
+      const acknowledgment = {
+        entrantId: entrant.accountId,
+        reservationId: confirmed.id,
+        acknowledgedAt: new Date(Date.now() - 4 * day),
+        rulesVersion: "recorded-policy-version",
+        rulesText: "Quiet hours start at 10 pm.",
+      };
+      await Promise.all([
+        confirmed.set({...pastStay, rulesAcknowledgment: acknowledgment}),
+        legacy.set(pastStay),
+        mislinked.set({...pastStay, rulesAcknowledgment: acknowledgment}),
+      ]);
+      const deletion = await call("deleteProfile", entrant, {
+        accountId: entrant.accountId,
+      });
+      assert.deepEqual(deletion.result, {}, JSON.stringify(deletion));
+      const [profile, saved, older] = await db.getAll(
+          db.doc(`accounts/${entrant.accountId}`), confirmed, legacy,
+      );
+      assert.equal(profile.exists, false);
+      assert.equal(saved.get("accountId"), undefined);
+      assert.equal(older.get("accountId"), undefined);
+      assert.equal(saved.get("cancelled"), false);
+      assert.equal(saved.get("status"), "confirmed");
+      assert.equal(saved.get("rulesAcknowledgment.entrantId"),
+          entrant.accountId);
+
+      const ownerList = await call("listOwnerReservations", users.owner, {
+        campsiteId: site,
+      });
+      assert.ok(ownerList.result, JSON.stringify(ownerList));
+      const rows = new Map(ownerList.result.reservations.map(
+          (booking) => [booking.id, booking],
+      ));
+      assert.equal(rows.get(confirmed.id).entrantAccountId, "");
+      assert.equal(rows.get(confirmed.id).entrantName, "");
+      assert.equal(rows.get(confirmed.id).rulesAcknowledged, true);
+      assert.equal(rows.get(legacy.id).rulesAcknowledged, false);
+      assert.equal(rows.get(mislinked.id).rulesAcknowledged, false);
+    });
 
 test("rules deny direct lottery creates and settings changes", async () => {
   const site = await campsite();
@@ -382,8 +511,18 @@ test("rules deny direct lottery creates and settings changes", async () => {
     registrationEnd: values.bookingEnd + day,
   })).status, 403);
   assert.equal((await patch(owner, path, {
+    numberOfWinners: values.numberOfWinners + 1,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
+    waitlistCapacity: 50,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
     lotteryName: "Renamed directly",
   })).status, 403);
-  assert.equal((await patch(owner, path, {numberOfWinners: 2})).status, 403);
-  assert.equal((await patch(owner, path, {waitlistCapacity: 4})).status, 403);
+
+  const unopenedLottery = await seed({campsiteId: site, campsiteIds: [site]});
+  assert.equal((await patch(owner, `lottery/${unopenedLottery}`, {
+    numberOfWinners: 2,
+    waitlistCapacity: 50,
+  })).status, 403);
 });

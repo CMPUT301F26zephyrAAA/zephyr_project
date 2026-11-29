@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -268,71 +272,89 @@ internal fun LotteryBookingPicker(
     }
 }
 
+// AI Citation [AI-53]
+// OpenAI, Codex, US 01.03.01, 2026-11-28. Reuses the calendar from a push tap.
+// See the team AI Documentation Google Doc.
 /** Renders the winner's calendar and refreshes date availability from Firebase. */
 @Composable
-private fun ReservationDateSelectionDialog(
+internal fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
-    controller: ReservationOfferController,
+    controller: ReservationBookingGateway,
     otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
     onConfirmed: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: (() -> Unit)? = null
 ) {
     val timeZone = remember { TimeZone.getDefault() }
     var availability by remember(lottery.id, campsite.id) {
         mutableStateOf<LotteryBookingAvailability?>(null)
     }
     var loading by remember(lottery.id, campsite.id) { mutableStateOf(true) }
-    var error by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
+    var refreshError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
+    var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
+    var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
 
+    // AI Citation [AI-55] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
+    // See the team AI Documentation Google Doc.
     fun refreshAvailability() {
+        val request = ++availabilityRequest
+        loading = true
         controller.getBookingAvailability(
             lotteryId = lottery.id,
             campsiteId = campsite.id,
             onSuccess = { result ->
-                availability = result
-                loading = false
-                error = null
+                if (request == availabilityRequest) {
+                    availability = result
+                    loading = false
+                    refreshError = null
+                }
             },
             onError = { message ->
-                loading = false
-                error = message
+                if (request == availabilityRequest) {
+                    loading = false
+                    refreshError = message
+                }
             }
         )
     }
 
-    DisposableEffect(lottery.id) {
+    DisposableEffect(lottery.id, campsite.id) {
         val listener = controller.listenForBookingAvailabilityChanges(
             lotteryId = lottery.id,
             onChanged = ::refreshAvailability,
-            onError = { message ->
-                if (availability == null) {
-                    loading = false
-                    error = message
-                }
-            }
+            onError = { refreshError = it }
         )
         onDispose { listener?.remove() }
     }
 
     LaunchedEffect(lottery.id, campsite.id) {
+        refreshAvailability()
         while (isActive) {
-            refreshAvailability()
             delay(AVAILABILITY_REFRESH_INTERVAL_MS)
+            if (!loading) {
+                refreshAvailability()
+            }
         }
     }
 
     val currentAvailability = availability
 
     Dialog(
-        onDismissRequest = { if (!confirming) onDismiss() },
+        onDismissRequest = {
+            if (!confirming) {
+                onDismiss()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // AI Citation [AI-45] Anthropic, Claude Code, opaque date dialog. See the AI Documentation.
+        // A full-screen dialog has no surface of its own, so the screen behind it showed through.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .testTag("ReservationDatePicker"),
@@ -358,42 +380,46 @@ private fun ReservationDateSelectionDialog(
                     }
                 }
 
-                currentAvailability == null -> {
-                    Text(error ?: "Unable to load available dates.", color = MaterialTheme.colorScheme.error)
-                    Button(onClick = {
-                        loading = true
-                        refreshAvailability()
-                    }) {
-                        Text("Retry")
-                    }
-                }
-
-                else -> {
+                currentAvailability != null -> {
                     ReservationDateSelectionContent(
                         availability = currentAvailability,
                         timeZone = timeZone,
                         otherCampsiteNames = otherCampsiteNames,
                         confirming = confirming,
-                        confirmationError = error,
-                        onConfirm = { checkInMillis, checkoutMillis ->
-                            confirming = true
-                            error = null
-                            controller.checkOrConfirmBooking(
-                                lotteryId = lottery.id,
-                                campsiteId = campsite.id,
-                                start = checkInMillis,
-                                end = checkoutMillis,
-                                checkOnly = false,
-                                onSuccess = onConfirmed,
-                                onError = { message ->
-                                    confirming = false
-                                    error = message
-                                    refreshAvailability()
-                                }
-                            )
+                        availabilityReady = !loading && refreshError == null,
+                        confirmationError = confirmationError,
+                        onConfirm = { checkInMillis, checkoutMillis, rulesVersion ->
+                            if (!loading && refreshError == null && !confirming &&
+                                availability?.rules?.version == rulesVersion
+                            ) {
+                                confirming = true
+                                confirmationError = null
+                                controller.confirmBooking(
+                                    lotteryId = lottery.id,
+                                    campsiteId = campsite.id,
+                                    start = checkInMillis,
+                                    end = checkoutMillis,
+                                    rulesVersion = rulesVersion,
+                                    onSuccess = onConfirmed,
+                                    onError = { message, rulesChanged ->
+                                        confirming = false
+                                        confirmationError = message
+                                        if (rulesChanged) {
+                                            availability = availability?.copy(rules = null)
+                                        }
+                                        refreshAvailability()
+                                    }
+                                )
+                            }
                         },
                         onDecline = onDecline
                     )
+                }
+            }
+            refreshError?.let {
+                Text("Could not refresh dates and campsite rules. $it", color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = ::refreshAvailability, enabled = !loading && !confirming) {
+                    Text("Retry availability")
                 }
             }
             if (currentAvailability != null && loading) {
@@ -403,20 +429,30 @@ private fun ReservationDateSelectionDialog(
     }
 }
 
-/** Renders a testable calendar state once Firebase has supplied availability. */
+// AI Citation [AI-55] (Bhav Saluja). Requires acknowledgment of the displayed policy.
+// See the team AI Documentation Google Doc.
+/** Renders the calendar and policy once Firebase has supplied availability. */
 @Composable
 internal fun ReservationDateSelectionContent(
     availability: LotteryBookingAvailability,
     timeZone: TimeZone,
     otherCampsiteNames: List<String> = emptyList(),
     confirming: Boolean = false,
+    availabilityReady: Boolean = true,
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
-    onConfirm: (Long, Long) -> Unit,
-    onDecline: () -> Unit
+    onConfirm: (Long, Long, String) -> Unit,
+    onDecline: (() -> Unit)?
 ) {
-    var checkInMillis by remember(availability) { mutableLongStateOf(0L) }
-    var checkoutMillis by remember(availability) { mutableLongStateOf(0L) }
+    val dates = remember(availability) { availability.copy(rules = null) }
+    var checkInMillis by remember(dates) {
+        mutableLongStateOf(0L)
+    }
+    var checkoutMillis by remember(dates) {
+        mutableLongStateOf(0L)
+    }
+    val rules = availability.rules
+    var acknowledged by remember(rules?.version) { mutableStateOf(false) }
     var visibleMonth by remember(availability.bookingStartMillis, availability.bookingEndMillis) {
         mutableStateOf(LotteryBookingPickerController.monthFor(availability.bookingStartMillis, timeZone))
     }
@@ -507,20 +543,44 @@ internal fun ReservationDateSelectionContent(
             Text("Change check-in date")
         }
     }
+    if (rules != null) {
+        Text("Campsite rules and policies", style = MaterialTheme.typography.titleMedium)
+        Text(rules.text.ifBlank { "The owner has not provided campsite rules or policies." })
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+                value = acknowledged,
+                enabled = !confirming,
+                role = Role.Checkbox,
+                onValueChange = { acknowledged = it }
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Checkbox(checked = acknowledged, onCheckedChange = null, enabled = !confirming)
+            Text("I have read and agree to the campsite rules and policies.")
+        }
+    }
     confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val canConfirm = isSelectionComplete && acknowledged && availabilityReady && !confirming
     Button(
-        onClick = { onConfirm(checkInMillis, checkoutMillis) },
-        enabled = isSelectionComplete && !confirming,
+        onClick = {
+            if (rules != null && canConfirm) {
+                onConfirm(checkInMillis, checkoutMillis, rules.version)
+            }
+        },
+        enabled = canConfirm && rules != null,
         modifier = Modifier.fillMaxWidth().testTag("ConfirmReservation")
     ) {
         Text(if (confirming) "Confirming…" else "Confirm Reservation")
     }
-    OutlinedButton(
-        onClick = onDecline,
-        enabled = !confirming,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text("Decline")
+    if (onDecline != null) {
+        OutlinedButton(
+            onClick = onDecline,
+            enabled = !confirming,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Decline")
+        }
     }
 }
 
@@ -653,7 +713,7 @@ private fun ReservationLegendItem(label: String, color: Color) {
 }
 
 @Composable
-private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> Unit) {
+private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -668,16 +728,21 @@ private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> 
             textAlign = TextAlign.Center
         )
         Text(
-            if (otherCampsiteNames.isEmpty()) {
-                "You can no longer make a reservation for this lottery."
-            } else {
-                "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
+            when {
+                otherCampsiteNames.isEmpty() ->
+                    "You can no longer make a reservation for this lottery."
+                onDecline == null ->
+                    "Use Back to check ${otherCampsiteNames.joinToString()}."
+                else ->
+                    "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
             },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedButton(onClick = onDecline, modifier = Modifier.fillMaxWidth()) {
-            Text("Decline")
+        if (onDecline != null) {
+            OutlinedButton(onClick = onDecline, modifier = Modifier.fillMaxWidth()) {
+                Text("Decline")
+            }
         }
     }
 }

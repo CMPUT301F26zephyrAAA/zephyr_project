@@ -108,3 +108,96 @@ The Android rating and decline model suites use the demo fixture rules under
 `--project demo-zephyr`, reverse ports 8082, 9099, and 5001, and select the
 `ratingFirestoreEmulator=true` and `reservationFirestoreEmulator=true` runner
 arguments for those suites. The fixture rules are only for integration setup.
+
+### Owner privilege removal
+
+Roll out the updated Firestore and Storage rules, account and notification callables,
+scheduled lottery draw, and Android build together. The app observes the
+server-written revocation flags before displaying entrant listings or enabling owner mode.
+Administrators can review the reason and server timestamp in `ownerRemovalAudit`.
+Campsites, lottery entries and results, and reservations remain available in Firestore.
+Revocation cancels reservations that have yet to check out and lotteries whose
+booking period is still open. The transaction writes cancellation notices to the
+existing in-app inbox for affected entrants with notifications enabled. Completed
+stays and closed lotteries retain their original status.
+
+The booking callable reads `revokedCampsiteOwners/{ownerID}` in the same transaction
+that creates a reservation. Deploy it and the lottery settings callables with the
+revocation callable so that each write path observes the same policy.
+The Firebase integration test for owner removal uses the Auth, Firestore, Functions,
+and Storage emulator configuration above.
+
+OpenAI Codex assisted on 2026-11-28 with the US 03.07.01 admin profile UI,
+owner revocation callable, Firebase rules, and regression tests.
+
+## Admin reservation message logs (US 03.12.01)
+
+The Admin menu reads owner-to-entrant reservation messages through
+`listAdminMessageLogs`. Existing chat history supplies the reservation,
+owner, entrant, and campsite even when those records later become
+unavailable. The callable checks the Firebase Auth admin claim. Participant
+chat permissions stay in the existing Firestore rules.
+
+1. Compare the target project's indexes with `firestore.indexes.json` and
+   add the descending collection-group index on `messages.sentAt`.
+   Keep the existing collection indexes, including the unread-chat index.
+   Wait for the new index to finish building.
+2. From `code/`, deploy `functions:listAdminMessageLogs`, then distribute
+   the app build that opens Message Logs from the Admin menu.
+3. Verify an authorized admin can inspect an owner message and an ordinary
+   participant cannot open the admin log. Check that the participant
+   can still read their own reservation chat.
+
+Local verification uses the Auth, Firestore, and Functions emulators with
+`firebase.notifications.test.json` and project `demo-zephyr-notifications`.
+From `code/functions/`, run
+`node --test test/adminMessageLogs.integration.test.js` with
+`FIRESTORE_EMULATOR_HOST=127.0.0.1:8082` and
+`FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`. For the Android navigation test,
+reverse ports 8082, 9099, and 5001 and pass `adminMessageLogsEmulator=true`.
+
+## Reservation rules and confirmation (US 02.11.01 and US 01.05.01)
+
+Use a single release revision that includes the owner-history and retry fixes
+from [PR #169](https://github.com/CMPUT301F26zephyrAAA/zephyr_project/pull/169)
+and the reservation confirmation flow from
+[PR #170](https://github.com/CMPUT301F26zephyrAAA/zephyr_project/pull/170).
+
+1. Stage the Android build and the Firebase callable bundle from that revision.
+   Verify the combined booking flow against the Auth, Firestore, and Functions
+   emulators. Confirm that one reservation document contains the rules
+   acknowledgment, guest count, and server-calculated total. Check the owner’s
+   details for bookings with and without an acknowledgment, including a booking
+   whose entrant profile has been deleted. Check that opted-out entrants still
+   see the Android confirmation screen and receive no inbox notification.
+   Verify the target Firestore rules deny direct client reservation creates.
+2. Announce a booking maintenance window and the required Android upgrade.
+   Keep the staged APK undistributed while deploying the read callables. From
+   `code/`, deploy the following from the combined release revision.
+
+   ```powershell
+   firebase deploy --project zephyrproject-aa324 --only "functions:listLotteryBookingAvailability,functions:listOwnerReservations,functions:listReceivedLotteryNotifications"
+   ```
+
+3. During the same window, deploy the booking writer from the same revision.
+   After it is active, distribute the matching Android build. This order ensures
+   that bookings made with the new screen are handled by the writer that saves
+   the acknowledgment, guest count, and total together.
+
+   ```powershell
+   firebase deploy --project zephyrproject-aa324 --only functions:confirmLotteryBooking
+   ```
+
+4. Reopen booking after a smoke test with the release APK. Verify one booking
+   through campsite details, verify the confirmation and owner views, and check
+   that an older APK’s confirmation request returns `FAILED_PRECONDITION` without
+   creating a reservation.
+   Older APKs without the acknowledgment fields must upgrade before confirming
+   a new reservation. Entrants can retry the same valid offer after upgrading
+   and can still view their existing reservations on older builds. Existing
+   reservations without a receipt display “No acknowledgment recorded” and
+   require no backfill.
+
+If the smoke test fails, keep booking paused and correct the callable bundle or
+Android build. If rolling back, restore the previous compatible backend and APK
+together. Verify the booking contract again before reopening.
