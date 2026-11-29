@@ -675,3 +675,132 @@ test("completes the draw when names are very long", async (t) => {
     assert.ok(notification.message.length < 1000);
   }
 });
+
+/**
+ * Creates a lottery with many entrants using batched writes.
+ * @param {Object} t Node test context.
+ * @param {number} entrantCount Number of entrants.
+ * @param {Object} lottery Lottery fields to add.
+ * @return {Promise<Object>} Lottery ID, its reference, and account IDs.
+ */
+async function createLargeLottery(t, entrantCount, lottery) {
+  const lotteryId = `integration-large-${randomUUID()}`;
+  const lotteryRef = db.collection("lottery").doc(lotteryId);
+  const refs = [lotteryRef, db.collection("lotteryDrawResults").doc(lotteryId)];
+  const accountIds = [];
+  await lotteryRef.set({
+    id: lotteryId,
+    registrationStart: Date.now() - 3600000,
+    registrationEnd: Date.now() - 60000,
+    numberOfWinners: 1,
+    entrantCount,
+    drawStatus: "PENDING",
+    drawCompleted: false,
+    drawStartedAt: 0,
+    drawAttemptId: "",
+    ...lottery,
+  });
+  for (let start = 0; start < entrantCount; start += 400) {
+    const batch = db.batch();
+    for (let i = start; i < Math.min(start + 400, entrantCount); i++) {
+      const accountId = `${lotteryId}-entrant-${i}`;
+      const registrationId = `${lotteryId}_${accountId}`;
+      const accountRef = db.collection("accounts").doc(accountId);
+      const registrationRef = db.collection("waitingList").doc(registrationId);
+      const notificationRef = db.collection("lotteryNotifications")
+          .doc(`${lotteryId}-not-selected-${accountId}`);
+      refs.push(accountRef, registrationRef, notificationRef);
+      accountIds.push(accountId);
+      batch.set(accountRef, {
+        id: accountId,
+        userType: ["entrant", "owner"],
+        deletionPending: false,
+        notificationsEnabled: true,
+      });
+      batch.set(registrationRef, {
+        id: registrationId,
+        lotteryId,
+        accountId,
+        joinedAt: Date.now() - 120000,
+        drawStatus: "WAITING",
+        backupPosition: 0,
+      });
+    }
+    await batch.commit();
+  }
+  t.after(async () => {
+    for (let start = 0; start < refs.length; start += 400) {
+      const batch = db.batch();
+      refs.slice(start, start + 400).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  });
+  return {lotteryId, lotteryRef, accountIds};
+}
+
+test("completes a large draw whose notifications exceed one request",
+    async (t) => {
+      // Four-byte characters make each notification about 3 KB, so 4,000
+      // losers need over 10 MiB, more than one Firestore request allows.
+      // The emulator does not enforce that limit, so this checks that a
+      // large draw completes and every loser gets exactly one notification.
+      const campsiteIds = [];
+      for (let i = 0; i < 3; i++) {
+        campsiteIds.push(await createCampsite(t, "🏕".repeat(100)));
+      }
+      const fixture = await createLargeLottery(t, 4001, {
+        lotteryName: "🏕".repeat(200),
+        campsiteId: campsiteIds[0],
+        campsiteIds,
+      });
+
+      await runDraw();
+
+      const lottery = await fixture.lotteryRef.get();
+      assert.equal(lottery.get("drawStatus"), "COMPLETED");
+      assert.equal(lottery.get("notSelectedNotified"), true);
+      const result = (await db.collection("lotteryDrawResults")
+          .doc(fixture.lotteryId).get()).data();
+      assert.equal(result.backupIds.length, 4000);
+      const saved = await db.collection("lotteryNotifications")
+          .where("lotteryId", "==", fixture.lotteryId).count().get();
+      assert.equal(saved.data().count, 4000);
+    });
+
+test("a later run finishes notifications an earlier run did not send",
+    async (t) => {
+      const fixture = await createLottery(t, {
+        entrantCount: 3,
+        numberOfWinners: 1,
+        lottery: {
+          lotteryName: "Spring Draw",
+          drawStatus: "COMPLETED",
+          drawCompleted: true,
+          notSelectedNotified: false,
+        },
+      });
+      const [winner, ...losers] = fixture.entrants;
+      // The draw saved its result, but its notifications were never sent.
+      await fixture.resultRef.set({
+        lotteryId: fixture.lotteryId,
+        winnerIds: [winner.accountId],
+        backupIds: losers.map((loser) => loser.accountId),
+      });
+
+      await runDraw();
+
+      for (const loser of losers) {
+        const notification = await notificationFor(loser);
+        assert.deepEqual(notification.deliveredRecipientIds, [loser.accountId]);
+      }
+      assert.equal(await notificationFor(winner), undefined);
+      assert.equal(
+          (await fixture.lotteryRef.get()).get("notSelectedNotified"), true);
+
+      // Sending again rewrites the same records instead of adding more.
+      await fixture.lotteryRef.update({notSelectedNotified: false});
+      await runDraw();
+      const saved = await db.collection("lotteryNotifications")
+          .where("lotteryId", "==", fixture.lotteryId).get();
+      assert.equal(saved.size, losers.length);
+    });
