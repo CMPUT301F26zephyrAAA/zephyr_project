@@ -38,7 +38,7 @@ internal data class AdminNotificationLogFilters(
             log.sender.contains(senderQuery, ignoreCase = true) &&
                 (recipientQuery.isEmpty() ||
                     log.recipient?.contains(recipientQuery, ignoreCase = true) == true ||
-                    log.recipientName?.contains(recipientQuery, ignoreCase = true) == true) &&
+                    log.recipientLabel.contains(recipientQuery, ignoreCase = true)) &&
                 (delivery == null || log.delivery == delivery) &&
                 (start == null || (time != null && time >= start)) &&
                 (end == null || (time != null && time < end))

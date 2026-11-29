@@ -283,6 +283,9 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   await draw(f);
   const {reservationId} = await f.confirmLotteryBooking(request("a", stay));
   const saved = f.rows["reservation/" + reservationId];
+  const audit = f.rows["reservationNotificationLogs/" + reservationId];
+  assert.equal(audit.status, "device-unverified");
+  assert.equal(audit.recipientAccountId, "auth_a");
   assert.equal(saved.campsiteId, "2");
   assert.equal(saved.lotteryId, "shared");
   assert.equal(saved.status, "confirmed");
@@ -636,3 +639,16 @@ test("revocation cancels active records and notifies entrants", async () => {
   const lotteryNotice = notices.find((notice) => notice.lotteryId === "active");
   assert.match(lotteryNotice.message, /No draw will take place/);
 });
+
+test("a booking records a suppressed confirmation for an opted-out entrant",
+    async () => {
+      const f = fixture();
+      await draw(f);
+      f.rows["accounts/auth_a"].notificationsEnabled = false;
+      const requestData = request("a", stay);
+      const {reservationId} = await f.confirmLotteryBooking(requestData);
+      const path = "reservationNotificationLogs/" + reservationId;
+      assert.equal(f.rows[path].status, "suppressed");
+      await f.confirmLotteryBooking(requestData);
+      assert.equal(f.rows[path].recipientAccountId, "auth_a");
+    });

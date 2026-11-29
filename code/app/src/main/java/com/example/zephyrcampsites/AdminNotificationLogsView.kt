@@ -213,16 +213,14 @@ private fun NotificationLogDetails(log: AdminNotificationLog, onDismiss: () -> U
                 Text(log.message)
                 Text("Sender: ${log.sender}")
                 Text("Recipient: ${log.recipientLabel}")
-                if (log.recipientName != null && log.recipient != null) {
-                    Text("Recipient ID: ${log.recipient}")
-                }
                 Text("Timestamp: ${log.displayTimestamp()}")
                 Text("Delivery status: ${log.delivery.label}")
                 Text("Channel: ${log.channel}")
                 log.lotteryName?.let { Text("Lottery: $it") }
                 log.lotteryId?.let { Text("Lottery ID: $it") }
                 log.campsiteId?.let { Text("Campsite ID: $it") }
-                log.failure?.let { Text("Failure reason: $it") }
+                log.reservationId?.let { Text("Reservation ID: $it") }
+                log.failure?.let { Text("Reason: $it") }
                 Text("Record: ${log.key.substringBefore(':')}")
             }
         },

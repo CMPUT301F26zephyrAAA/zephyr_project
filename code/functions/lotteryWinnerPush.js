@@ -59,7 +59,7 @@ function lotteryWinnerPushHandlers(db, messaging) {
         throw new HttpsError("failed-precondition", "Profile unavailable.");
       }
       if (account.get("notificationsEnabled") === false) {
-        return [];
+        return existing.get("pendingWins") ?? [];
       }
       if (existing.get("token") !== token) {
         transaction.set(tokenRef, {token}, {merge: true});

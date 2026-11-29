@@ -303,12 +303,13 @@ function sharedLotteryHandlers(db, {
       const reservationId = createHash("sha256")
           .update(JSON.stringify([lotteryId, accountId])).digest("hex");
       const reservation = reservations.doc(reservationId);
-      const [lotteryDoc, entry, result, existing, site] =
+      const [lotteryDoc, entry, result, existing, site, account] =
         await transaction.getAll(
             lotteryRef,
             db.collection("waitingList").doc(lotteryId + "_" + accountId),
             db.collection("lotteryDrawResults").doc(lotteryId),
             reservation, campsites.doc(campsiteId),
+            db.collection("accounts").doc(accountId),
         );
       const lottery = lotteryDoc.data();
       if (!lottery?.drawCompleted || entry.get("drawStatus") !== "WINNER" ||
@@ -423,6 +424,22 @@ function sharedLotteryHandlers(db, {
           rulesVersion: rules.version,
           rulesText: rules.text,
         },
+      });
+      const optedOut = account.get("notificationsEnabled") === false;
+      const campsiteName = site.get("name") || "your campsite";
+      const audit = db.collection("reservationNotificationLogs")
+          .doc(reservationId);
+      transaction.create(audit, {
+        reservationId,
+        lotteryId,
+        campsiteId,
+        senderAccountId: "system",
+        recipientAccountId: accountId,
+        message: `Your reservation at ${campsiteName} has been confirmed.`,
+        sentAt: FieldValue.serverTimestamp(),
+        status: optedOut ? "suppressed" : "device-unverified",
+        ...(optedOut ?
+          {failureReason: "Recipient disabled notifications."} : {}),
       });
       return {
         reservationId,

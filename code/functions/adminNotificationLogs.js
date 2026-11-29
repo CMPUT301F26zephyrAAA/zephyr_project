@@ -4,13 +4,18 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {FieldPath, Timestamp} = require("firebase-admin/firestore");
 
-const COLLECTIONS = ["lotteryNotifications", "lotteryPushNotificationLogs"];
+const COLLECTIONS = [
+  "lotteryNotifications",
+  "lotteryPushNotificationLogs",
+  "reservationNotificationLogs",
+];
+const CHANNELS = ["in-app", "push", "reservation-device"];
 const PAGE_SIZE = 20;
 const LOG_FIELDS = [
   "message", "senderAccountId", "intendedRecipientIds",
   "deliveredRecipientIds",
   "recipientNames", "recipientAccountId", "lotteryId", "lotteryName",
-  "campsiteId", "failureReason", "status",
+  "campsiteId", "failureReason", "reservationId", "status",
 ];
 
 /**
@@ -55,13 +60,43 @@ module.exports = (db) => {
       return seconds || nanos || a.source - b.source;
     });
     const page = records.slice(0, PAGE_SIZE);
+    const ids = new Set();
+    for (const {doc} of page) {
+      const data = doc.data();
+      const participants = [
+        data.senderAccountId, data.recipientAccountId,
+        ...(Array.isArray(data.intendedRecipientIds) ?
+          data.intendedRecipientIds : []),
+        ...(Array.isArray(data.deliveredRecipientIds) ?
+          data.deliveredRecipientIds : []),
+      ];
+      for (const id of participants) {
+        if (typeof id === "string" && id && !id.includes("/") &&
+            !["system", ".", ".."].includes(id)) {
+          ids.add(id);
+        }
+      }
+    }
+    const names = new Map();
+    const accounts = db.collection("accounts");
+    const refs = Array.from(ids, (id) => accounts.doc(id));
+    for (let i = 0; i < refs.length; i += 100) {
+      const profiles = await db.getAll(...refs.slice(i, i + 100),
+          {fieldMask: ["name"]});
+      for (const profile of profiles) {
+        const name = profile.get("name");
+        if (typeof name === "string" && name.trim()) {
+          names.set(profile.id, name.trim());
+        }
+      }
+    }
     const logs = page.map(({doc, source}) => {
       const data = doc.data();
       const fields = LOG_FIELDS.filter((field) => data[field] !== undefined);
       return {
         ...Object.fromEntries(fields.map((field) => [field, data[field]])),
         path: doc.ref.path,
-        channel: source === 0 ? "in-app" : "push",
+        channel: CHANNELS[source],
         sentAtMillis: data.sentAt instanceof Timestamp ?
           data.sentAt.toMillis() : null,
       };
@@ -76,7 +111,8 @@ module.exports = (db) => {
     }
     const hasMore = records.length > page.length ||
       pages.some((docs) => docs.length === PAGE_SIZE);
-    return {logs, cursor: hasMore ? next : null};
+    return {logs, names: Object.fromEntries(names),
+      cursor: hasMore ? next : null};
   });
   return {listAdminNotificationLogs};
 };

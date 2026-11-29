@@ -11,6 +11,7 @@ internal enum class NotificationDelivery(val label: String) {
     SUPPRESSED("Suppressed"),
     FAILED("Failed"),
     PENDING("Pending"),
+    DEVICE_UNVERIFIED("Device delivery unverified"),
     UNKNOWN("Unknown")
 }
 
@@ -26,10 +27,11 @@ internal data class AdminNotificationLog(
     val lotteryId: String?,
     val lotteryName: String?,
     val campsiteId: String?,
+    val reservationId: String?,
     val failure: String?
 ) {
     val recipientLabel: String
-        get() = recipientName ?: recipient ?: "No recipient recorded"
+        get() = recipientName ?: if (recipient == null) "No recipient recorded" else "Unnamed User"
 }
 
 internal data class AdminNotificationLogPage(
@@ -48,13 +50,14 @@ internal class AdminNotificationLogsModel(
             .continueWith { task ->
                 val response = task.getResult()!!.data as Map<*, *>
                 check(response.containsKey("cursor")) { "Notification log paging is unavailable." }
+                val names = response["names"] as? Map<*, *> ?: emptyMap<String, String>()
                 val rows = response["logs"] as List<*>
                 val logs = rows.flatMap { row ->
                     val record = row as Map<*, *>
-                    if (record["channel"] == "push") {
-                        listOf(record.pushLog())
-                    } else {
-                        record.inAppLogs()
+                    when (record["channel"]) {
+                        "push" -> listOf(record.deviceLog("Push", names))
+                        "reservation-device" -> listOf(record.deviceLog("Reservation confirmation", names))
+                        else -> record.inAppLogs(names)
                     }
                 }
                 AdminNotificationLogPage(logs, response["cursor"] as? Map<*, *>)
@@ -69,7 +72,7 @@ private fun Map<*, *>.stringField(name: String) = (get(name) as? String)?.takeIf
 private fun Map<*, *>.recipientIds(name: String) =
     (get(name) as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }.orEmpty()
 
-private fun Map<*, *>.inAppLogs(): List<AdminNotificationLog> {
+private fun Map<*, *>.inAppLogs(profiles: Map<*, *>): List<AdminNotificationLog> {
     val intended = recipientIds("intendedRecipientIds")
     val delivered = recipientIds("deliveredRecipientIds").toSet()
     val recipients: List<String?> = (intended + delivered).distinct().ifEmpty { listOf(null) }
@@ -83,20 +86,28 @@ private fun Map<*, *>.inAppLogs(): List<AdminNotificationLog> {
                 NotificationDelivery.SUPPRESSED
             else -> NotificationDelivery.UNKNOWN
         }
-        toLog(recipient, names?.get(recipient) as? String, delivery, "In-app", failure)
+        toLog(
+            recipient,
+            profiles[recipient] as? String
+                ?: (names?.get(recipient) as? String)?.takeUnless { it == "Unnamed entrant" },
+            delivery, "In-app", failure, profiles
+        )
     }
 }
 
-private fun Map<*, *>.pushLog(): AdminNotificationLog {
+private fun Map<*, *>.deviceLog(channel: String, profiles: Map<*, *>): AdminNotificationLog {
     val delivery = when (stringField("status")) {
+        "device-unverified" -> NotificationDelivery.DEVICE_UNVERIFIED
         "suppressed" -> NotificationDelivery.SUPPRESSED
         "accepted" -> NotificationDelivery.PUSH_ACCEPTED
         "failed" -> NotificationDelivery.FAILED
         "pending" -> NotificationDelivery.PENDING
         else -> NotificationDelivery.UNKNOWN
     }
+    val recipient = stringField("recipientAccountId")
     return toLog(
-        stringField("recipientAccountId"), null, delivery, "Push", stringField("failureReason")
+        recipient, profiles[recipient] as? String, delivery, channel,
+        stringField("failureReason"), profiles
     )
 }
 
@@ -105,14 +116,15 @@ private fun Map<*, *>.toLog(
     recipientName: String?,
     delivery: NotificationDelivery,
     channel: String,
-    failure: String?
+    failure: String?,
+    profiles: Map<*, *>
 ) = AdminNotificationLog(
     key = "${get("path")}:${recipient.orEmpty()}",
     message = stringField("message") ?: "No message recorded",
     sender = when (val sender = stringField("senderAccountId")) {
         "system" -> "System"
         null -> "Unknown sender"
-        else -> sender
+        else -> (profiles[sender] as? String)?.takeIf { it.isNotBlank() } ?: "Unnamed User"
     },
     recipient = recipient,
     recipientName = recipientName?.takeIf { it.isNotBlank() },
@@ -122,5 +134,6 @@ private fun Map<*, *>.toLog(
     lotteryId = stringField("lotteryId"),
     lotteryName = stringField("lotteryName"),
     campsiteId = stringField("campsiteId"),
+    reservationId = stringField("reservationId"),
     failure = failure
 )
