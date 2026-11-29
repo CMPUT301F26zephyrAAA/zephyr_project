@@ -15,10 +15,12 @@ import java.util.concurrent.TimeUnit
 internal class ReservationReceipt(
     private val reservation: ReservedUser,
     campsite: Campsite?,
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = reservation.bookingTimeZone?.let(TimeZone::getTimeZone)
+        ?: TimeZone.getDefault(),
+    savedCampsiteName: String? = null
 ) {
     val id = reservation.id
-    val campsiteName = campsite?.name?.takeIf { it.isNotBlank() }.orEmpty()
+    val campsiteName = savedCampsiteName ?: campsite?.name?.takeIf { it.isNotBlank() }.orEmpty()
     private val location = campsite?.location?.takeIf { it.isNotBlank() }.orEmpty()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CANADA).apply {
         this.timeZone = timeZone
@@ -44,7 +46,12 @@ internal class ReservationReceipt(
     private val checkIn = reservation.bookedPeriodStart?.let(dateFormat::format).orEmpty()
     private val checkout = reservation.bookedPeriodEnd?.let(dateFormat::format).orEmpty()
     private val guests = reservation.numberOfGuests?.toString().orEmpty()
-    private val total = price(reservation.totalPaid)
+    private val priceLabel = if (reservation.totalPaid == null && reservation.totalPriceCents != null) {
+        "Reservation Cost"
+    } else {
+        "Total Paid"
+    }
+    private val total = price(reservation.totalPaid ?: reservation.totalPriceCents?.div(100.0))
     private val nightly = price(reservation.bookedNightlyPrice ?: campsite?.pricePerNight)
     private val nightlyLabel = if (reservation.bookedNightlyPrice != null) {
         "Booked Nightly Price"
@@ -56,7 +63,7 @@ internal class ReservationReceipt(
     /** Returns a CSV with UTF-8 text, escaped fields and CRLF record endings. */
     fun csv(): String {
         val headers = "Reservation ID,Campsite Name,Location,Check-in,Check-out,Guests," +
-            "Total Paid (CAD),$nightlyLabel (CAD)"
+            "$priceLabel (CAD),$nightlyLabel (CAD)"
         val fields = listOf(id, campsiteName, location, checkIn, checkout, guests, total, nightly)
         return "$headers\r\n${fields.joinToString(",") { csvField(it) }}\r\n"
     }
@@ -66,7 +73,8 @@ internal class ReservationReceipt(
         "${campsiteName.ifEmpty { "Campsite unavailable" }} · ${location.ifEmpty { "Location unavailable" }}",
         "$checkIn to $checkout",
         "Guests: ${guests.ifEmpty { "Not recorded" }}",
-        "Total paid: ${total.ifEmpty { "Not recorded" }}",
+        "${if (priceLabel == "Total Paid") "Total paid" else "Reservation cost"}: " +
+            total.ifEmpty { "Not recorded" },
         "$nightlyLabel: ${nightly.ifEmpty { "Unavailable" }}",
         "Reservation ID: $id"
     ).joinToString("\n")
@@ -95,6 +103,27 @@ internal class ReservationReceipt(
         }
         return "\"${safe.replace("\"", "\"\"")}\""
     }
+}
+
+// AI Citation [AI-54]. Uses the saved details for export and device notifications.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/** Builds the export and device notification from the saved confirmation. */
+internal fun ReservationConfirmation.toReceipt(campsite: Campsite?): ReservationReceipt {
+    return ReservationReceipt(
+        ReservedUser(
+            id = reservationId,
+            campsiteId = campsite?.id.orEmpty(),
+            bookedPeriodStart = Date(startMillis),
+            bookedPeriodEnd = Date(endMillis),
+            cancelled = cancelled,
+            numberOfGuests = numberOfGuests,
+            bookedNightlyPrice = bookedNightlyPrice,
+            totalPriceCents = totalPriceCents,
+            bookingTimeZone = bookingTimeZone
+        ),
+        campsite,
+        savedCampsiteName = campsiteName
+    )
 }
 
 /** Returns whether this saved reservation can be exported. */

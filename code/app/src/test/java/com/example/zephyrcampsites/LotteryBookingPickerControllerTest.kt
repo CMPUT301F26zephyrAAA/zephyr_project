@@ -1,5 +1,7 @@
+// Tests date selection and calendar-day boundaries in the booking picker.
 package com.example.zephyrcampsites
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +15,64 @@ class LotteryBookingPickerControllerTest {
 
     private fun day(dayOfMonth: Int): Long {
         return LotteryBookingPickerController.dayStartMillis(december, dayOfMonth, utc)
+    }
+
+    // AI Citation [AI-54]. Covers daylight-saving changes at local midnight.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    @Test
+    fun repeatedMidnightUsesTheFirstInstantOfTheDay() {
+        val havana = TimeZone.getTimeZone("America/Havana")
+        val november = ReservationBookingMonth(2027, Calendar.NOVEMBER)
+        val previousDay = utcMillis(Calendar.NOVEMBER, 6, 4)
+        val firstMidnight = utcMillis(Calendar.NOVEMBER, 7, 4)
+        val secondMidnight = utcMillis(Calendar.NOVEMBER, 7, 5)
+        val nextDay = utcMillis(Calendar.NOVEMBER, 8, 5)
+        val availability = LotteryBookingAvailability(previousDay, nextDay, emptyList())
+        val now = utcMillis(Calendar.NOVEMBER, 5, 4)
+
+        assertEquals(firstMidnight, LotteryBookingPickerController.dayStartMillis(november, 7, havana))
+        assertEquals(firstMidnight, LotteryBookingPickerController.dayStartMillis(secondMidnight, havana))
+        assertEquals(
+            setOf(previousDay, firstMidnight),
+            LotteryBookingPickerController.availableDayStarts(november, availability, havana, now)
+        )
+        assertEquals(
+            setOf(firstMidnight, nextDay),
+            LotteryBookingPickerController.availableCheckoutDayStarts(
+                november, previousDay, availability, havana, now
+            )
+        )
+        assertFalse(
+            LotteryBookingPickerController.isAvailableStay(
+                secondMidnight, nextDay, availability, havana, now
+            )
+        )
+    }
+
+    @Test
+    fun aSkippedMidnightDoesNotShiftTheNextDayStart() {
+        val havana = TimeZone.getTimeZone("America/Havana")
+        val march = ReservationBookingMonth(2027, Calendar.MARCH)
+        val checkIn = utcMillis(Calendar.MARCH, 14, 5)
+        val checkout = utcMillis(Calendar.MARCH, 15, 4)
+        val availability = LotteryBookingAvailability(checkIn, checkout, emptyList())
+        val now = utcMillis(Calendar.MARCH, 13, 5)
+
+        assertEquals(checkIn, LotteryBookingPickerController.dayStartMillis(march, 14, havana))
+        assertEquals(
+            setOf(checkIn),
+            LotteryBookingPickerController.availableDayStarts(march, availability, havana, now)
+        )
+        assertTrue(LotteryBookingPickerController.isAvailableStay(
+            checkIn, checkout, availability, havana, now
+        ))
+    }
+
+    private fun utcMillis(month: Int, day: Int, hour: Int): Long {
+        return Calendar.getInstance(utc).apply {
+            clear()
+            set(2027, month, day, hour, 0, 0)
+        }.timeInMillis
     }
 
     @Test

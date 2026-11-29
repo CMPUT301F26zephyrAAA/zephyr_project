@@ -37,8 +37,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -55,11 +55,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
+private const val MILLIS_PER_DAY = 86_400_000L
 private val AvailableReservationDateColor = ReservationActionGreen
 private val CheckoutReservationDateColor = ReservationActionGreen
 private val BookedReservationDateColor = Color(0xFFEA4040)
@@ -108,22 +108,36 @@ internal object LotteryBookingPickerController {
         }.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
     }
 
+    // AI Citation [AI-54]. Uses the same local day boundary as Firebase.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     fun dayStartMillis(month: ReservationBookingMonth, dayOfMonth: Int, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
+        val wallMidnight = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(month.year, month.monthIndex, dayOfMonth, 0, 0, 0)
         }.timeInMillis
+
+        // Offsets on either side of the date bracket a midnight transition.
+        val before = wallMidnight - timeZone.getOffset(wallMidnight - MILLIS_PER_DAY)
+        val after = wallMidnight - timeZone.getOffset(wallMidnight + MILLIS_PER_DAY)
+        var first = minOf(before, after)
+        var last = maxOf(before, after)
+        if (first + timeZone.getOffset(first) >= wallMidnight) {
+            return first // Prefer the earlier instant when midnight repeats.
+        }
+        // When midnight is skipped, find the instant the local date begins.
+        while (first < last) {
+            val middle = first + (last - first) / 2
+            if (middle + timeZone.getOffset(middle) >= wallMidnight) {
+                last = middle
+            } else {
+                first = middle + 1
+            }
+        }
+        return first
     }
 
-    fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
-            timeInMillis = timeMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
+    fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long =
+        dayStartWithOffset(timeMillis, timeZone, 0)
 
     /** Returns the days that can start a one-night stay in the displayed month. */
     fun availableDayStarts(
@@ -132,7 +146,7 @@ internal object LotteryBookingPickerController {
         timeZone: TimeZone,
         nowMillis: Long = System.currentTimeMillis()
     ): Set<Long> {
-        val firstFutureDay = nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone)
+        val firstFutureDay = nextDayStart(nowMillis, timeZone)
         return buildSet {
             for (day in 1..daysInMonth(month, timeZone)) {
                 val start = dayStartMillis(month, day, timeZone)
@@ -213,14 +227,17 @@ internal object LotteryBookingPickerController {
         timeZone: TimeZone,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (checkInMillis >= checkoutMillis) {
+        val firstFutureDay = nextDayStart(nowMillis, timeZone)
+        if (checkInMillis < firstFutureDay || checkInMillis >= checkoutMillis ||
+            checkInMillis != dayStartMillis(checkInMillis, timeZone) ||
+            checkoutMillis != dayStartMillis(checkoutMillis, timeZone)
+        ) {
             return false
         }
         var night = checkInMillis
         while (night < checkoutMillis) {
             val nextNight = nextDayStart(night, timeZone)
-            if (night < nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone) ||
-                night < availability.bookingStartMillis ||
+            if (night < availability.bookingStartMillis ||
                 nextNight > availability.bookingEndMillis ||
                 availability.bookedPeriods.any { period ->
                     night < period.endMillis && period.startMillis < nextNight
@@ -233,22 +250,30 @@ internal object LotteryBookingPickerController {
         return true
     }
 
-    private fun nextDayStart(dayStart: Long, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
-            timeInMillis = dayStart
-            add(Calendar.DAY_OF_MONTH, 1)
-        }.timeInMillis
+    private fun nextDayStart(timeMillis: Long, timeZone: TimeZone): Long =
+        dayStartWithOffset(timeMillis, timeZone, 1)
+
+    private fun dayStartWithOffset(timeMillis: Long, timeZone: TimeZone, dayOffset: Int): Long {
+        val calendar = Calendar.getInstance(timeZone).apply { timeInMillis = timeMillis }
+        return dayStartMillis(
+            ReservationBookingMonth(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH)),
+            calendar.get(Calendar.DAY_OF_MONTH) + dayOffset,
+            timeZone
+        )
     }
 }
 
-/** Opens the winning entrant's booking and campsite selection. */
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Passes the saved confirmation from the picker.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/** Opens the full-screen reservation-date flow from a winning entrant's campsite. */
 @Composable
 internal fun LotteryBookingPicker(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
     lotteryCampsites: List<Campsite> = emptyList(),
-    onConfirmed: (ReservationReceipt) -> Unit,
+    onConfirmed: (ReservationConfirmation, Campsite) -> Unit,
     onDecline: () -> Unit
 ) {
     // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
@@ -281,7 +306,7 @@ internal fun LotteryBookingPicker(
                 onDismiss = { open = false },
                 onConfirmed = {
                     open = false
-                    onConfirmed(it)
+                    onConfirmed(it, selected)
                 },
                 onDecline = {
                     open = false
@@ -305,7 +330,7 @@ internal fun ReservationDateSelectionDialog(
     campsiteOptions: List<Campsite> = emptyList(),
     onSelectCampsite: (String) -> Unit = {},
     onDismiss: () -> Unit,
-    onConfirmed: (ReservationReceipt) -> Unit,
+    onConfirmed: (ReservationConfirmation) -> Unit,
     onDecline: (() -> Unit)? = null
 ) {
     val timeZone = remember { TimeZone.getDefault() }
@@ -317,8 +342,6 @@ internal fun ReservationDateSelectionDialog(
     var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
     var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
-    var guests by rememberSaveable(lottery.id, campsite.id) { mutableStateOf("") }
-    val guestCount = guests.toIntOrNull()?.takeIf { it in 1..campsite.maxOccupancy }
 
     // AI Citation [AI-55] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
     // See the team AI Documentation Google Doc.
@@ -412,18 +435,6 @@ internal fun ReservationDateSelectionDialog(
                     }
                 }
             }
-            OutlinedTextField(
-                value = guests,
-                onValueChange = { guests = it },
-                label = { Text("Number of Guests") },
-                supportingText = { Text("Maximum guests: ${campsite.maxOccupancy}") },
-                isError = guests.isNotEmpty() && guestCount == null,
-                singleLine = true,
-                enabled = !confirming,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.testTag("reservationGuestCount")
-            )
-
             when {
                 loading && currentAvailability == null -> {
                     Box(
@@ -440,11 +451,11 @@ internal fun ReservationDateSelectionDialog(
                         timeZone = timeZone,
                         otherCampsiteNames = otherCampsiteNames,
                         confirming = confirming,
-                        availabilityReady = !loading && refreshError == null && guestCount != null,
+                        availabilityReady = !loading && refreshError == null,
                         confirmationError = confirmationError,
-                        onConfirm = { checkInMillis, checkoutMillis, rulesVersion ->
+                        maxGuests = campsite.maxOccupancy.coerceAtLeast(1),
+                        onConfirm = { checkInMillis, checkoutMillis, guests, rulesVersion ->
                             if (!loading && refreshError == null && !confirming &&
-                                guestCount != null &&
                                 availability?.rules?.version == rulesVersion
                             ) {
                                 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
@@ -455,24 +466,10 @@ internal fun ReservationDateSelectionDialog(
                                     campsiteId = campsite.id,
                                     start = checkInMillis,
                                     end = checkoutMillis,
+                                    numberOfGuests = guests,
+                                    bookingTimeZone = timeZone.id,
                                     rulesVersion = rulesVersion,
-                                    numberOfGuests = guestCount,
-                                    onSuccess = { booking ->
-                                        onConfirmed(
-                                            ReservationReceipt(
-                                                ReservedUser(
-                                                    id = booking.id,
-                                                    campsiteId = campsite.id,
-                                                    bookedPeriodStart = Date(checkInMillis),
-                                                    bookedPeriodEnd = Date(checkoutMillis),
-                                                    numberOfGuests = booking.numberOfGuests,
-                                                    bookedNightlyPrice = booking.bookedNightlyPrice
-                                                ),
-                                                campsite,
-                                                timeZone
-                                            )
-                                        )
-                                    },
+                                    onSuccess = onConfirmed,
                                     onError = { message, rulesChanged ->
                                         confirming = false
                                         confirmationError = message
@@ -486,6 +483,9 @@ internal fun ReservationDateSelectionDialog(
                         },
                         onDecline = onDecline
                     )
+                    if (currentAvailability.rules == null) {
+                        TextButton(onClick = ::refreshAvailability) { Text("Reload campsite rules") }
+                    }
                 }
             }
             refreshError?.let {
@@ -501,9 +501,10 @@ internal fun ReservationDateSelectionDialog(
     }
 }
 
-// AI Citation [AI-55] (Bhav Saluja). Requires acknowledgment of the displayed policy.
-// See the team AI Documentation Google Doc.
-/** Renders the calendar and policy once Firebase has supplied availability. */
+// AI Citation [AI-54] [AI-55] (Bhav Saluja).
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Requires the current policy and a valid guest count.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/** Renders the calendar, guest count, and policy to acknowledge. */
 @Composable
 internal fun ReservationDateSelectionContent(
     availability: LotteryBookingAvailability,
@@ -513,7 +514,8 @@ internal fun ReservationDateSelectionContent(
     availabilityReady: Boolean = true,
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
-    onConfirm: (Long, Long, String) -> Unit,
+    maxGuests: Int = 1,
+    onConfirm: (Long, Long, Int, String) -> Unit,
     onDecline: (() -> Unit)?
 ) {
     val dates = remember(availability) { availability.copy(rules = null) }
@@ -525,6 +527,8 @@ internal fun ReservationDateSelectionContent(
     }
     val rules = availability.rules
     var acknowledged by remember(rules?.version) { mutableStateOf(false) }
+    var guestText by rememberSaveable { mutableStateOf("") }
+    val numberOfGuests = guestText.toIntOrNull()?.takeIf { it in 1..maxGuests }
     var visibleMonth by remember(availability.bookingStartMillis, availability.bookingEndMillis) {
         mutableStateOf(LotteryBookingPickerController.monthFor(availability.bookingStartMillis, timeZone))
     }
@@ -615,6 +619,23 @@ internal fun ReservationDateSelectionContent(
             Text("Change check-in date")
         }
     }
+    if (isSelectionComplete) {
+        OutlinedTextField(
+            value = guestText,
+            onValueChange = { value ->
+                if (value.all { it in '0'..'9' }) {
+                    guestText = value
+                }
+            },
+            label = { Text("Number of guests") },
+            supportingText = { Text("Maximum $maxGuests") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = numberOfGuests == null,
+            enabled = !confirming,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ReservationGuestCount")
+        )
+    }
     if (rules != null) {
         Text("Campsite rules and policies", style = MaterialTheme.typography.titleMedium)
         Text(rules.text.ifBlank { "The owner has not provided campsite rules or policies." })
@@ -633,14 +654,15 @@ internal fun ReservationDateSelectionContent(
         }
     }
     confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    val canConfirm = isSelectionComplete && acknowledged && availabilityReady && !confirming
+    val canConfirm = isSelectionComplete && numberOfGuests != null &&
+        rules != null && acknowledged && availabilityReady && !confirming
     Button(
         onClick = {
-            if (rules != null && canConfirm) {
-                onConfirm(checkInMillis, checkoutMillis, rules.version)
+            if (rules != null && numberOfGuests != null && canConfirm) {
+                onConfirm(checkInMillis, checkoutMillis, numberOfGuests, rules.version)
             }
         },
-        enabled = canConfirm && rules != null,
+        enabled = canConfirm,
         modifier = Modifier.fillMaxWidth().testTag("ConfirmReservation")
     ) {
         Text(if (confirming) "Confirming…" else "Confirm Reservation")
