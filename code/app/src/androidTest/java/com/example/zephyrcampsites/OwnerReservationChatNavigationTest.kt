@@ -128,7 +128,7 @@ class OwnerReservationChatNavigationTest {
             compose.onNodeWithText(campsiteName).performClick()
             waitFor(pastBookingId)
             waitFor("Completed")
-            compose.onNodeWithText("Cancel reservation").assertDoesNotExist()
+            compose.onNodeWithText("Reject Reservation").assertDoesNotExist()
             compose.onNodeWithText("Message Entrant").performScrollTo().performClick()
             waitFor("MESSAGES")
             compose.onNodeWithText(firstMessage).assertDoesNotExist()
