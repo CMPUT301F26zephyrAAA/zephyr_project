@@ -459,6 +459,15 @@ internal fun CampsitesNavigation(
             } else {
                 null
             },
+            onChooseWinningCampsite = if (role == ENTRANT) {
+                { lotteryId ->
+                    navHostController.navigate(
+                        "$ENTRANT/winningReservation/${Uri.encode(lotteryId)}"
+                    )
+                }
+            } else {
+                null
+            },
             lottery = campsiteLottery,
             lotteryCampsiteNames = campsiteModel.campsites
                 .filter { role != ENTRANT || revokedOwners?.contains(it.ownerID) == false }
@@ -960,7 +969,10 @@ internal fun CampsitesNavigation(
                                     else -> LotteryWinReservationScreen(
                                         accountId = entrant.id,
                                         lottery = lottery,
-                                        campsites = campsiteModel.campsites,
+                                        // Matches the entrant list, which hides removed owners' sites.
+                                        campsites = campsiteModel.campsites.filter {
+                                            revokedOwners?.contains(it.ownerID) != true
+                                        },
                                         controller = reservationOfferController,
                                         onBack = onBack
                                     )
