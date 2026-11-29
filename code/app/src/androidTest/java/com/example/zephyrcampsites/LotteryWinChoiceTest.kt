@@ -276,6 +276,31 @@ class LotteryWinChoiceTest {
         assertEquals("DECLINED", savedDrawStatus())
     }
 
+    @Test
+    fun cancellationClosesTheOfferWhileTheScreenIsOpen() {
+        val lotteries = mutableStateListOf(winningLottery())
+        showChooser(lotteries)
+        waitForText(names[1])
+        composeTestRule.onNodeWithText(names[1]).performClick()
+        composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+            composeTestRule.onAllNodesWithTag("ReservationDatePicker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The lottery listener reports that the owner's removal cancelled the lottery.
+        composeTestRule.runOnIdle {
+            lotteries.clear()
+            lotteries.add(winningLottery().apply { drawStatus = "CANCELLED" })
+        }
+
+        waitForText("This lottery was cancelled, so its reservation offer is closed.")
+        assertTrue(
+            composeTestRule.onAllNodesWithTag("ReservationDatePicker")
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(textNodes("Decline Reservation").isEmpty())
+    }
+
     private fun savedDrawStatus(): String? = await(
         firestore.document("waitingList/${lotteryId}_$winnerId").get(Source.SERVER)
     ).getString("drawStatus")

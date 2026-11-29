@@ -61,6 +61,10 @@ internal fun LotteryWinReservationScreen(
     var showDeclineConfirmation by remember(lottery.id) { mutableStateOf(false) }
     var declining by remember(lottery.id) { mutableStateOf(false) }
     var declineError by remember(lottery.id) { mutableStateOf<String?>(null) }
+    // AI Citation [AI-45] Anthropic, Claude Code, live lottery cancellation. See the AI Documentation.
+    // Read on every lottery update, so a cancellation closes the offer while this screen is open.
+    // Removing the owner cancels the lottery and its offers.
+    val cancelled = lottery.drawStatus == "CANCELLED"
 
     LaunchedEffect(accountId, lottery.id, attempt) {
         message = null
@@ -74,9 +78,6 @@ internal fun LotteryWinReservationScreen(
                         accountId = accountId,
                         onSuccess = { existing ->
                             message = when {
-                                // Removing the owner cancels the lottery and its offers.
-                                lottery.drawStatus == "CANCELLED" ->
-                                    "This lottery was cancelled, so its reservation offer is closed."
                                 existing.any { it.usesLotteryOffer(lottery) } ->
                                     "This lottery offer has already been used. See My Trips."
                                 System.currentTimeMillis() >= lottery.bookingEnd ->
@@ -111,6 +112,9 @@ internal fun LotteryWinReservationScreen(
             Text(lottery.lotteryName, style = MaterialTheme.typography.titleMedium)
         }
         when {
+            cancelled -> item {
+                Text("This lottery was cancelled, so its reservation offer is closed.")
+            }
             confirmed -> item {
                 Text("Reservation confirmed at $confirmedSiteName. View it in My Trips.")
             }
@@ -146,7 +150,7 @@ internal fun LotteryWinReservationScreen(
     }
 
     val selectedSite = sites.singleOrNull() ?: sites.firstOrNull { it.id == selectedSiteId }
-    if (canBook && !confirmed && !declined && selectedSite != null) {
+    if (canBook && !cancelled && !confirmed && !declined && selectedSite != null) {
         ReservationDateSelectionDialog(
             lottery = lottery,
             campsite = selectedSite,
@@ -168,7 +172,7 @@ internal fun LotteryWinReservationScreen(
         )
     }
 
-    if (showDeclineConfirmation) {
+    if (showDeclineConfirmation && !cancelled) {
         AlertDialog(
             onDismissRequest = {
                 if (!declining) {
