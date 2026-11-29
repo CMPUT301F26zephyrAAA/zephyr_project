@@ -24,6 +24,13 @@ import kotlinx.coroutines.CancellationException
 /**
  * Model class for accounts. Reads/Writes the "accounts" Firestore collection.
  *
+ * Device identification (US 01.09.01) uses a persistent anonymous Firebase Auth sign-in for
+ * the app installation, not a hardware identifier such as ANDROID_ID. The profile ID is
+ * auth_<uid>. The sign-in survives app restarts and updates, so the entrant is recognized
+ * without a login. Uninstalling the app or clearing its data starts a new installation with a
+ * new, separate profile. An earlier profile can be relinked by an operator, as described in
+ * FIREBASE-ROLLOUT.md.
+ *
  * @param database Optional database used by local emulator tests.
  * @param storage Optional Storage instance used by local emulator tests.
  * @param auth Optional Firebase Auth instance used by local emulator tests.
