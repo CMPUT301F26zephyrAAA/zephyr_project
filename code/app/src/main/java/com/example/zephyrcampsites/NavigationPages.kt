@@ -1,3 +1,4 @@
+// Shared navigation pages and layouts for role-specific screens.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.clickable
@@ -86,11 +87,6 @@ internal fun LotteryListItem(label: String, onClick: () -> Unit) {
 @Composable
 internal fun NotificationLogsScreen(onBack: () -> Unit) {
     FeaturePage("Notification Logs", onBack)
-}
-
-@Composable
-internal fun MessageLogsScreen(onBack: () -> Unit) {
-    FeaturePage("Message Logs", onBack)
 }
 
 @Composable

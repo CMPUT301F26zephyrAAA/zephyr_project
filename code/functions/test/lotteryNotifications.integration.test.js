@@ -349,6 +349,34 @@ function read(user, path) {
   });
 }
 
+/**
+ * Runs the same lottery-scoped waitlist query used by the owner screen.
+ * @param {Object|null} user Auth emulator identity.
+ * @param {string} id Lottery to query.
+ * @return {Promise<Response>} Firestore REST response.
+ */
+function listWaitlist(user, id) {
+  return fetch(firestore + ":runQuery", {
+    method: "POST",
+    headers: {
+      ...(user ? {Authorization: "Bearer " + user.idToken} : {}),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{collectionId: "waitingList"}],
+        where: {
+          fieldFilter: {
+            field: {fieldPath: "lotteryId"},
+            op: "EQUAL",
+            value: {stringValue: id},
+          },
+        },
+      },
+    }),
+  });
+}
+
 const validBooking = {
   cancelled: false,
   bookedPeriodStart: Timestamp.fromMillis(1000),
@@ -428,6 +456,139 @@ test("fresh profile reads and writes require ownership", async () => {
       200,
   );
 });
+
+test(
+    "owner waitlist is scoped, private, and reflects current registrations",
+    async () => {
+      const {allowed, outsider, owner, winner} = accounts;
+      const currentLotteryId = "waitlist-" + suffix;
+      await db.doc("lottery/" + currentLotteryId).set({
+        campsiteId,
+        lotteryName: "Live waitlist",
+        entrantCount: 2,
+      });
+      await db.doc("waitingList/" + currentLotteryId + "_" + allowed.accountId)
+          .set({
+            lotteryId: currentLotteryId,
+            accountId: allowed.accountId,
+            joinedAt: 100,
+            drawStatus: "WAITING",
+            backupPosition: 0,
+          });
+      const winnerRegistration = db.doc(
+          "waitingList/" + currentLotteryId + "_" + winner.accountId,
+      );
+      await winnerRegistration.set({
+        lotteryId: currentLotteryId,
+        accountId: winner.accountId,
+        joinedAt: 200,
+        drawStatus: "BACKUP",
+        backupPosition: 1,
+      });
+
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", null, {lotteryId: currentLotteryId},
+          ))
+              .error.status,
+          "UNAUTHENTICATED",
+      );
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist",
+              outsider,
+              {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", allowed, {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+
+      const initial = await call(
+          "getOwnerLotteryWaitlist",
+          owner,
+          {lotteryId: currentLotteryId},
+      );
+      assert.deepEqual(initial.result, [
+        {
+          id: currentLotteryId + "_" + allowed.accountId,
+          name: "allowed",
+          lotteryId: currentLotteryId,
+          accountId: allowed.accountId,
+          joinedAt: 100,
+          drawStatus: "WAITING",
+          backupPosition: 0,
+        },
+        {
+          id: currentLotteryId + "_" + winner.accountId,
+          name: "winner",
+          lotteryId: currentLotteryId,
+          accountId: winner.accountId,
+          joinedAt: 200,
+          drawStatus: "BACKUP",
+          backupPosition: 1,
+        },
+      ]);
+      assert.equal((await listWaitlist(owner, currentLotteryId)).status, 200);
+      assert.equal(
+          (await listWaitlist(outsider, currentLotteryId)).status,
+          403,
+      );
+      assert.equal((await listWaitlist(allowed, currentLotteryId)).status, 403);
+      assert.equal(
+          (
+            await read(
+                allowed,
+                "waitingList/missing-" + suffix + "_" + allowed.accountId,
+            )
+          ).status,
+          404,
+      );
+      assert.equal(
+          (
+            await read(
+                outsider,
+                "waitingList/missing-" + suffix + "_" + allowed.accountId,
+            )
+          ).status,
+          403,
+      );
+      assert.equal(
+          (await read(owner, "accounts/" + allowed.accountId)).status,
+          403,
+      );
+
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: true,
+      });
+      assert.equal((await listWaitlist(owner, currentLotteryId)).status, 403);
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", owner, {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: false,
+      });
+
+      await winnerRegistration.update({
+        drawStatus: "WINNER",
+        backupPosition: 0,
+      });
+      const updated = await call(
+          "getOwnerLotteryWaitlist",
+          owner,
+          {lotteryId: currentLotteryId},
+      );
+      assert.equal(updated.result[1].drawStatus, "WINNER");
+      assert.equal(updated.result[1].backupPosition, 0);
+    },
+);
 
 test("owner booking scope and server-time cancellation", async () => {
   const {owner, outsider, reviewer} = accounts;

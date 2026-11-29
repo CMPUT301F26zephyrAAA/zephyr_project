@@ -5,6 +5,7 @@
 // See the team's AI documentation.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onDocumentUpdated} = require("firebase-functions/v2/firestore");
 const {error: logError} = require("firebase-functions/logger");
 const {FieldValue} = require("firebase-admin/firestore");
 const {createHash} = require("node:crypto");
@@ -123,6 +124,107 @@ function lotteryNotifications(db) {
           }));
         }, {readOnly: true},
     ),
+  );
+
+  /**
+   * Returns every current lottery registration with the entrant's display name.
+   *
+   * The caller must own the selected lottery. Account profiles remain private:
+   * this callable returns only the name needed for the owner waitlist screen.
+   */
+  const getOwnerLotteryWaitlist = onCall((request) =>
+    db.runTransaction(
+        async (transaction) => {
+          if (!request.auth) {
+            throw new HttpsError(
+                "unauthenticated", "Firebase sign-in is required.",
+            );
+          }
+          const ownerId = "auth_" + request.auth.uid;
+          const [owner] = await transaction.getAll(accounts.doc(ownerId));
+          if (!owner.exists || owner.get("deletionPending") === true) {
+            throw new HttpsError(
+                "permission-denied", "This account is unavailable.",
+            );
+          }
+          const lottery = await verifyLotteryOwner(
+              transaction, (request.data || {}).lotteryId, ownerId,
+          );
+          const registrations = await transaction.get(
+              db.collection("waitingList").where("lotteryId", "==", lottery.id),
+          );
+          const rows = registrations.docs.flatMap((registration) => {
+            const entry = registration.data();
+            const accountId = entry.accountId;
+            const joinedAt = entry.joinedAt;
+            if (!validId(accountId) ||
+                registration.id !== `${lottery.id}_${accountId}` ||
+                !Number.isFinite(joinedAt)) {
+              return [];
+            }
+            return [{registration, entry, accountId, joinedAt}];
+          });
+          const profiles = rows.length === 0 ? [] : await transaction.getAll(
+              ...rows.map((row) => accounts.doc(row.accountId)),
+          );
+          const existingProfiles = profiles.filter((profile) => profile.exists);
+          const names = new Map(existingProfiles.map(
+              (profile) => [profile.id, recipientDisplayName(profile)],
+          ));
+
+          return rows.map((row) => ({
+            id: row.registration.id,
+            name: names.get(row.accountId) ||
+              (typeof row.entry.name === "string" ? row.entry.name.trim() : ""),
+            lotteryId: lottery.id,
+            accountId: row.accountId,
+            joinedAt: row.joinedAt,
+            drawStatus: typeof row.entry.drawStatus === "string" ?
+              row.entry.drawStatus : "WAITING",
+            backupPosition: Number.isInteger(row.entry.backupPosition) ?
+              row.entry.backupPosition : 0,
+          })).sort((left, right) => left.joinedAt - right.joinedAt);
+        }, {readOnly: true},
+    ),
+  );
+
+  /**
+   * Copies a changed profile name into its waitlist rows. The owner screen
+   * observes those rows, so a name change produces the same live refresh as
+   * a join, withdrawal, or draw-status update without granting profile reads.
+   */
+  const syncWaitlistDisplayName = onDocumentUpdated(
+      "accounts/{accountId}",
+      async (event) => {
+        const before = event.data.before;
+        const after = event.data.after;
+        const oldName = recipientDisplayName(before);
+        const newName = recipientDisplayName(after);
+        if (oldName === newName) {
+          return;
+        }
+
+        const registrations = await db.collection("waitingList")
+            .where("accountId", "==", event.params.accountId)
+            .get();
+        let batch = db.batch();
+        let updates = 0;
+        for (const registration of registrations.docs) {
+          if (registration.get("name") === newName) {
+            continue;
+          }
+          batch.update(registration.ref, {name: newName});
+          updates++;
+          if (updates === 500) {
+            await batch.commit();
+            batch = db.batch();
+            updates = 0;
+          }
+        }
+        if (updates > 0) {
+          await batch.commit();
+        }
+      },
   );
 
   const sendLotteryNotification = onCall(async (request) => {
@@ -340,6 +442,8 @@ function lotteryNotifications(db) {
 
   return {
     listLotteryNotificationRecipients,
+    getOwnerLotteryWaitlist,
+    syncWaitlistDisplayName,
     sendLotteryNotification,
     listReceivedLotteryNotifications,
     listSentLotteryNotifications,

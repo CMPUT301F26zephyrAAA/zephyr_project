@@ -459,6 +459,15 @@ internal fun CampsitesNavigation(
             } else {
                 null
             },
+            onChooseWinningCampsite = if (role == ENTRANT) {
+                { lotteryId ->
+                    navHostController.navigate(
+                        "$ENTRANT/winningReservation/${Uri.encode(lotteryId)}"
+                    )
+                }
+            } else {
+                null
+            },
             lottery = campsiteLottery,
             lotteryCampsiteNames = campsiteModel.campsites
                 .filter { role != ENTRANT || revokedOwners?.contains(it.ownerID) == false }
@@ -631,6 +640,17 @@ internal fun CampsitesNavigation(
                                         null
                                     },
                                     onBackClick = onBack,
+                                    onWaitlistClick = if (
+                                        isOwnerGraph && ownsCampsite(campsiteId)
+                                    ) {
+                                        {
+                                            navHostController.navigate(
+                                                "$OWNER/lotteryWaitlist/${Uri.encode(lotteryId)}"
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     campsiteNames = lotteryController.getLotteryById(lotteryId)
                                         ?.participatingCampsiteIds().orEmpty().map { id ->
                                             campsiteModel.campsites.firstOrNull { it.id == id }
@@ -647,6 +667,28 @@ internal fun CampsitesNavigation(
                     }
 
                     if (isOwnerGraph) {
+                        composable(
+                            route = "$OWNER/lotteryWaitlist/{lotteryId}",
+                            arguments = listOf(
+                                navArgument("lotteryId") { type = NavType.StringType }
+                            )
+                        ) { entry ->
+                            val lotteryId = entry.arguments?.getString("lotteryId")
+                                ?: return@composable
+                            val lottery = lotteryController.getLotteryById(lotteryId)
+
+                            if (lottery == null) {
+                                FeaturePage("Lottery not found.", onBack)
+                            } else if (!ownsCampsite(lottery.campsiteId)) {
+                                FeaturePage(
+                                    "Only the campsite owner can view this waitlist.",
+                                    onBack
+                                )
+                            } else {
+                                OwnerLotteryWaitlistScreen(lottery, onBack)
+                            }
+                        }
+
                         composable("$OWNER/allLotteries") {
                             AccountContent { owner ->
                                 OwnerLotteriesView(
@@ -927,7 +969,10 @@ internal fun CampsitesNavigation(
                                     else -> LotteryWinReservationScreen(
                                         accountId = entrant.id,
                                         lottery = lottery,
-                                        campsites = campsiteModel.campsites,
+                                        // Matches the entrant list, which hides removed owners' sites.
+                                        campsites = campsiteModel.campsites.filter {
+                                            revokedOwners?.contains(it.ownerID) != true
+                                        },
                                         controller = reservationOfferController,
                                         onBack = onBack
                                     )
@@ -1182,7 +1227,12 @@ internal fun CampsitesNavigation(
                 }
 
                 composable(GeneralScreen.MessageLogs.route) {
-                    AdminContent { MessageLogsScreen(onBack) }
+                    AdminContent {
+                        // AI Citation [AI-52] (Bhav Saluja)
+                        // OpenAI, Codex, November 28, 2026. Connected the verified admin route.
+                        // See Bhav's entry in the team's AI Documentation Google Doc.
+                        account?.let { MessageLogsScreen(it.id, onBack) }
+                    }
                 }
 
                 composable(GeneralScreen.MakeAdmin.route) {

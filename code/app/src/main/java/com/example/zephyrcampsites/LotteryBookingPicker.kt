@@ -333,9 +333,12 @@ internal fun ReservationDateSelectionDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // AI Citation [AI-45] Anthropic, Claude Code, opaque date dialog. See the AI Documentation.
+        // A full-screen dialog has no surface of its own, so the screen behind it showed through.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 .testTag("ReservationDatePicker"),

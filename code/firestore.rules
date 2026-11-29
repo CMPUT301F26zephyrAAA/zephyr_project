@@ -107,6 +107,24 @@ service cloud.firestore {
       return /databases/$(database)/documents/waitingList/$(lotteryId + '_' + accountId);
     }
 
+    // Allows an entrant to check their own canonical registration path before it exists.
+    // This keeps first-time joins from failing while never revealing another entrant's path.
+    function isOwnRegistrationPath(registrationId) {
+      return request.auth != null &&
+        registrationId.matches('[^/]+_auth_' + request.auth.uid);
+    }
+
+    // Owners can read registrations for their own lottery without accessing profiles.
+    function ownsLottery(lotteryId) {
+      let lotteryPath = lotteryRecord(lotteryId);
+      return request.auth != null && validId(lotteryId) && exists(lotteryPath) &&
+        validId(get(lotteryPath).data.get('campsiteId', '')) &&
+        exists(campsiteRecord(get(lotteryPath).data.get('campsiteId', ''))) &&
+        get(campsiteRecord(get(lotteryPath).data.get('campsiteId', '')))
+          .data.get('ownerID', '') == 'auth_' + request.auth.uid &&
+        accountActive('auth_' + request.auth.uid);
+    }
+
     function drawOpen(lottery) {
       return lottery.get('drawCompleted', false) == false &&
         lottery.get('drawStatus', 'PENDING') == 'PENDING';
@@ -183,7 +201,11 @@ service cloud.firestore {
     }
 
     match /waitingList/{registrationId} {
-      allow read: if request.auth != null;
+      // The requesting entrant can get their canonical path even when it is not yet present.
+      // Current campsite owners and admins can read existing registrations.
+      allow get: if isOwnRegistrationPath(registrationId) || notificationAdmin() ||
+        ownsLottery(resource.data.lotteryId);
+      allow list: if notificationAdmin() || ownsLottery(resource.data.lotteryId);
       allow create: if validRegistration(request.resource.data, registrationId) &&
         verifiedJoin(request.resource.data);
       allow delete: if validRegistration(resource.data, registrationId) &&
