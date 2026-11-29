@@ -4,6 +4,7 @@
 const {getAuth} = require("firebase-admin/auth");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const {adminRevocation, hasAdminAccess} = require("./adminAccess");
 
 /**
  * Builds the administrator role management callable.
@@ -19,7 +20,7 @@ module.exports = (db, auth = getAuth()) => onCall(
       if (!caller) {
         throw new HttpsError("unauthenticated", "Sign in to continue.");
       }
-      if (caller.token.admin !== true) {
+      if (!await hasAdminAccess(db, caller)) {
         throw new HttpsError("permission-denied", "Admin access required.");
       }
       const callerUser = await auth.getUser(caller.uid);
@@ -52,13 +53,20 @@ module.exports = (db, auth = getAuth()) => onCall(
             "invalid-argument", "Select a profile linked to Firebase Auth.");
       }
 
+      const uid = accountId.slice("auth_".length);
+      if (uid === caller.uid) {
+        throw new HttpsError(
+            "failed-precondition", "You cannot change your own admin role.",
+        );
+      }
+
+      const revocation = adminRevocation(db, uid);
       const profile = db.collection("accounts").doc(accountId);
       const existing = await profile.get();
       if (!existing.exists || existing.get("deletionPending") === true) {
         throw new HttpsError("not-found", "This profile is unavailable.");
       }
 
-      const uid = accountId.slice("auth_".length);
       let target;
       try {
         target = await auth.getUser(uid);
@@ -98,6 +106,11 @@ module.exports = (db, auth = getAuth()) => onCall(
             roles.push("admin");
           }
           transaction.update(profile, {userType: roles});
+          if (enabled) {
+            transaction.delete(revocation);
+          } else {
+            transaction.set(revocation, {revoked: true});
+          }
         });
       } catch (error) {
         if (updateClaim) {

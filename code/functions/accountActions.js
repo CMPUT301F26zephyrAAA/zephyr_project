@@ -4,6 +4,7 @@
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {hasAdminAccess} = require("./adminAccess");
 const {FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
@@ -220,7 +221,7 @@ module.exports = (db) => {
 
   /** Cancels active activity and revokes owner access with an audit record. */
   const removeOwnerPrivileges = authenticated(async (data, auth) => {
-    if (auth.token.admin !== true) {
+    if (!await hasAdminAccess(db, auth)) {
       throw new HttpsError(
           "permission-denied", "Administrator access required.",
       );
@@ -771,7 +772,7 @@ module.exports = (db) => {
 
   /** Removes a score and its aggregate entry for a verified admin. */
   const removeCampsiteFeedback = authenticated(async (data, auth) => {
-    if (auth.token.admin !== true) {
+    if (!await hasAdminAccess(db, auth)) {
       throw new HttpsError(
           "permission-denied",
           "Administrator access is required.",
@@ -831,7 +832,7 @@ module.exports = (db) => {
   // OpenAI, Codex, US 03.10.01 review moderation, 2026-11-28.
   /** Removes the selected written review for a verified admin. */
   const removeCampsiteReview = authenticated(async (data, auth) => {
-    if (auth.token.admin !== true) {
+    if (!await hasAdminAccess(db, auth)) {
       throw new HttpsError(
           "permission-denied",
           "Administrator access is required.",
@@ -881,7 +882,8 @@ module.exports = (db) => {
   const deleteProfile = authenticated(async (data, auth) => {
     const accountId = id(data.accountId);
     const imagePath = await db.runTransaction(async (transaction) => {
-      if (auth.token.admin !== true) {
+      if (accountId !== "auth_" + auth.uid &&
+          !await hasAdminAccess(db, auth, transaction)) {
         verify(auth, accountId);
       }
       const profile = await transaction.get(accounts.doc(accountId));
