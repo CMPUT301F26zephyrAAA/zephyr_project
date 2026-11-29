@@ -704,7 +704,21 @@ function sharedLotteryHandlers(db, {
           rulesText: rules.text,
         },
       });
-      if (notificationsEnabled(account)) {
+      if (!notificationsEnabled(account)) {
+        const audit = db.collection("reservationNotificationLogs")
+            .doc(reservationId);
+        transaction.create(audit, {
+          reservationId,
+          lotteryId,
+          campsiteId,
+          senderAccountId: "system",
+          recipientAccountId: accountId,
+          message: `Your reservation at ${campsiteName} has been confirmed.`,
+          sentAt: FieldValue.serverTimestamp(),
+          status: "suppressed",
+          failureReason: "Recipient disabled notifications.",
+        });
+      } else {
         const notice = db.collection("lotteryNotifications")
             .doc("reservation-confirmed-" + reservationId);
         transaction.create(notice, {

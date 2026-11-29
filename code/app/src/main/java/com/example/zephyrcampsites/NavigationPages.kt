@@ -133,6 +133,11 @@ internal fun LotteryListItem(label: String, onClick: () -> Unit) {
 }
 
 @Composable
+internal fun MakeAdminScreen(onBack: () -> Unit) {
+    FeaturePage("Make Admin", onBack)
+}
+
+@Composable
 internal fun NotificationLogsScreen(onBack: () -> Unit) {
     FeaturePage("Notification Logs", onBack)
 }

@@ -1266,7 +1266,9 @@ internal fun CampsitesNavigation(
                 }
 
                 composable(GeneralScreen.NotificationLogs.route) {
-                    AdminContent { NotificationLogsScreen(onBack) }
+                    AdminContent {
+                        account?.let { NotificationLogsScreen(it.id, onBack) }
+                    }
                 }
 
                 composable(GeneralScreen.MessageLogs.route) {

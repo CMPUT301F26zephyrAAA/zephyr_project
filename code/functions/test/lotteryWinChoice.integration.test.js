@@ -212,7 +212,10 @@ test("a confirmed stay shows as booked to the lottery's other winners",
     async () => {
       const {lotteryId, siteIds, bookingStart} =
         await seedWin([users.winner, users.otherWinner]);
-      const night = {lotteryId, start: bookingStart, end: bookingStart + day};
+      const night = {
+        lotteryId, start: bookingStart, end: bookingStart + day,
+        numberOfGuests: 1,
+      };
 
       const selected = await acknowledgedSite(users.winner, lotteryId,
           siteIds[0]);
