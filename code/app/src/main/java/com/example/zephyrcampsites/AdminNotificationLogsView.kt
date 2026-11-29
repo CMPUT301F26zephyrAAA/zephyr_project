@@ -55,10 +55,23 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
     var request by remember(model) { mutableStateOf(0) }
     var nextPage by remember(model) { mutableStateOf<Map<*, *>?>(null) }
 
-    LaunchedEffect(model, request) {
+    fun search(newFilters: AdminNotificationLogFilters) {
+        filters = newFilters
+        logs = emptyList()
+        nextPage = null
         loading = true
         error = null
-        model.load(nextPage).addOnCompleteListener { task ->
+        request++
+    }
+
+    LaunchedEffect(model, request) {
+        val currentRequest = request
+        loading = true
+        error = null
+        model.search(filters, nextPage) { request == currentRequest }.addOnCompleteListener { task ->
+            if (request != currentRequest) {
+                return@addOnCompleteListener
+            }
             if (task.isSuccessful) {
                 logs = logs + task.result.logs
                 nextPage = task.result.next
@@ -81,7 +94,6 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
         }
     }
 
-    val matches = remember(logs, filters) { filters.matching(logs) }
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -91,7 +103,7 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showFilters = true }) { Text("Filters") }
             if (filters != AdminNotificationLogFilters()) {
-                TextButton(onClick = { filters = AdminNotificationLogFilters() }) {
+                TextButton(onClick = { search(AdminNotificationLogFilters()) }) {
                     Text("Clear filters", color = GreenDark)
                 }
             }
@@ -103,12 +115,9 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
                 Text(loadError, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { request++ }) { Text("Retry") }
             }
-            matches.isEmpty() -> Text(
-                if (nextPage == null) "No matching notification logs."
-                else "No matches in the loaded logs."
-            )
+            logs.isEmpty() -> Text("No matching notification logs.")
             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(matches, key = { it.key }) { log ->
+                items(logs, key = { it.key }) { log ->
                     OutlinedCard(
                         onClick = { selected = log },
                         modifier = Modifier.fillMaxWidth()
@@ -131,7 +140,7 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
     }
     if (showFilters) {
         NotificationLogFiltersDialog(filters, onDismiss = { showFilters = false }) {
-            filters = it
+            search(it)
             showFilters = false
         }
     }

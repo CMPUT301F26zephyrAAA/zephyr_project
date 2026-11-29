@@ -4,6 +4,7 @@
 package com.example.zephyrcampsites
 
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.functions.FirebaseFunctions
 
 internal enum class NotificationDelivery(val label: String) {
@@ -44,6 +45,22 @@ internal data class AdminNotificationLogPage(
 internal class AdminNotificationLogsModel(
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
 ) {
+    /** Continues through older pages until the search finds a match or exhausts the logs. */
+    fun search(
+        filters: AdminNotificationLogFilters,
+        cursor: Map<*, *>?,
+        isCurrent: () -> Boolean
+    ): Task<AdminNotificationLogPage> {
+        return load(cursor).onSuccessTask { page ->
+            val matches = filters.matching(page.logs)
+            if (matches.isEmpty() && page.next != null && isCurrent()) {
+                search(filters, page.next, isCurrent)
+            } else {
+                Tasks.forResult(page.copy(logs = matches))
+            }
+        }
+    }
+
     /** Loads one page in server order and expands records by recipient. */
     fun load(cursor: Map<*, *>? = null): Task<AdminNotificationLogPage> {
         return functions.getHttpsCallable("listAdminNotificationLogs")
