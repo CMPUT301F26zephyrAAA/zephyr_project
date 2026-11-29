@@ -33,6 +33,18 @@ function document(path) {
 }
 
 /**
+ * Creates a minimal collection query for the in-memory transaction.
+ * @param {string} path Collection path.
+ * @param {string} field Field to filter.
+ * @param {string} operator Firestore query operator.
+ * @param {*} value Filter value.
+ * @return {Object} Minimal query object.
+ */
+function query(path, field, operator, value) {
+  return {path, field, operator, value, isQuery: true};
+}
+
+/**
  * Creates the callable with an owner, a reservation, and an entrant profile.
  * @param {Object} options Scenario overrides.
  * @return {{run: Function, writes: Array<Array<*>>}}
@@ -52,7 +64,10 @@ function rejection(options = {}) {
     ...options.booking,
   };
   const records = {
-    [`accounts/${ownerId}`]: {userType: ["owner"]},
+    [`accounts/${ownerId}`]: {
+      userType: ["owner"],
+      deletionPending: options.ownerDeletionPending === true,
+    },
     [`revokedCampsiteOwners/${ownerId}`]: null,
     [`reservation/${reservationId}`]: booking,
     [`campsite/${campsiteId}`]: {
@@ -63,15 +78,37 @@ function rejection(options = {}) {
       name: "Taylor",
       notificationsEnabled: options.notificationsEnabled !== false,
     },
+    [`lottery/legacy-${campsiteId}`]: {
+      campsiteId,
+    },
+    [`lottery/shared-${campsiteId}`]: {
+      campsiteId: "another-site",
+      campsiteIds: ["another-site", campsiteId],
+    },
   };
   const writes = [];
+  const collection = (name) => ({
+    doc: (id) => document(`${name}/${id}`),
+    where: (field, operator, value) => query(name, field, operator, value),
+  });
+  const matching = (request) => Object.entries(records)
+      .filter(([path]) => path.startsWith(`${request.path}/`) &&
+        path.split("/").length === 2)
+      .filter(([, fields]) => fields !== null && (
+        request.operator === "==" ? fields[request.field] === request.value :
+          request.operator === "array-contains" &&
+          Array.isArray(fields[request.field]) &&
+          fields[request.field].includes(request.value)
+      ))
+      .map(([path, fields]) => snapshot(document(path), fields));
   const db = {
-    collection: (name) => ({doc: (id) => document(`${name}/${id}`)}),
+    collection,
     runTransaction: (work) => work({
       getAll: (...refs) => refs.map(
           (ref) => snapshot(ref, records[ref.path] ?? null),
       ),
-      get: async (ref) => snapshot(ref, records[ref.path] ?? null),
+      get: async (ref) => ref.isQuery ?
+        {docs: matching(ref)} : snapshot(ref, records[ref.path] ?? null),
       update: (ref, fields) => writes.push(["update", ref.path, fields]),
       create: (ref, fields) => writes.push(["create", ref.path, fields]),
     }),
@@ -104,6 +141,17 @@ test(
           update[2].cancellationReason,
           "The access road will be closed.",
       );
+
+      const availabilityUpdates = writes.filter(([, path]) =>
+        path.startsWith("lottery/"),
+      );
+      assert.deepEqual(
+          availabilityUpdates.map(([, path]) => path).sort(),
+          ["lottery/legacy-pine-lake", "lottery/shared-pine-lake"],
+      );
+      assert.ok(availabilityUpdates.every(([, , fields]) =>
+        fields.availabilityUpdatedAt,
+      ));
 
       const notification = writes.find(([type]) => type === "create");
       assert.equal(
@@ -157,6 +205,16 @@ test("started reservations cannot be rejected", async () => {
   await assert.rejects(
       run({reservationId: "upcoming-booking"}),
       {code: "failed-precondition"},
+  );
+  assert.deepEqual(writes, []);
+});
+
+test("an owner whose profile is pending deletion cannot reject", async () => {
+  const {run, writes} = rejection({ownerDeletionPending: true});
+
+  await assert.rejects(
+      run({reservationId: "upcoming-booking"}),
+      {code: "permission-denied"},
   );
   assert.deepEqual(writes, []);
 });

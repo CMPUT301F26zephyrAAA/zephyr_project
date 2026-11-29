@@ -421,9 +421,13 @@ module.exports = (db) => {
           revokedOwners.doc(ownerId),
           reservations.doc(reservationId),
       );
+      if (!owner.exists || owner.get("deletionPending") === true) {
+        throw new HttpsError(
+            "permission-denied", "This account is unavailable.",
+        );
+      }
       const roles = owner.get("userType");
-      if (!owner.exists || revoked.exists || !Array.isArray(roles) ||
-          !roles.includes("owner")) {
+      if (revoked.exists || !Array.isArray(roles) || !roles.includes("owner")) {
         throw new HttpsError("permission-denied", "Owner access is required.");
       }
       if (!booking.exists) {
@@ -472,15 +476,36 @@ module.exports = (db) => {
           /^auth_[^/]{1,123}$/.test(entrantId) ?
         await transaction.get(accounts.doc(entrantId)) : null;
       const newStatus = previousStatus === "pending" ? "rejected" : "cancelled";
+      const [singleSiteLotteries, sharedLotteries] = await Promise.all([
+        transaction.get(lotteries.where("campsiteId", "==", campsiteId)),
+        transaction.get(lotteries.where(
+            "campsiteIds", "array-contains", campsiteId,
+        )),
+      ]);
+      const affectedLotteries = new Map();
+      for (const lottery of [
+        ...singleSiteLotteries.docs,
+        ...sharedLotteries.docs,
+      ]) {
+        affectedLotteries.set(lottery.ref.path, lottery);
+      }
+      const writeTime = FieldValue.serverTimestamp();
       transaction.update(booking.ref, {
         cancelled: true,
         status: newStatus,
         cancelledBy: ownerId,
-        cancelledAt: FieldValue.serverTimestamp(),
+        cancelledAt: writeTime,
         cancellationReason: reason || FieldValue.delete(),
       });
 
+      // Entrants observing either a legacy or shared lottery reload private
+      // booking ranges when this marker changes, freeing rejected dates.
+      for (const lottery of affectedLotteries.values()) {
+        transaction.update(lottery.ref, {availabilityUpdatedAt: writeTime});
+      }
+
       const delivered = entrant !== null && entrant.exists &&
+          entrant.get("deletionPending") !== true &&
           notificationsEnabled(entrant);
       if (entrant !== null && entrant.exists) {
         const campsiteName = typeof campsite.get("name") === "string" ?
@@ -503,7 +528,7 @@ module.exports = (db) => {
                 entrant.get("name").trim() : "Entrant",
           },
           deliveredRecipientIds: delivered ? [entrantId] : [],
-          sentAt: FieldValue.serverTimestamp(),
+          sentAt: writeTime,
         });
       }
       return {status: newStatus, delivered: delivered ? 1 : 0};

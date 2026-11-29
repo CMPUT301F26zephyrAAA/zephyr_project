@@ -218,7 +218,8 @@ service cloud.firestore {
       // Declines, promotions, and queue changes are server-managed.
     }
 
-    // AI Citation [AI-39] (Bhav Saluja). Owner cancellation uses the server write time.
+    // AI Citation [AI-39] (Bhav Saluja). Entrants use the server write time
+    // for direct cancellations; owner rejections go through the callable.
     match /reservation/{reservationId} {
       function ownsReservedCampsite() {
         let ownerId = chatOwner(resource.data.get('campsiteId', ''));
@@ -241,8 +242,11 @@ service cloud.firestore {
       allow get: if verifiedAccount(resource.data.get('accountId', '')) ||
         notificationAdmin() || ownsReservedCampsite();
       allow list: if verifiedAccount(resource.data.get('accountId', '')) || notificationAdmin();
-      allow update: if (verifiedAccount(resource.data.get('accountId', '')) ||
-        ownsReservedCampsite()) && validCancellation();
+      // The reservation holder can cancel their own upcoming stay directly.
+      // An owner rejection must use rejectOwnerReservation, which performs
+      // ownership, lifecycle, audit, notification, and availability checks.
+      allow update: if verifiedAccount(resource.data.get('accountId', '')) &&
+        validCancellation();
     }
 
     function validId(value) {
