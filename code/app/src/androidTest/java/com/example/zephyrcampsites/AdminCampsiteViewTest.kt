@@ -35,11 +35,13 @@ class AdminCampsiteViewTest {
                 { _, result -> result(null) },
                 { selected = it },
                 {},
+                ownerNames = mapOf("owner" to "Sam Rivera"),
             )
         }
         compose.onNodeWithText("Pine Lake").assertIsDisplayed()
         compose.onNodeWithText("Location: Jasper").assertIsDisplayed()
-        compose.onNodeWithText("Owner: owner").assertIsDisplayed()
+        compose.onNodeWithText("Owner: Sam Rivera").assertIsDisplayed()
+        compose.onNodeWithText("Owner: owner").assertDoesNotExist()
         compose.onNodeWithText("Maximum occupancy: 4").assertIsDisplayed()
         compose.onNodeWithText("Rating: Not rated").assertIsDisplayed()
         compose.onNodeWithTag("AdminCampsite_1").performClick()

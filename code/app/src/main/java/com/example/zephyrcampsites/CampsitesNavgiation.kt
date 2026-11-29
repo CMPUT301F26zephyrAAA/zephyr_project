@@ -1091,11 +1091,23 @@ internal fun CampsitesNavigation(
 
                 composable(GeneralScreen.AdminBrowseCampsite.route) {
                     AdminContent {
+                        var ownerNames by remember { mutableStateOf(emptyMap<String, String>()) }
+                        DisposableEffect(accountsModel) {
+                            val listener = accountsModel.observeAccounts(
+                                onSuccess = { profiles ->
+                                    ownerNames = profiles.associate { it.id to it.name }
+                                },
+                                onError = { ownerNames = emptyMap() },
+                            )
+                            onDispose { listener.remove() }
+                        }
+
                         AdminCampsiteListView(
                             account = account,
                             campsites = campsiteModel.campsites,
                             isLoading = campsiteModel.isLoading,
                             errorMessage = campsiteModel.error?.message,
+                            ownerNames = ownerNames,
                             loadImage = { path, result ->
                                 campsiteController.loadCampsiteImage(
                                     path,

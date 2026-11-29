@@ -86,7 +86,7 @@ service cloud.firestore {
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));
-      allow delete: if notificationAdmin();
+      // The removeRegisteredCampsite callable updates lotteries and inboxes atomically.
 
       match /ratings/{accountId} {
         allow read: if request.auth != null;
@@ -165,9 +165,7 @@ service cloud.firestore {
       // The winner count changes only through saveLotterySettings, which locks it
       // with server time once registration starts.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
-        (validCountUpdate(lotteryId) ||
-          (notificationAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationEnd'])));
+        validCountUpdate(lotteryId);
       allow delete: if notificationAdmin();
     }
 
