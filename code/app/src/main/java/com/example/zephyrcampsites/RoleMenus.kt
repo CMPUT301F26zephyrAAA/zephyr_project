@@ -63,7 +63,7 @@ internal fun RoleHomeMenu(
         ADMIN -> listOf(
             "Browse Campsites" to GeneralScreen.AdminBrowseCampsite.route,
             "Browse Profiles" to GeneralScreen.AdminBrowseProfile.route,
-            "Browse Images" to GeneralScreen.AdminBrowseImage.route,
+            "Uploaded Images" to GeneralScreen.AdminBrowseImage.route,
             "Notification Logs" to GeneralScreen.NotificationLogs.route,
             "Message Logs" to GeneralScreen.MessageLogs.route,
             "Make Admin" to GeneralScreen.MakeAdmin.route,

@@ -46,7 +46,7 @@ service cloud.firestore {
         ((verifiedAccount(accountId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'email', 'phoneNumber', 'notificationsEnabled',
-              'imagePath', 'compressedImage'
+              'imagePath', 'compressedImage', 'imageUploadedAt'
             ])) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([

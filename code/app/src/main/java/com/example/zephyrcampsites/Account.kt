@@ -21,6 +21,7 @@ data class Account(
     var notificationsEnabled: Boolean = true,
     var imagePath: String = "",
     var compressedImage: String = "",
+    var imageUploadedAt: java.util.Date? = null,
     val ownerPrivilegesRevoked: Boolean = false
 ) : DataHolder(id)
 
