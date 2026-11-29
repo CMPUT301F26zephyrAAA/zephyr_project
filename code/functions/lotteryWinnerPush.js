@@ -1,9 +1,10 @@
-// Registers private FCM tokens and sends pushes after a draw commits.
+// Registers private FCM tokens and sends draw and promotion winner pushes.
 // AI Citation [AI-53]
 // OpenAI, Codex, US 01.03.01, 2026-11-28.
 // See the team AI Documentation Google Doc.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
-const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentUpdated} =
+  require("firebase-functions/v2/firestore");
 const {FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
@@ -75,24 +76,61 @@ function lotteryWinnerPushHandlers(db, messaging) {
   }
 
   /**
-   * Sends only to current, opted-in draw winners with a registered device.
+   * Queues or delivers notifications to the winners of the initial draw.
    * @param {Object} event Firestore event for the committed draw result.
    * @return {Promise<void>} Resolves after attempted delivery.
    */
   async function sendLotteryWinnerPush(event) {
-    if (!event.data?.get("winnerIds")?.length) {
+    await sendToWinners({
+      lotteryId: event.params.lotteryId,
+      completedAt: event.data?.get("completedAt"),
+    }, event.data?.get("winnerIds") ?? []);
+  }
+
+  // AI Citation [AI-53]
+  // OpenAI, Codex, 2026-11-28. Sends the winner push on backup promotion.
+  // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+  /**
+   * Finds backups who became winners in this result update.
+   * @param {Object} event Firestore event with the before and after snapshots.
+   * @return {Promise<void>} Resolves after attempted delivery.
+   */
+  async function sendLotteryPromotionPush(event) {
+    if (!event.data) {
       return;
     }
-    const win = {
+    const {before, after} = event.data;
+    const priorWinners = new Set(before.get("winnerIds") ?? []);
+    const priorBackups = new Set(before.get("backupIds") ?? []);
+    const promoted = (after.get("winnerIds") ?? []).filter((accountId) =>
+      priorBackups.has(accountId) && !priorWinners.has(accountId),
+    );
+    if (!promoted.length) {
+      return;
+    }
+    await sendToWinners({
       lotteryId: event.params.lotteryId,
-      completedAt: event.data.get("completedAt"),
-    };
+      completedAt: after.get("completedAt"),
+      promotedAt: after.updateTime.toMillis(),
+    }, promoted);
+  }
+
+  /**
+   * Uses the same delivery checks for initial and promoted winners.
+   * @param {Object} win Lottery ID and the draw or promotion times.
+   * @param {string[]} winners Entrants added by this draw or promotion.
+   * @return {Promise<void>} Resolves after attempting every recipient.
+   */
+  async function sendToWinners(win, winners) {
+    if (!winners.length) {
+      return;
+    }
     const offer = await loadOffer(win);
     if (!offer) {
       return;
     }
     let shouldRetry = false;
-    for (const accountId of event.data.get("winnerIds")) {
+    for (const accountId of winners) {
       if (typeof accountId !== "string" || !accountId.startsWith("auth_")) {
         continue;
       }
@@ -112,21 +150,22 @@ function lotteryWinnerPushHandlers(db, messaging) {
 
   /**
    * Loads the message and cutoff for the saved draw.
-   * @param {Object} win Lottery ID and completion time from the original draw.
+   * @param {Object} win Lottery ID, draw completion time, and promotion time.
    * @return {Promise<Object|null>} The current offer or null if unavailable.
    */
-  async function loadOffer({lotteryId, completedAt}) {
+  async function loadOffer({lotteryId, completedAt, promotedAt = completedAt}) {
     const resultRef = db.collection("lotteryDrawResults").doc(lotteryId);
     const [result, lotteryDoc] = await db.getAll(
         resultRef, db.collection("lottery").doc(lotteryId),
     );
     const lottery = lotteryDoc.data();
     if (!lottery?.drawCompleted || !Number.isFinite(completedAt) ||
+        !Number.isFinite(promotedAt) ||
         completedAt !== result.get("completedAt") ||
         !Number.isFinite(lottery.bookingEnd)) {
       return null;
     }
-    const expiresAt = Math.min(completedAt + PUSH_TTL_MS, lottery.bookingEnd);
+    const expiresAt = Math.min(promotedAt + PUSH_TTL_MS, lottery.bookingEnd);
     if (expiresAt <= Date.now()) {
       return null;
     }
@@ -157,7 +196,7 @@ function lotteryWinnerPushHandlers(db, messaging) {
   /**
    * Keeps an unsent win while its reservation offer is still available.
    * @param {string} accountId Winning profile ID.
-   * @param {Object} win Lottery ID and completion time from the original draw.
+   * @param {Object} win Lottery ID, draw completion time, and promotion time.
    * @param {Object|null} offer Current offer and message.
    * @return {Promise<void>} Resolves after delivery, queuing, or a skip.
    */
@@ -176,7 +215,8 @@ function lotteryWinnerPushHandlers(db, messaging) {
           accounts.doc(accountId), tokenRef, resultRef, receiptRef,
       );
       const pending = (registration.get("pendingWins") ?? []).some((entry) =>
-        entry.lotteryId === lotteryId && entry.completedAt === completedAt,
+        entry.lotteryId === lotteryId && entry.completedAt === completedAt &&
+        entry.promotedAt === win.promotedAt,
       );
       const currentToken = registration.get("token");
       let offerAvailable = account.exists &&
@@ -245,7 +285,11 @@ function lotteryWinnerPushHandlers(db, messaging) {
         .commit();
   }
 
-  return {registerLotteryPushToken, sendLotteryWinnerPush};
+  return {
+    registerLotteryPushToken,
+    sendLotteryWinnerPush,
+    sendLotteryPromotionPush,
+  };
 }
 
 module.exports = (db, messaging) => {
@@ -257,6 +301,11 @@ module.exports = (db, messaging) => {
       retry: true,
       concurrency: 1,
     }, handlers.sendLotteryWinnerPush),
+    sendLotteryPromotionPush: onDocumentUpdated({
+      document: "lotteryDrawResults/{lotteryId}",
+      retry: true,
+      concurrency: 1,
+    }, handlers.sendLotteryPromotionPush),
   };
 };
 module.exports.lotteryWinnerPushHandlers = lotteryWinnerPushHandlers;

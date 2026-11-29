@@ -7,7 +7,9 @@ const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {initializeApp, deleteApp} = require("firebase-admin/app");
 const {getFirestore, Timestamp} = require("firebase-admin/firestore");
-const {lotteryWinnerPushHandlers} = require("../lotteryWinnerPush");
+const lotteryWinnerPush = require("../lotteryWinnerPush");
+const {lotteryWinnerPushHandlers} = lotteryWinnerPush;
+const accountActions = require("../accountActions");
 const {sharedLotteryHandlers} = require("../sharedLotteries");
 
 if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
@@ -295,3 +297,98 @@ test("FCM retry after a failed receipt commit keeps its delivery identity",
       assert.deepEqual((await receipt.get()).get("sentTo"), [profile.id]);
       assert.deepEqual((await token.get()).get("pendingWins"), []);
     });
+
+// AI Citation [AI-53]
+// OpenAI, Codex, 2026-11-28. Tests both promotion paths and trigger replays.
+// See the US 01.03.01 entry in the team AI Documentation Google Doc.
+for (const [action, lateToken, expiryHours] of [
+  ["declineLotteryOffer", false, 72],
+  ["deleteProfile", true, 1],
+]) {
+  test(action + " delivers only to the promoted backup", async (t) => {
+    const doc = fixtureDocs(t);
+    const winner = doc("accounts", "auth_winner");
+    const retained = doc("accounts", "auth_retained");
+    const backup = doc("accounts", "auth_promoted");
+    const retainedToken = doc("lotteryPushTokens", "auth_retained");
+    const backupToken = doc("lotteryPushTokens", "auth_promoted");
+    const {lottery, result, receipt} = await createOffer(doc, winner, "old");
+    const hour = 3600000;
+    const bookingEnd = Date.now() + expiryHours * hour;
+    const completedAt = Date.now() - 48 * hour;
+    await Promise.all([
+      ...[winner, retained, backup].map((profile) =>
+        profile.set({notificationsEnabled: true}),
+      ),
+      retainedToken.set({token: "retained-token"}),
+      lottery.update({numberOfWinners: 2, entrantCount: 3, bookingEnd}),
+      result.update({
+        completedAt,
+        winnerIds: [winner.id, retained.id],
+        backupIds: [backup.id],
+      }),
+    ]);
+    if (!lateToken) {
+      await backupToken.set({token: "promoted-token"});
+    }
+    const entries = [[winner, "WINNER"], [backup, "BACKUP"]];
+    for (const [profile, drawStatus] of entries) {
+      const entry = db.collection("waitingList")
+          .doc(lottery.id + "_" + profile.id);
+      t.after(() => entry.delete());
+      await entry.set({
+        lotteryId: lottery.id, accountId: profile.id, drawStatus,
+      });
+    }
+
+    const messages = [];
+    const {sendLotteryWinnerPush: draw, sendLotteryPromotionPush: promotion,
+      registerLotteryPushToken: register} = lotteryWinnerPush(db, {
+      send: async (message) => messages.push(message),
+    });
+    assert.equal(draw.__endpoint.eventTrigger.eventType,
+        "google.cloud.firestore.document.v1.created");
+    assert.equal(promotion.__endpoint.eventTrigger.eventType,
+        "google.cloud.firestore.document.v1.updated");
+
+    const params = {lotteryId: lottery.id};
+    const original = await result.get();
+    await draw.run({params, data: original});
+    await result.update({winnerIds: [retained.id, winner.id]});
+    const reordered = await result.get();
+    await promotion.run({params, data: {before: original, after: reordered}});
+    assert.equal(messages.length, 0);
+
+    await accountActions(db)[action].run({
+      auth: {uid: winner.id.slice("auth_".length), token: {}},
+      data: {accountId: winner.id, lotteryId: lottery.id},
+    });
+    const after = await result.get();
+    assert.deepEqual(after.get("winnerIds"), [retained.id, backup.id]);
+    const promotedAt = after.updateTime.toMillis();
+    const promotionEvent = {params, data: {before: reordered, after}};
+    await promotion.run(promotionEvent);
+    if (lateToken) {
+      assert.equal(messages.length, 0);
+      assert.deepEqual((await backupToken.get()).get("pendingWins"), [
+        {lotteryId: lottery.id, completedAt, promotedAt},
+      ]);
+      await register.run({
+        auth: {uid: backup.id.slice("auth_".length)},
+        data: {accountId: backup.id, token: "promoted-token"},
+      });
+    }
+    await promotion.run(promotionEvent);
+    await result.update({observedAt: Date.now()});
+    const unrelated = await result.get();
+    await promotion.run({params, data: {before: after, after: unrelated}});
+
+    const deliveredTokens = messages.map((message) => message.token);
+    assert.deepEqual(deliveredTokens, ["promoted-token"]);
+    assert.equal(messages[0].data.accountId, backup.id);
+    assert.equal(messages[0].data.expiresAt,
+        String(Math.min(promotedAt + 24 * hour, bookingEnd)));
+    assert.deepEqual((await receipt.get()).get("sentTo"), [backup.id]);
+    assert.equal((await retainedToken.get()).get("pendingWins"), undefined);
+  });
+}
