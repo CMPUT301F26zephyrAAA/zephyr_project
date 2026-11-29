@@ -37,6 +37,8 @@ before(async () => {
     "deleting",
     "admin",
     "otherBackup",
+    "revokedOwner",
+    "revocationEntrant",
   ];
   for (const key of roles) {
     const response = await fetch(
@@ -347,6 +349,34 @@ function read(user, path) {
   });
 }
 
+/**
+ * Runs the same lottery-scoped waitlist query used by the owner screen.
+ * @param {Object|null} user Auth emulator identity.
+ * @param {string} id Lottery to query.
+ * @return {Promise<Response>} Firestore REST response.
+ */
+function listWaitlist(user, id) {
+  return fetch(firestore + ":runQuery", {
+    method: "POST",
+    headers: {
+      ...(user ? {Authorization: "Bearer " + user.idToken} : {}),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{collectionId: "waitingList"}],
+        where: {
+          fieldFilter: {
+            field: {fieldPath: "lotteryId"},
+            op: "EQUAL",
+            value: {stringValue: id},
+          },
+        },
+      },
+    }),
+  });
+}
+
 const validBooking = {
   cancelled: false,
   bookedPeriodStart: Timestamp.fromMillis(1000),
@@ -426,6 +456,139 @@ test("fresh profile reads and writes require ownership", async () => {
       200,
   );
 });
+
+test(
+    "owner waitlist is scoped, private, and reflects current registrations",
+    async () => {
+      const {allowed, outsider, owner, winner} = accounts;
+      const currentLotteryId = "waitlist-" + suffix;
+      await db.doc("lottery/" + currentLotteryId).set({
+        campsiteId,
+        lotteryName: "Live waitlist",
+        entrantCount: 2,
+      });
+      await db.doc("waitingList/" + currentLotteryId + "_" + allowed.accountId)
+          .set({
+            lotteryId: currentLotteryId,
+            accountId: allowed.accountId,
+            joinedAt: 100,
+            drawStatus: "WAITING",
+            backupPosition: 0,
+          });
+      const winnerRegistration = db.doc(
+          "waitingList/" + currentLotteryId + "_" + winner.accountId,
+      );
+      await winnerRegistration.set({
+        lotteryId: currentLotteryId,
+        accountId: winner.accountId,
+        joinedAt: 200,
+        drawStatus: "BACKUP",
+        backupPosition: 1,
+      });
+
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", null, {lotteryId: currentLotteryId},
+          ))
+              .error.status,
+          "UNAUTHENTICATED",
+      );
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist",
+              outsider,
+              {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", allowed, {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+
+      const initial = await call(
+          "getOwnerLotteryWaitlist",
+          owner,
+          {lotteryId: currentLotteryId},
+      );
+      assert.deepEqual(initial.result, [
+        {
+          id: currentLotteryId + "_" + allowed.accountId,
+          name: "allowed",
+          lotteryId: currentLotteryId,
+          accountId: allowed.accountId,
+          joinedAt: 100,
+          drawStatus: "WAITING",
+          backupPosition: 0,
+        },
+        {
+          id: currentLotteryId + "_" + winner.accountId,
+          name: "winner",
+          lotteryId: currentLotteryId,
+          accountId: winner.accountId,
+          joinedAt: 200,
+          drawStatus: "BACKUP",
+          backupPosition: 1,
+        },
+      ]);
+      assert.equal((await listWaitlist(owner, currentLotteryId)).status, 200);
+      assert.equal(
+          (await listWaitlist(outsider, currentLotteryId)).status,
+          403,
+      );
+      assert.equal((await listWaitlist(allowed, currentLotteryId)).status, 403);
+      assert.equal(
+          (
+            await read(
+                allowed,
+                "waitingList/missing-" + suffix + "_" + allowed.accountId,
+            )
+          ).status,
+          404,
+      );
+      assert.equal(
+          (
+            await read(
+                outsider,
+                "waitingList/missing-" + suffix + "_" + allowed.accountId,
+            )
+          ).status,
+          403,
+      );
+      assert.equal(
+          (await read(owner, "accounts/" + allowed.accountId)).status,
+          403,
+      );
+
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: true,
+      });
+      assert.equal((await listWaitlist(owner, currentLotteryId)).status, 403);
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", owner, {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: false,
+      });
+
+      await winnerRegistration.update({
+        drawStatus: "WINNER",
+        backupPosition: 0,
+      });
+      const updated = await call(
+          "getOwnerLotteryWaitlist",
+          owner,
+          {lotteryId: currentLotteryId},
+      );
+      assert.equal(updated.result[1].drawStatus, "WINNER");
+      assert.equal(updated.result[1].backupPosition, 0);
+    },
+);
 
 test("owner booking scope and server-time cancellation", async () => {
   const {owner, outsider, reviewer} = accounts;
@@ -1277,4 +1440,116 @@ test("sent names survive profile changes and older records still look them up",
           await profile.ref.set(profile.data());
         }
       }
+    });
+
+test("owner revocation cancels activity and preserves history",
+    async () => {
+      const {admin, revokedOwner, revocationEntrant: entrant} = accounts;
+      const site = db.doc("campsite/revocation-" + suffix);
+      const lottery = db.doc("lottery/revocation-" + suffix);
+      const booking = db.doc("reservation/revocation-" + suffix);
+      const completed = db.doc("reservation/revocation-past-" + suffix);
+      const optedOutBooking = db.doc("reservation/revocation-optout-" + suffix);
+      const audit = db.doc("ownerRemovalAudit/" + revokedOwner.accountId);
+      const marker = "revokedCampsiteOwners/" + revokedOwner.accountId;
+      const now = Date.now();
+      const request = {
+        ownerId: revokedOwner.accountId,
+        reason: "Policy violation",
+      };
+      const withoutSites = await call("removeOwnerPrivileges", admin, request);
+      assert.equal(withoutSites.error.status, "FAILED_PRECONDITION");
+      const profile = db.doc("accounts/" + revokedOwner.accountId);
+      const beforeRemoval = await profile.get();
+      assert.notEqual(beforeRemoval.get("ownerPrivilegesRevoked"), true);
+      assert.equal((await audit.get()).exists, false);
+      assert.equal((await db.doc(marker).get()).exists, false);
+
+      await site.set({ownerID: revokedOwner.accountId});
+      await lottery.set({
+        campsiteId: site.id,
+        entrantCount: 0,
+        registrationStart: now - 60000,
+        registrationEnd: now + 600000,
+      });
+      const bookingData = {
+        accountId: entrant.accountId,
+        campsiteId: site.id,
+        cancelled: false,
+        bookedPeriodStart: Timestamp.fromMillis(now + 3600000),
+        bookedPeriodEnd: Timestamp.fromMillis(now + 7200000),
+      };
+      await booking.set(bookingData);
+      await completed.set({
+        ...bookingData,
+        bookedPeriodStart: Timestamp.fromMillis(now - 7200000),
+        bookedPeriodEnd: Timestamp.fromMillis(now - 3600000),
+      });
+      await optedOutBooking.set({
+        ...bookingData,
+        accountId: accounts.optedOut.accountId,
+      });
+      const joined = await registration(entrant, 1, true, lottery.id);
+      assert.equal(joined.status, 200);
+      const result = db.doc("lotteryDrawResults/" + lottery.id);
+      await result.set({winnerIds: [entrant.accountId]});
+
+      assert.equal(
+          (await call("removeOwnerPrivileges", entrant, request)).error.status,
+          "PERMISSION_DENIED",
+      );
+      assert.equal((await audit.get()).exists, false);
+      assert.deepEqual(
+          (await call("removeOwnerPrivileges", admin, request)).result, {},
+      );
+      assert.deepEqual((await read(admin, audit.path)).status, 200);
+      assert.deepEqual((await read(entrant, audit.path)).status, 403);
+      const directWrite = await patch(revokedOwner, marker, {revoked: false});
+      assert.equal(directWrite.status, 403);
+
+      const account = await db.doc("accounts/" + revokedOwner.accountId).get();
+      assert.equal(account.get("ownerPrivilegesRevoked"), true);
+      const entry = (await audit.get()).data();
+      assert.equal(entry.adminId, admin.accountId);
+      assert.equal(entry.ownerId, revokedOwner.accountId);
+      assert.equal(entry.reason, request.reason);
+      assert.ok(entry.timestamp instanceof Timestamp);
+      await call("removeOwnerPrivileges", admin, {...request, reason: "Retry"});
+      assert.deepEqual((await audit.get()).data(), entry);
+
+      const cancelled = (await booking.get()).data();
+      assert.equal(cancelled.status, "cancelled");
+      assert.equal(cancelled.cancelled, true);
+      assert.equal(cancelled.accountId, entrant.accountId);
+      assert.equal(cancelled.cancelledBy, admin.accountId);
+      assert.ok(cancelled.cancelledAt instanceof Timestamp);
+      assert.equal((await completed.get()).get("cancelled"), false);
+      assert.equal((await optedOutBooking.get()).get("cancelled"), true);
+      assert.equal((await lottery.get()).get("drawStatus"), "CANCELLED");
+      const winners = (await result.get()).get("winnerIds");
+      assert.deepEqual(winners, [entrant.accountId]);
+      const notices = (await inbox(entrant)).result.filter((notification) =>
+        notification.message.includes("has been cancelled"),
+      );
+      assert.equal(notices.length, 2);
+      const optedOutNotices = await db.collection("lotteryNotifications")
+          .where("deliveredRecipientIds", "array-contains",
+              accounts.optedOut.accountId).get();
+      assert.ok(optedOutNotices.docs.every((notice) =>
+        notice.get("campsiteId") !== site.id,
+      ));
+
+      const blockedJoin = await registration(admin, 2, true, lottery.id);
+      assert.equal(blockedJoin.status, 403);
+      const blockedEdit =
+        await patch(revokedOwner, site.path, {name: "Changed"}, true);
+      assert.equal(blockedEdit.status, 403);
+      assert.equal(
+          (await call("listOwnerReservations", revokedOwner, {})).error.status,
+          "PERMISSION_DENIED",
+      );
+      assert.equal((await read(admin, booking.path)).status, 200);
+      assert.equal((await lottery.get()).get("entrantCount"), 1);
+      const entryId = `${lottery.id}_${entrant.accountId}`;
+      assert.equal((await db.doc(`waitingList/${entryId}`).get()).exists, true);
     });
