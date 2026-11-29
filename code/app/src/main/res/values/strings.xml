@@ -11,7 +11,7 @@
     <string name="policy_reservations_heading">Reservations</string>
     <string name="policy_reservations_body">If selected, review the dates still available before confirming a reservation. Another winner may have already reserved the dates you wanted. If no suitable dates remain, you can decline the reservation opportunity.</string>
     <string name="policy_rules_heading">Campsite rules and cancellation</string>
-    <string name="policy_rules_body">Read the campsite details, rules, and cancellation policy before confirming a reservation. If the owner requires acknowledgment of the rules, you must accept them before confirming. Refer to the campsite\'s own policy when considering a cancellation.</string>
+    <string name="policy_rules_body">Read and accept the campsite rules and cancellation policy before confirming a reservation. Refer to the campsite\'s own policy when considering a cancellation.</string>
     <string name="policy_notifications_heading">Notifications</string>
     <string name="policy_notifications_body">Notification preferences let entrants choose whether to receive app notifications. Turning notifications off does not change lottery results or reservation records. Review your lottery and reservation status in the app.</string>
     <string name="policy_ratings_heading">Ratings</string>

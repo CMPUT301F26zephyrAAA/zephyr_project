@@ -11,7 +11,10 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.Date
 
-/** A confirmed or cancelled booking returned for a campsite owned by the caller. */
+/**
+ * A confirmed or cancelled booking returned for a campsite owned by the caller.
+ * @property rulesAcknowledged Whether Firebase has an acknowledgment for the booking.
+ */
 internal data class OwnerReservation(
     val id: String,
     val campsiteName: String,
@@ -20,7 +23,8 @@ internal data class OwnerReservation(
     val endMillis: Long,
     val cancelled: Boolean,
     val entrantAccountId: String = "",
-    val campsiteId: String = ""
+    val campsiteId: String = "",
+    val rulesAcknowledged: Boolean = false
 ) {
     /**
      * Maps a confirmed owner booking to the shared chat's reservation format.
@@ -45,6 +49,7 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
     // AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, owner reservations and server-time cancellation.
     // AI Citation [AI-43] (Bhav Saluja)
     // OpenAI, Codex, November 27, 2026. Added owner-scoped reservation loading for chat.
+    // AI Citation [AI-55] (Bhav Saluja). Reads the acknowledgment status for owners.
     // See the team AI Documentation Google Doc.
     /**
      * Loads owned bookings and the server time used by the owner screen.
@@ -72,7 +77,8 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
                             (row["endMillis"] as Number).toLong(),
                             row["cancelled"] as Boolean,
                             row["entrantAccountId"] as? String ?: "",
-                            row["campsiteId"] as? String ?: campsiteId.orEmpty()
+                            row["campsiteId"] as? String ?: campsiteId.orEmpty(),
+                            rulesAcknowledged = row["rulesAcknowledged"] == true
                         )
                     }
                     onSuccess(OwnerReservationList((data["serverMillis"] as Number).toLong(), rows))

@@ -1,10 +1,16 @@
+// Initializes the account and forwards lottery win notification taps to navigation.
 package com.example.zephyrcampsites
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.android.gms.location.LocationServices
@@ -17,9 +23,29 @@ class MainActivity : ComponentActivity() {
     private val adminRefreshInProgress = mutableStateOf(false)
     private var adminRefreshVersion = 0
 
+    // AI Citation [AI-53]
+    // OpenAI, Codex, US 01.03.01, 2026-11-28. Handles push permission and activity intents.
+    // See the team AI Documentation Google Doc.
+    private val lotteryWinDestination = mutableStateOf<LotteryWinDestination?>(null)
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            currentAccount.value?.let { LotteryWinPush.register(applicationContext, it.id) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        lotteryWinDestination.value = if (savedInstanceState == null) {
+            LotteryWinDestination.fromIntent(intent)
+        } else {
+            LotteryWinDestination.parse(
+                savedInstanceState.getString("lotteryWinAccount"),
+                savedInstanceState.getString("lotteryWinLottery")
+            )
+        }
         val locationClient = LocationServices.getFusedLocationProviderClient(this)
 
         enableEdgeToEdge()
@@ -36,10 +62,25 @@ class MainActivity : ComponentActivity() {
                     profileDeletionInProgress = profileDeletionInProgress,
                     adminRefreshInProgress = adminRefreshInProgress,
                     onRetryAccount = { initializeUser() },
-                    onFinishActivity = { finish() }
+                    onFinishActivity = { finish() },
+                    lotteryWinDestination = lotteryWinDestination.value,
+                    onLotteryWinHandled = { lotteryWinDestination.value = null },
+                    onEntrantHome = ::requestLotteryNotificationPermission
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        lotteryWinDestination.value = LotteryWinDestination.fromIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("lotteryWinAccount", lotteryWinDestination.value?.accountId)
+        outState.putString("lotteryWinLottery", lotteryWinDestination.value?.lotteryId)
     }
 
     override fun onStart() {
@@ -48,6 +89,7 @@ class MainActivity : ComponentActivity() {
         if (accountLoading.value || profileDeletionInProgress.value) {
             return
         }
+        LotteryWinPush.register(applicationContext, account.id)
 
         val version = ++adminRefreshVersion
         adminRefreshInProgress.value = true
@@ -69,6 +111,8 @@ class MainActivity : ComponentActivity() {
 
         accountsController.initializeAccount(
             onSuccess = { account ->
+                LotteryWinPush.updatePreference(applicationContext, account)
+                LotteryWinPush.register(applicationContext, account.id)
                 currentAccount.value = account
                 accountLoading.value = false
             },
@@ -83,5 +127,19 @@ class MainActivity : ComponentActivity() {
                 ).show()
             }
         )
+    }
+
+    /** Prompts once when an opted-in entrant opens their menu on Android 13 or later. */
+    private fun requestLotteryNotificationPermission(account: Account) {
+        if (!account.notificationsEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (!preferences.getBoolean("askedForLotteryNotifications", false)) {
+            preferences.edit().putBoolean("askedForLotteryNotifications", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }

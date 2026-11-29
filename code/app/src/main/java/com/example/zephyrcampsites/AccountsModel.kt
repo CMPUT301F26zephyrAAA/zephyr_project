@@ -1,3 +1,4 @@
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 // Reads accounts and coordinates authenticated profile creation and updates.
 package com.example.zephyrcampsites
 import com.google.firebase.Firebase
@@ -65,14 +66,18 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
         if (!document.exists()) {
             return null
         }
-        return Account(document.id).apply {
-            userType = accountRoles(document.get("userType"))
+        return Account(
+            document.id,
+            ownerPrivilegesRevoked = document.get("ownerPrivilegesRevoked") == true,
+        ).apply {
+            userType = storedProfileRoles(document.get("userType"))
             name = document.getString("name") ?: ""
             email = document.getString("email") ?: ""
             phoneNumber = document.getString("phoneNumber") ?: ""
             notificationsEnabled = document.getBoolean("notificationsEnabled") ?: true
             imagePath = document.getString("imagePath") ?: ""
             compressedImage = document.getString("compressedImage") ?: ""
+            imageUploadedAt = (document.get("imageUploadedAt") as? com.google.firebase.Timestamp)?.toDate()
         }
     }
 
@@ -209,6 +214,7 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
 
                 val updatedData = mapOf(
                     "compressedImage" to compressedImage,
+                    "imageUploadedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                     "imagePath" to ""
                 )
 
@@ -315,22 +321,42 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
                 onError(error)
             } else {
                 onSuccess(
-                    snapshot?.documents.orEmpty().map { document ->
-                        Account(
-                            document.id,
-                            userType = accountRoles(document.get("userType")),
-                            name = document.getString("name") ?: "",
-                            email = document.getString("email") ?: "",
-                            phoneNumber = document.getString("phoneNumber") ?: "",
-                            notificationsEnabled =
-                                document.getBoolean("notificationsEnabled") ?: true,
-                            imagePath = document.getString("imagePath") ?: "",
-                            compressedImage = document.getString("compressedImage") ?: "",
-                        )
-                    }
+                    snapshot?.documents.orEmpty().mapNotNull(::readAccount)
                 )
             }
         }
+    }
+
+    /**
+     * Watches the moderation flags used to hide listings and disable owner mode.
+     *
+     * @param onSuccess Receives the current set of revoked owners.
+     * @param onError Called if Firestore closes the listener with an error.
+     * @return Listener registration to remove when no longer needed.
+     */
+    fun observeOwnerRevocations(
+        onSuccess: (Set<String>) -> Unit,
+        onError: (Exception) -> Unit,
+    ): ListenerRegistration =
+        firestore.collection("revokedCampsiteOwners").addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                onError(error)
+            } else if (snapshot != null) {
+                onSuccess(snapshot.documents.mapTo(mutableSetOf()) { it.id })
+            }
+        }
+
+    /** Requests a server-verified owner revocation and audit entry. */
+    open fun removeOwnerPrivileges(
+        ownerId: String,
+        reason: String,
+        onSuccess: () -> Unit,
+        onError: (Exception) -> Unit,
+    ) {
+        functions.getHttpsCallable("removeOwnerPrivileges")
+            .call(mapOf("ownerId" to ownerId, "reason" to reason))
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener(onError)
     }
 
     open fun hasActiveReservations(

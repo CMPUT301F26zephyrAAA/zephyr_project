@@ -1,10 +1,13 @@
+// Loads lottery offers and calls Firebase to check availability or confirm a stay.
 package com.example.zephyrcampsites
+
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 
 /** A confirmed campsite stay that makes its occupied dates unavailable. */
 data class BookedReservationPeriod(
@@ -12,17 +15,28 @@ data class BookedReservationPeriod(
     val endMillis: Long
 )
 
+// AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
+// See the team AI Documentation Google Doc.
+/**
+ * Policy returned for the selected campsite.
+ * @property text Rules and cancellation policy to show to the entrant.
+ * @property version Version the server checks when confirming the stay.
+ */
+data class CampsiteBookingRules(val text: String, val version: String)
+
 /**
  * The date range and occupied stays that a winning entrant may use to book.
  *
  * @property bookingStartMillis Inclusive start of the usable booking period.
  * @property bookingEndMillis Exclusive end of the usable booking period.
  * @property bookedPeriods Confirmed, non-cancelled stays at the campsite.
+ * @property rules Campsite policy that must be acknowledged to book.
  */
 data class LotteryBookingAvailability(
     val bookingStartMillis: Long,
     val bookingEndMillis: Long,
-    val bookedPeriods: List<BookedReservationPeriod>
+    val bookedPeriods: List<BookedReservationPeriod>,
+    val rules: CampsiteBookingRules? = null
 )
 // **AI Citation** [AI-23], [AI-29], [AI-33]
 // OpenAI, ChatGPT assisted with Firestore reservation
@@ -46,8 +60,8 @@ class ReservationOfferModel(
     /**
      * Loads the selected campsite's usable period and booked stays for a winner.
      *
-     * The callable verifies the winner before returning only date-range data, so
-     * other entrants' reservation details are never exposed to the client.
+     * The callable verifies the winner before returning date ranges and the
+     * selected campsite's policy. Booked ranges omit other entrants' details.
      *
      * @param lotteryId Lottery that produced the winning offer.
      * @param campsiteId Campsite whose dates are being displayed.
@@ -86,7 +100,19 @@ class ReservationOfferModel(
                                 null
                             }
                         }
-                    onSuccess(LotteryBookingAvailability(bookingStart, bookingEnd, bookedPeriods))
+                    val rules = data["rules"] as? Map<*, *>
+                    val rulesText = rules?.get("text") as? String
+                    val rulesVersion = (rules?.get("version") as? String)?.takeIf { it.isNotBlank() }
+                    if (rulesText == null || rulesVersion == null) {
+                        onError("Could not load the campsite rules. Try again.")
+                        return@addOnSuccessListener
+                    }
+                    onSuccess(
+                        LotteryBookingAvailability(
+                            bookingStart, bookingEnd, bookedPeriods,
+                            CampsiteBookingRules(rulesText, rulesVersion)
+                        )
+                    )
                 } catch (exception: Exception) {
                     onError(exception.message ?: "Could not read campsite availability.")
                 }
@@ -125,20 +151,28 @@ class ReservationOfferModel(
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
+    // AI Citation [AI-55] (Bhav Saluja). Submits the acknowledged rules version.
+    // See the team AI Documentation Google Doc.
     /**
-     * Checks availability or confirms the winner's chosen campsite and stay.
-     *
-     * @param checkOnly Whether to check the dates without reserving them.
+     * Confirms the winner's chosen stay and saves the acknowledgment with it.
+     * @param lotteryId Lottery that produced the winning offer.
+     * @param campsiteId Selected campsite ID.
+     * @param start Check-in time in epoch milliseconds.
+     * @param end Checkout time in epoch milliseconds.
+     * @param rulesVersion Version shown and acknowledged by the entrant.
+     * @param numberOfGuests Party size for the reservation, when supplied.
+     * @param onSuccess Receives the saved receipt details.
+     * @param onError Receives a message and whether the rules need to be reviewed again.
      */
-    fun checkOrConfirmBooking(
+    fun confirmBooking(
         lotteryId: String,
         campsiteId: String,
         start: Long,
         end: Long,
-        checkOnly: Boolean,
-        onSuccess: (ConfirmedLotteryBooking?) -> Unit,
-        onError: (String) -> Unit,
-        numberOfGuests: Int? = null
+        rulesVersion: String,
+        numberOfGuests: Int?,
+        onSuccess: (ConfirmedLotteryBooking) -> Unit,
+        onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
             .call(
@@ -147,7 +181,8 @@ class ReservationOfferModel(
                     put("campsiteId", campsiteId)
                     put("start", start)
                     put("end", end)
-                    put("checkOnly", checkOnly)
+                    put("rulesAccepted", true)
+                    put("rulesVersion", rulesVersion)
                     if (numberOfGuests != null) {
                         put("numberOfGuests", numberOfGuests)
                     }
@@ -156,19 +191,30 @@ class ReservationOfferModel(
             .addOnSuccessListener { response ->
                 val details = response.data as? Map<*, *>
                 val id = details?.get("reservationId") as? String
-                if (checkOnly) {
-                    onSuccess(null)
-                } else if (id.isNullOrBlank()) {
-                    onError("Could not verify the reservation confirmation. Check My Trips.")
+                if (id.isNullOrBlank()) {
+                    onError("Could not verify the reservation confirmation. Check My Trips.", false)
                 } else {
-                    onSuccess(ConfirmedLotteryBooking(
-                        id = id,
-                        numberOfGuests = (details["numberOfGuests"] as? Number)?.toInt(),
-                        bookedNightlyPrice = (details["bookedNightlyPrice"] as? Number)?.toDouble()
-                    ))
+                    onSuccess(
+                        ConfirmedLotteryBooking(
+                            id = id,
+                            numberOfGuests = (details["numberOfGuests"] as? Number)?.toInt(),
+                            bookedNightlyPrice = (details["bookedNightlyPrice"] as? Number)?.toDouble()
+                        )
+                    )
                 }
             }
-            .addOnFailureListener { onError(it.message ?: "Could not check the booking.") }
+            .addOnFailureListener { exception ->
+                val error = exception as? FirebaseFunctionsException
+                val message = when (error?.code) {
+                    FirebaseFunctionsException.Code.ALREADY_EXISTS,
+                    FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+                    FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+                    FirebaseFunctionsException.Code.PERMISSION_DENIED,
+                    FirebaseFunctionsException.Code.UNAUTHENTICATED -> error.message
+                    else -> null
+                } ?: "Could not save your reservation and rules acknowledgment. Try again."
+                onError(message, error?.details == "rules-changed")
+            }
     }
 
     /**
