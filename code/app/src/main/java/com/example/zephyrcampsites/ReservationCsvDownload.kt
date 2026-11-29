@@ -35,11 +35,32 @@ internal fun ReservationCsvDownload(
     confirmationStyle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    ReservationCsvDownload(
+        filename = receipt.filename,
+        csv = receipt::csv,
+        openOutput = openOutput,
+        confirmationStyle = confirmationStyle,
+        modifier = modifier
+    )
+}
+
+// AI Citation [AI-57]
+// OpenAI, Codex, US 01.07.02, 2026-11-29. Reuses the document picker for cancellation receipts.
+// See Bhav's entry in the team's AI Documentation Google Doc.
+/** Saves a receipt as a CSV at the location chosen in Android's document picker. */
+@Composable
+internal fun ReservationCsvDownload(
+    filename: String,
+    csv: () -> String,
+    openOutput: ((Uri) -> OutputStream?)? = null,
+    confirmationStyle: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var pendingCsv by rememberSaveable(receipt.id) { mutableStateOf<String?>(null) }
-    var message by rememberSaveable(receipt.id) { mutableStateOf<String?>(null) }
-    var failed by rememberSaveable(receipt.id) { mutableStateOf(false) }
+    var pendingCsv by rememberSaveable(filename) { mutableStateOf<String?>(null) }
+    var message by rememberSaveable(filename) { mutableStateOf<String?>(null) }
+    var failed by rememberSaveable(filename) { mutableStateOf(false) }
     val failureMessage = "Could not save the reservation CSV. Try again."
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
@@ -80,9 +101,9 @@ internal fun ReservationCsvDownload(
         onClick = {
             failed = false
             message = null
-            pendingCsv = receipt.csv()
+            pendingCsv = csv()
             try {
-                createDocument.launch(receipt.filename)
+                createDocument.launch(filename)
             } catch (_: RuntimeException) {
                 pendingCsv = null
                 failed = true

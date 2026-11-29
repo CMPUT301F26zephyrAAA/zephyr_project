@@ -1055,7 +1055,8 @@ internal fun CampsitesNavigation(
                                             CampsiteScreens.RateCampsite.createRoute(campsiteId)
                                         )
                                     },
-                                    onBack = onBack
+                                    onBack = onBack,
+                                    notificationsEnabled = entrant.notificationsEnabled
                                 )
                             }
                         }

@@ -57,9 +57,12 @@ fun MyTripsNavigation(
     imageContent: @Composable (Campsite) -> Unit,
     onOpenCampsite: (Int) -> Unit,
     onRateCampsite: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    notificationsEnabled: Boolean = false
 ) {
     val chatModel = remember { ReservationChatModel() }
+    val notifyCancellation = rememberCancellationConfirmationNotifier(accountId, notificationsEnabled)
+    var cancellationReceipt by rememberSaveable(accountId) { mutableStateOf<CancellationReceipt?>(null) }
     var selectedTab by rememberSaveable(accountId) {
         mutableIntStateOf(MY_TRIPS_LOTTERIES_TAB)
     }
@@ -114,6 +117,7 @@ fun MyTripsNavigation(
 
     fun goBack() {
         when {
+            cancellationReceipt != null -> cancellationReceipt = null
             page != ReservationPage.DETAILS -> page = ReservationPage.DETAILS
             selectedReservationId != null -> selectedReservationId = null
             else -> onBack()
@@ -122,9 +126,22 @@ fun MyTripsNavigation(
 
     BackHandler(
         enabled = !showCancelDialog &&
-                (selectedReservationId != null || page != ReservationPage.DETAILS)
+                (cancellationReceipt != null || selectedReservationId != null ||
+                    page != ReservationPage.DETAILS)
     ) {
         goBack()
+    }
+
+    cancellationReceipt?.let { receipt ->
+        CancellationConfirmationView(
+            receipt = receipt,
+            onDone = {
+                cancellationReceipt = null
+                selectedReservationId = null
+            },
+            onBack = ::goBack
+        )
+        return
     }
 
     val selected = reservations?.firstOrNull { it.id == selectedReservationId }
@@ -224,6 +241,16 @@ fun MyTripsNavigation(
                             cancellationInProgress = false
                             showCancelDialog = false
                             selectedTab = MY_TRIPS_PAST_TAB
+                            // AI Citation [AI-57]
+                            // OpenAI, Codex, US 01.07.02, 2026-11-29. Uses the committed cancellation time.
+                            // See Bhav's entry in the team's AI Documentation Google Doc.
+                            val receipt = cancelled.cancelledAt?.let { cancelledAt ->
+                                CancellationReceipt.from(cancelled, campsite, cancelledAt)
+                            }
+                            if (receipt != null) {
+                                cancellationReceipt = receipt
+                                notifyCancellation(receipt)
+                            }
                         },
                         onError = { exception ->
                             cancellationInProgress = false
