@@ -1,3 +1,4 @@
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Reads the server's in-app and push notification records for administrators.
 // OpenAI Codex, 2026-11-28, US 03.08.01. Generated the notification audit reader.
 package com.example.zephyrcampsites
