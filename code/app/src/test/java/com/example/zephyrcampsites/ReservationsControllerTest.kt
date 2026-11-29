@@ -1,11 +1,16 @@
 // Verifies entrant reservation status, tab classification, and cancellation eligibility.
 package com.example.zephyrcampsites
 
+import java.io.IOException
 import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.mock
 
 /** Verifies entrant reservation filtering independently from owner reservation coverage. */
 class ReservationsControllerTest {
@@ -127,6 +132,51 @@ class ReservationsControllerTest {
         assertEquals("Rejected", booking.copy(cancelledBy = ownerId).displayStatus(currentTime, ownerId))
         assertEquals("Cancelled", booking.copy(cancelledBy = booking.accountId).displayStatus(currentTime, ownerId))
         assertEquals("Cancelled", booking.copy(cancelledBy = "admin-1").displayStatus(currentTime, ownerId))
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks recovery without submitting a second cancellation.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun uncertainCancellationReturnsTheSavedBookingFromASingleServerRead() {
+        val model = mock(ReservationsModel::class.java)
+        val now = System.currentTimeMillis()
+        val upcoming = reservation("upcoming", Date(now + 86_400_000L), Date(now + 172_800_000L))
+        val saved = upcoming.copy(
+            cancelled = true,
+            cancelledBy = upcoming.accountId,
+            cancelledAt = Date(now)
+        )
+        val responseLost = IOException("The response was lost.")
+        val calls = mutableListOf<String>()
+        doAnswer { invocation ->
+            calls.add("cancel")
+            invocation.getArgument<(Exception) -> Unit>(2)(responseLost)
+            null
+        }.`when`(model).cancelEntrantReservation(
+            eq(upcoming.id) ?: upcoming.id, any<(Date) -> Unit>() ?: {}, any<(Exception) -> Unit>() ?: {}
+        )
+        doAnswer { invocation ->
+            calls.add("read")
+            invocation.getArgument<(ReservedUser?) -> Unit>(2)(saved)
+            null
+        }.`when`(model).getServerCancellation(
+            eq(upcoming.id) ?: upcoming.id,
+            eq(upcoming.accountId) ?: upcoming.accountId,
+            any<(ReservedUser?) -> Unit>() ?: {},
+            any<(Exception) -> Unit>() ?: {}
+        )
+        val results = mutableListOf<ReservedUser>()
+        ReservationsController(model).cancelEntrantReservation(
+            upcoming,
+            upcoming.accountId,
+            onSuccess = { results.add(it) },
+            onVerificationPending = { error("Expected the server read to confirm the cancellation.") },
+            onError = { throw it }
+        )
+
+        assertEquals(listOf("cancel", "read"), calls)
+        assertEquals(listOf(saved), results)
     }
 
 }

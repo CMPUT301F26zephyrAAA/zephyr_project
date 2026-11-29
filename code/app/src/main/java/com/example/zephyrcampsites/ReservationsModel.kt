@@ -205,6 +205,34 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener(onError)
     }
 
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks the server after an uncertain response.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /**
+     * Reads the specific reservation and confirms a committed cancellation by the entrant.
+     * @param reservationId Reservation document ID that was submitted for cancellation.
+     * @param entrantId Signed-in entrant who submitted the cancellation.
+     * @param onSuccess Receives the saved cancellation, or null if it was not confirmed.
+     * @param onError Called when the server read fails.
+     */
+    internal fun getServerCancellation(
+        reservationId: String,
+        entrantId: String,
+        onSuccess: (ReservedUser?) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        reservations.document(reservationId).get(Source.SERVER)
+            .addOnSuccessListener { snapshot ->
+                val saved = if (snapshot.metadata.hasPendingWrites()) {
+                    null
+                } else {
+                    parseReservation(snapshot)?.takeIf { it.entrantCancellationTime(entrantId) != null }
+                }
+                onSuccess(saved)
+            }
+            .addOnFailureListener(onError)
+    }
+
     /**
      * Converts a Firestore reservation document into a
      * ReservedUser using consistent field and date validation
@@ -267,7 +295,8 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             cancelledAt = (document.get("cancelledAt") as? Timestamp)?.toDate(),
             rejectedByOwner = rejectedByOwner,
             refundStatus = document.get("refundStatus") as? String,
-            bookedPolicy = acknowledgment?.get("rulesText") as? String
+            bookedPolicy = acknowledgment?.get("rulesText") as? String,
+            bookedCampsiteName = document.get("campsiteName") as? String
         )
     }
 

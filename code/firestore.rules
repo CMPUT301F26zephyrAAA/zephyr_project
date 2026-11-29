@@ -24,7 +24,9 @@ service cloud.firestore {
     }
 
     function notificationAdmin() {
-      return request.auth != null && request.auth.token.get('admin', false) == true;
+      let accountId = request.auth == null ? '' : 'auth_' + request.auth.uid;
+      return request.auth != null && request.auth.token.get('admin', false) == true &&
+        !exists(/databases/$(database)/documents/revokedAdmins/$(accountId));
     }
 
     function validManagedProfile(accountId) {

@@ -3,7 +3,9 @@
 // Hiral - [AI-013] OpenAI ChatGPT. Entrant lottery list, available dates,
 // reservation notifications, and downloadable reservation CSV.
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Tests production callables with an in-memory transaction fixture.
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {test} = require("node:test");
@@ -56,7 +58,11 @@ function fixture() {
   });
   const db = {
     collection: (name) => ({
-      doc: (id = "generated-" + ++nextDocumentId) => name + "/" + id,
+      doc: (id = "generated-" + ++nextDocumentId) => {
+        const path = name + "/" + id;
+        return name === "revokedAdmins" ? {get: async () => snapshot(path)} :
+          path;
+      },
       where: (key, op, value) => ({name, key, op, value}),
     }),
     runTransaction: (handler) => {
@@ -304,6 +310,11 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   await draw(f);
   const {reservationId} = await f.confirmLotteryBooking(request("a", stay));
   const saved = f.rows["reservation/" + reservationId];
+  const audit = f.rows["reservationNotificationLogs/" + reservationId];
+  assert.equal(audit, undefined);
+  const notice = f.rows["lotteryNotifications/reservation-confirmed-" +
+    reservationId];
+  assert.deepEqual(notice.deliveredRecipientIds, ["auth_a"]);
   assert.equal(saved.campsiteId, "2");
   assert.equal(saved.lotteryId, "shared");
   assert.equal(saved.status, "confirmed");
@@ -767,6 +778,19 @@ test("revocation cancels active records and notifies entrants", async () => {
   const lotteryNotice = notices.find((notice) => notice.lotteryId === "active");
   assert.match(lotteryNotice.message, /No draw will take place/);
 });
+
+test("a booking records a suppressed confirmation for an opted-out entrant",
+    async () => {
+      const f = fixture();
+      await draw(f);
+      f.rows["accounts/auth_a"].notificationsEnabled = false;
+      const requestData = request("a", stay);
+      const {reservationId} = await f.confirmLotteryBooking(requestData);
+      const path = "reservationNotificationLogs/" + reservationId;
+      assert.equal(f.rows[path].status, "suppressed");
+      await f.confirmLotteryBooking(requestData);
+      assert.equal(f.rows[path].recipientAccountId, "auth_a");
+    });
 
 // OpenAI Codex, US 02.04.08 invitation regression tests, 2026-11-29.
 /** Creates a shared lottery with one invited campsite.

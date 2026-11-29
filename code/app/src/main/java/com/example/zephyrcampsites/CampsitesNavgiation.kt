@@ -3,6 +3,7 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 package com.example.zephyrcampsites
 
@@ -1055,7 +1056,8 @@ internal fun CampsitesNavigation(
                                             CampsiteScreens.RateCampsite.createRoute(campsiteId)
                                         )
                                     },
-                                    onBack = onBack
+                                    onBack = onBack,
+                                    notificationsEnabled = entrant.notificationsEnabled
                                 )
                             }
                         }
@@ -1264,7 +1266,9 @@ internal fun CampsitesNavigation(
                 }
 
                 composable(GeneralScreen.NotificationLogs.route) {
-                    AdminContent { NotificationLogsScreen(onBack) }
+                    AdminContent {
+                        account?.let { NotificationLogsScreen(it.id, onBack) }
+                    }
                 }
 
                 composable(GeneralScreen.MessageLogs.route) {
@@ -1277,7 +1281,20 @@ internal fun CampsitesNavigation(
                 }
 
                 composable(GeneralScreen.MakeAdmin.route) {
-                    AdminContent { MakeAdminScreen(onBack) }
+                    AdminContent {
+                        account?.let { adminAccount ->
+                            MakeAdminScreen(
+                                currentAccountId = adminAccount.id,
+                                accountsModel = accountsModel,
+                                onBack = onBack,
+                                loadImage = { path, result ->
+                                    campsiteController.loadCampsiteImage(
+                                        path, { result(it) }, { result(null) },
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

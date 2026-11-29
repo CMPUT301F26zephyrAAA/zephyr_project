@@ -3,6 +3,7 @@
 // OpenAI, Codex, November 28, 2026. Implemented the admin log query.
 // See Bhav's entry in the team's AI Documentation Google Doc.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {hasAdminAccess} = require("./adminAccess");
 const {FieldPath, Timestamp} = require("firebase-admin/firestore");
 
 const PAGE_SIZE = 100;
@@ -114,7 +115,7 @@ module.exports = (db) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Sign in to view message logs.");
     }
-    if (request.auth.token.admin !== true) {
+    if (!await hasAdminAccess(db, request.auth)) {
       throw new HttpsError("permission-denied", "Admin access is required.");
     }
 

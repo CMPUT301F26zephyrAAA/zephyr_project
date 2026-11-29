@@ -5,6 +5,7 @@
 // Verifies US 02.04.04 against the saveLotterySettings and
 // confirmLotteryBooking callables and the lottery Firestore rules,
 // on local emulators only.
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
@@ -51,8 +52,8 @@ before(async () => {
 });
 
 /**
- * Creates a campsite for a test owner.
- * @param {Object} owner Account that owns the campsite.
+ * Creates a campsite owned by the supplied test owner.
+ * @param {Object} owner Owner account fixture.
  * @return {Promise<string>} Campsite ID.
  */
 async function campsite(owner = users.owner) {

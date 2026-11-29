@@ -3,6 +3,7 @@
 // interrupted draw recovery, scheduling, and failure handling.
 // AI usage and citations documented in the GitHub Wiki.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
@@ -19,8 +20,12 @@ setGlobalOptions({maxInstances: 1});
 
 Object.assign(exports, require("./lotteryNotifications")(db));
 Object.assign(exports, require("./accountActions")(db));
+exports.manageAdminRoles = require("./adminRoles")(db);
 Object.assign(exports, require("./imageModeration")(db));
 Object.assign(exports, require("./adminMessageLogs")(db));
+Object.assign(exports, require("./adminNotificationLogs")(db));
+Object.assign(exports,
+    require("./indexedNotificationLogs").indexedNotificationHandlers(db));
 Object.assign(exports, require("./sharedLotteries")(db));
 Object.assign(exports, require("./lotteryActions")(db));
 Object.assign(exports, require("./lotteryWinnerPush")(db, admin.messaging()));
