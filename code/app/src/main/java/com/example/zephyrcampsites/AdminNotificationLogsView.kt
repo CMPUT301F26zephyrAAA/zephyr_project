@@ -35,9 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.GreenDark
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
@@ -88,7 +92,7 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
             OutlinedButton(onClick = { showFilters = true }) { Text("Filters") }
             if (filters != AdminNotificationLogFilters()) {
                 TextButton(onClick = { filters = AdminNotificationLogFilters() }) {
-                    Text("Clear filters")
+                    Text("Clear filters", color = GreenDark)
                 }
             }
         }
@@ -142,6 +146,26 @@ private fun NotificationLogFiltersDialog(
 ) {
     var draft by remember { mutableStateOf(filters) }
     var chooseStatus by remember { mutableStateOf(false) }
+    var chooseDates by remember { mutableStateOf(false) }
+    // The calendar returns UTC midnight. Preserve the selected day for local-time filtering.
+    val dateFormat = remember {
+        SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+    }
+    if (chooseDates) {
+        CampsiteAvailabilityView(
+            onSave = { start, end ->
+                draft = draft.copy(from = dateFormat.format(start), through = dateFormat.format(end))
+                chooseDates = false
+            },
+            onBack = { chooseDates = false },
+            initialStartDate = draft.from.takeIf { it.isNotBlank() }?.let { dateFormat.parse(it) },
+            initialEndDate = draft.through.takeIf { it.isNotBlank() }?.let { dateFormat.parse(it) },
+            allowSameDay = true
+        )
+        return
+    }
     val error = draft.dateError
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -155,11 +179,19 @@ private fun NotificationLogFiltersDialog(
                 NotificationFilterField("Recipient name or ID", draft.recipient) {
                     draft = draft.copy(recipient = it)
                 }
-                NotificationFilterField("From (YYYY-MM-DD)", draft.from) {
-                    draft = draft.copy(from = it)
+                OutlinedButton(onClick = { chooseDates = true }) {
+                    Text(
+                        if (draft.from.isBlank() && draft.through.isBlank()) {
+                            "Select date range"
+                        } else {
+                            "${draft.from} – ${draft.through}"
+                        }
+                    )
                 }
-                NotificationFilterField("Through (YYYY-MM-DD)", draft.through) {
-                    draft = draft.copy(through = it)
+                if (draft.from.isNotBlank() || draft.through.isNotBlank()) {
+                    TextButton(onClick = { draft = draft.copy(from = "", through = "") }) {
+                        Text("Clear dates")
+                    }
                 }
                 Box {
                     OutlinedButton(onClick = { chooseStatus = true }) {
@@ -221,7 +253,6 @@ private fun NotificationLogDetails(log: AdminNotificationLog, onDismiss: () -> U
                 log.campsiteId?.let { Text("Campsite ID: $it") }
                 log.reservationId?.let { Text("Reservation ID: $it") }
                 log.failure?.let { Text("Reason: $it") }
-                Text("Record: ${log.key.substringBefore(':')}")
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }

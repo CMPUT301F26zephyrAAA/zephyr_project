@@ -8,8 +8,8 @@ import com.google.firebase.functions.FirebaseFunctions
 
 internal enum class NotificationDelivery(val label: String) {
     IN_APP("Available in app"),
-    PUSH_ACCEPTED("Accepted by FCM"),
-    SUPPRESSED("Suppressed"),
+    PUSH_ACCEPTED("Sent push notification"),
+    SUPPRESSED("User notifications off"),
     FAILED("Failed"),
     PENDING("Pending"),
     DEVICE_UNVERIFIED("Device delivery unverified"),
