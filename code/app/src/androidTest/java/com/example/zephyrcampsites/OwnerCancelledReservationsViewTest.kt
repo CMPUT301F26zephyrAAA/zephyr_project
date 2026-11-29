@@ -50,6 +50,7 @@ class OwnerCancelledReservationsViewTest {
 
         compose.onNodeWithText("Active Pines").assertExists()
         compose.onNodeWithText("Cancelled Lake").assertDoesNotExist()
+        compose.onNodeWithText("Rejected Lake").assertDoesNotExist()
         compose.onNodeWithText("Cancelled").performClick()
         compose.onNodeWithText("Cancelled Lake").assertExists()
         compose.onNodeWithText("Rejected Lake").assertExists()

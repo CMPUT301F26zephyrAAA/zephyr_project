@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -244,6 +245,15 @@ class LotteryNotificationNavigationTest {
             val cancellationDate = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
                 .format(cancelledAt.toDate())
             compose.onNodeWithText("Cancellation date: $cancellationDate").assertIsDisplayed()
+            val cancellationDateTime = SimpleDateFormat(
+                "MMMM d, yyyy 'at' h:mm a",
+                Locale.getDefault()
+            ).format(cancelledAt.toDate())
+            compose.onNodeWithText("Whispering Pines").performClick()
+            waitFor("Reservation Details")
+            compose.onNodeWithText(cancellationDateTime).performScrollTo().assertIsDisplayed()
+            pressBack()
+            waitFor("1 cancelled reservations")
             compose.onNodeWithText("Active").performClick()
             compose.onNodeWithText("Whispering Pines").assertDoesNotExist()
             compose.onNodeWithText("Cancelled").performClick()
