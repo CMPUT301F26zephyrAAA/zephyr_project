@@ -3,7 +3,6 @@
 package com.example.zephyrcampsites
 
 import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.functions.FirebaseFunctions
 
 internal enum class NotificationDelivery(val label: String) {
@@ -33,48 +32,32 @@ internal data class AdminNotificationLog(
         get() = recipientName ?: recipient ?: "No recipient recorded"
 }
 
-/**
- * Reads notification history from Firestore under the current Firebase Auth session.
- *
- * @param functions The Firebase project's callable client.
- */
+internal data class AdminNotificationLogPage(
+    val logs: List<AdminNotificationLog>,
+    val next: Map<*, *>?
+)
+
+/** Reads notification history under the current Firebase Auth session. */
 internal class AdminNotificationLogsModel(
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
 ) {
-    /**
-     * Fetches server records and returns one row per recipient, newest first.
-     *
-     * @return A task that fails if either source cannot be read.
-     */
-    fun load(): Task<List<AdminNotificationLog>> {
-        return loadPage(emptyMap<String, Any>(), mutableListOf())
-    }
-
-    private fun loadPage(
-        cursor: Map<*, *>,
-        logs: MutableList<AdminNotificationLog>
-    ): Task<List<AdminNotificationLog>> {
-        return functions.getHttpsCallable("listAdminNotificationLogs").call(cursor)
-            .onSuccessTask { result ->
-                val response = result.data as Map<*, *>
+    /** Loads one page in server order and expands records by recipient. */
+    fun load(cursor: Map<*, *>? = null): Task<AdminNotificationLogPage> {
+        return functions.getHttpsCallable("listAdminNotificationLogs")
+            .call(cursor?.let { mapOf("cursor" to it) } ?: emptyMap<String, Any>())
+            .continueWith { task ->
+                val response = task.getResult()!!.data as Map<*, *>
+                check(response.containsKey("cursor")) { "Notification log paging is unavailable." }
                 val rows = response["logs"] as List<*>
-                rows.forEach { row ->
+                val logs = rows.flatMap { row ->
                     val record = row as Map<*, *>
                     if (record["channel"] == "push") {
-                        logs.add(record.pushLog())
+                        listOf(record.pushLog())
                     } else {
-                        logs.addAll(record.inAppLogs())
+                        record.inAppLogs()
                     }
                 }
-                val next = response["next"] as? Map<*, *>
-                if (next != null) {
-                    loadPage(next, logs)
-                } else {
-                    Tasks.forResult(logs.sortedWith(
-                        compareByDescending<AdminNotificationLog> { it.sentAtMillis }
-                            .thenBy { it.key }
-                    ))
-                }
+                AdminNotificationLogPage(logs, response["cursor"] as? Map<*, *>)
             }
     }
 }
@@ -106,6 +89,7 @@ private fun Map<*, *>.inAppLogs(): List<AdminNotificationLog> {
 
 private fun Map<*, *>.pushLog(): AdminNotificationLog {
     val delivery = when (stringField("status")) {
+        "suppressed" -> NotificationDelivery.SUPPRESSED
         "accepted" -> NotificationDelivery.PUSH_ACCEPTED
         "failed" -> NotificationDelivery.FAILED
         "pending" -> NotificationDelivery.PENDING

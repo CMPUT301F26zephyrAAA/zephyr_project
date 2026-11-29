@@ -128,9 +128,6 @@ function lotteryWinnerPushHandlers(db, messaging) {
       return;
     }
     const offer = await loadOffer(win);
-    if (!offer) {
-      return;
-    }
     let shouldRetry = false;
     for (const accountId of winners) {
       if (typeof accountId !== "string" || !accountId.startsWith("auth_")) {
@@ -207,16 +204,26 @@ function lotteryWinnerPushHandlers(db, messaging) {
     const tokenRef = tokens.doc(accountId);
     const receiptRef = db.collection("lotteryWinPushReceipts").doc(lotteryId);
     const removePending = {pendingWins: FieldValue.arrayRemove(win)};
-    if (!offer) {
-      await tokenRef.update(removePending);
-      return;
-    }
-    const {resultRef, lottery, expiresAt, body} = offer;
+    const resultRef = db.collection("lotteryDrawResults").doc(lotteryId);
+    const lottery = offer?.lottery ?? {};
+    const expiresAt = offer?.expiresAt ?? 0;
+    const body = offer?.body ?? "You won a reservation opportunity.";
     // OpenAI Codex, 2026-11-28, US 03.08.01. Generated push audit writes.
     const logId = createHash("sha256").update(JSON.stringify([
       lotteryId, accountId, completedAt, win.promotedAt ?? completedAt,
     ])).digest("hex");
     const auditRef = db.collection("lotteryPushNotificationLogs").doc(logId);
+    const auditRecord = (status, reason) => ({
+      lotteryId,
+      lotteryName: lottery.lotteryName ?? "",
+      campsiteId: lottery.campsiteId ?? "",
+      senderAccountId: "system",
+      recipientAccountId: accountId,
+      message: body,
+      sentAt: FieldValue.serverTimestamp(),
+      status,
+      ...(reason ? {failureReason: reason} : {}),
+    });
     const token = await db.runTransaction(async (transaction) => {
       const [account, registration, result, receipt, audit] =
         await transaction.getAll(
@@ -229,7 +236,6 @@ function lotteryWinnerPushHandlers(db, messaging) {
       const currentToken = registration.get("token");
       let offerAvailable = account.exists &&
         account.get("deletionPending") !== true &&
-        account.get("notificationsEnabled") !== false &&
         result.get("completedAt") === completedAt &&
         result.get("winnerIds")?.includes(accountId) === true &&
         !result.get("declinedIds")?.includes(accountId) &&
@@ -246,7 +252,21 @@ function lotteryWinnerPushHandlers(db, messaging) {
           usesLotteryOffer(booking, lotteryId, lottery),
         );
       }
-      if (!offerAvailable) {
+      const suppression = account.get("notificationsEnabled") === false ?
+        "Recipient disabled notifications." :
+        (!offerAvailable ? "Reservation offer is no longer available." : null);
+      if (receipt.get("sentTo")?.includes(accountId)) {
+        return null;
+      }
+      if (suppression !== null) {
+        if (!audit.exists) {
+          transaction.create(auditRef, auditRecord("suppressed", suppression));
+        } else if (audit.get("status") === "pending") {
+          transaction.update(auditRef, {
+            status: "suppressed",
+            failureReason: suppression,
+          });
+        }
         if (pending) {
           transaction.update(tokenRef, removePending);
         }
@@ -259,16 +279,7 @@ function lotteryWinnerPushHandlers(db, messaging) {
         }, {merge: true});
       }
       if (!audit.exists) {
-        transaction.create(auditRef, {
-          lotteryId,
-          lotteryName: lottery.lotteryName ?? "",
-          campsiteId: lottery.campsiteId ?? "",
-          senderAccountId: "system",
-          recipientAccountId: accountId,
-          message: body,
-          sentAt: FieldValue.serverTimestamp(),
-          status: "pending",
-        });
+        transaction.create(auditRef, auditRecord("pending"));
       }
       return currentToken;
     });

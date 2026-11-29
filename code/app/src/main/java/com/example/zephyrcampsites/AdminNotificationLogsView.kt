@@ -49,15 +49,15 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
     var showFilters by remember(model) { mutableStateOf(false) }
     var selected by remember(model) { mutableStateOf<AdminNotificationLog?>(null) }
     var request by remember(model) { mutableStateOf(0) }
+    var nextPage by remember(model) { mutableStateOf<Map<*, *>?>(null) }
 
     LaunchedEffect(model, request) {
         loading = true
         error = null
-        logs = emptyList()
-        selected = null
-        model.load().addOnCompleteListener { task ->
+        model.load(nextPage).addOnCompleteListener { task ->
             if (task.isSuccessful) {
-                logs = task.result
+                logs = logs + task.result.logs
+                nextPage = task.result.next
             } else {
                 val code = generateSequence(task.exception as Throwable?) { it.cause }
                     .filterIsInstance<FirebaseFunctionsException>().firstOrNull()?.code
@@ -99,8 +99,11 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
                 Text(loadError, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { request++ }) { Text("Retry") }
             }
-            matches.isEmpty() -> Text("No matching notification logs.")
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            matches.isEmpty() -> Text(
+                if (nextPage == null) "No matching notification logs."
+                else "No matches in the loaded logs."
+            )
+            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(matches, key = { it.key }) { log ->
                     OutlinedCard(
                         onClick = { selected = log },
@@ -117,6 +120,9 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+        if (!loading && loadError == null && nextPage != null) {
+            TextButton(onClick = { request++ }) { Text("Load older logs") }
         }
     }
     if (showFilters) {

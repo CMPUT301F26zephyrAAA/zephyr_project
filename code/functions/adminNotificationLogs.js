@@ -26,19 +26,36 @@ module.exports = (db) => {
     if (request.auth.token.admin !== true) {
       throw new HttpsError("permission-denied", "Admin access is required.");
     }
-    const {source = 0, after = null} = request.data || {};
-    if (!Number.isInteger(source) || !COLLECTIONS[source] ||
-        (after !== null && (typeof after !== "string" || !after ||
-          after.includes("/") || after === "." || after === ".."))) {
+    const {cursor = {}} = request.data || {};
+    if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) {
       throw new HttpsError("invalid-argument", "Invalid log continuation.");
     }
-    let query = db.collection(COLLECTIONS[source])
-        .orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
-    if (after !== null) {
-      query = query.startAfter(after);
-    }
-    const snapshot = await query.get();
-    const logs = snapshot.docs.map((doc) => {
+    const pages = await Promise.all(COLLECTIONS.map(async (collection) => {
+      const after = cursor[collection];
+      let query = db.collection(collection).orderBy("sentAt", "desc")
+          .orderBy(FieldPath.documentId(), "desc").limit(PAGE_SIZE);
+      if (after !== undefined) {
+        const {id, seconds, nanos} = after || {};
+        if (typeof id !== "string" || !id || id.includes("/") ||
+            id === "." || id === ".." ||
+            !Number.isInteger(seconds) || seconds < -62135596800 ||
+            seconds > 253402300799 || !Number.isInteger(nanos) ||
+            nanos < 0 || nanos > 999999999) {
+          throw new HttpsError("invalid-argument", "Invalid log continuation.");
+        }
+        query = query.startAfter(new Timestamp(seconds, nanos), id);
+      }
+      return (await query.get()).docs;
+    }));
+    const records = pages.flatMap((docs, source) =>
+      docs.map((doc) => ({doc, source, time: doc.get("sentAt")})));
+    records.sort((a, b) => {
+      const seconds = (b.time?.seconds ?? 0) - (a.time?.seconds ?? 0);
+      const nanos = (b.time?.nanoseconds ?? 0) - (a.time?.nanoseconds ?? 0);
+      return seconds || nanos || a.source - b.source;
+    });
+    const page = records.slice(0, PAGE_SIZE);
+    const logs = page.map(({doc, source}) => {
       const data = doc.data();
       const fields = LOG_FIELDS.filter((field) => data[field] !== undefined);
       return {
@@ -49,10 +66,17 @@ module.exports = (db) => {
           data.sentAt.toMillis() : null,
       };
     });
-    const next = snapshot.size === PAGE_SIZE ?
-      {source, after: snapshot.docs.at(-1).id} :
-      (COLLECTIONS[source + 1] ? {source: source + 1} : null);
-    return {logs, next};
+    const next = {...cursor};
+    for (const {doc, source, time} of page) {
+      next[COLLECTIONS[source]] = {
+        id: doc.id,
+        seconds: time?.seconds ?? 0,
+        nanos: time?.nanoseconds ?? 0,
+      };
+    }
+    const hasMore = records.length > page.length ||
+      pages.some((docs) => docs.length === PAGE_SIZE);
+    return {logs, cursor: hasMore ? next : null};
   });
   return {listAdminNotificationLogs};
 };
