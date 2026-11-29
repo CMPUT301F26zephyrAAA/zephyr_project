@@ -7,6 +7,8 @@
 // Never points at the live Firebase project.
 package com.example.zephyrcampsites
 
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -26,6 +28,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.net.HttpURLConnection
@@ -236,6 +239,50 @@ class LotteryWinChoiceTest {
         composeTestRule.runOnIdle { assertEquals(lotteryId, openedLotteryId) }
     }
 
+    // AI Citation [AI-45]
+    // Anthropic, Claude Code assisted with the US 01.04.02 decline and cancellation tests.
+    // AI usage and citation documented in the team AI Documentation.
+    @Test
+    fun winnerCanDeclineFromTheCampsiteList() {
+        showChooser()
+        waitForText("Choose a campsite to view its reservation dates.")
+
+        composeTestRule.onNodeWithText("Decline Reservation").performScrollTo().performClick()
+        waitForText("Decline reservation?")
+        composeTestRule.onNodeWithText("Yes, Decline").performClick()
+
+        waitForText("You have declined this reservation opportunity.")
+        assertEquals("DECLINED", savedDrawStatus())
+        assertTrue(textNodes(names[0]).isEmpty())
+    }
+
+    @Test
+    fun winnerCanDeclineFromTheDatePicker() {
+        showChooser()
+        waitForText(names[1])
+        composeTestRule.onNodeWithText(names[1]).performClick()
+
+        // The picker's own Decline appears once availability has loaded.
+        waitForText("Decline")
+        composeTestRule.onNodeWithText("Decline").performScrollTo().performClick()
+        waitForText("Decline reservation?")
+        composeTestRule.onNodeWithText("Yes, Decline").performClick()
+
+        waitForText("You have declined this reservation opportunity.")
+        assertTrue(
+            composeTestRule.onAllNodesWithTag("ReservationDatePicker")
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertEquals("DECLINED", savedDrawStatus())
+    }
+
+    private fun savedDrawStatus(): String? = await(
+        firestore.document("waitingList/${lotteryId}_$winnerId").get(Source.SERVER)
+    ).getString("drawStatus")
+
+    private fun textNodes(text: String) =
+        composeTestRule.onAllNodesWithText(text).fetchSemanticsNodes()
+
     // The details page only checks the result for an entrant who joined.
     private class JoinedGateway : WaitingListGateway {
         override fun isEntrantJoined(
@@ -266,12 +313,20 @@ class LotteryWinChoiceTest {
         }
     }
 
-    private fun showChooser() {
+    /**
+     * Shows the campsite choice for the seeded win.
+     *
+     * @param lotteries Holds the lottery the way LotteryModel's listener does, so a test can
+     * replace it. Lottery equality only compares IDs, so mutableStateOf would ignore an update.
+     */
+    private fun showChooser(
+        lotteries: SnapshotStateList<Lottery> = mutableStateListOf(winningLottery())
+    ) {
         composeTestRule.setContent {
             ZephyrCampsitesTheme {
                 LotteryWinReservationScreen(
                     accountId = winnerId,
-                    lottery = winningLottery(),
+                    lottery = lotteries.first(),
                     campsites = siteIds.mapIndexed { index, id ->
                         Campsite(id).apply { name = names[index] }
                     },

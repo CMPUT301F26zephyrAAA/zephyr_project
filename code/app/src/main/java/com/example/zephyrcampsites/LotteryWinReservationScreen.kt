@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +55,12 @@ internal fun LotteryWinReservationScreen(
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
     var attempt by remember(accountId, lottery.id) { mutableStateOf(0) }
+    // AI Citation [AI-45] Anthropic, Claude Code, declining from the campsite choice. See the AI Documentation.
+    // A winner can decline here as on the campsite page, without going back to it.
+    var declined by rememberSaveable(lottery.id) { mutableStateOf(false) }
+    var showDeclineConfirmation by remember(lottery.id) { mutableStateOf(false) }
+    var declining by remember(lottery.id) { mutableStateOf(false) }
+    var declineError by remember(lottery.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(accountId, lottery.id, attempt) {
         message = null
@@ -106,6 +114,7 @@ internal fun LotteryWinReservationScreen(
             confirmed -> item {
                 Text("Reservation confirmed at $confirmedSiteName. View it in My Trips.")
             }
+            declined -> item { Text("You have declined this reservation opportunity.") }
             message != null -> item {
                 Text(message.orEmpty())
                 if (loadFailed) {
@@ -124,12 +133,20 @@ internal fun LotteryWinReservationScreen(
                         Text(site.name.ifBlank { "Campsite" })
                     }
                 }
+                item {
+                    OutlinedButton(
+                        onClick = { showDeclineConfirmation = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Decline Reservation")
+                    }
+                }
             }
         }
     }
 
     val selectedSite = sites.singleOrNull() ?: sites.firstOrNull { it.id == selectedSiteId }
-    if (canBook && !confirmed && selectedSite != null) {
+    if (canBook && !confirmed && !declined && selectedSite != null) {
         ReservationDateSelectionDialog(
             lottery = lottery,
             campsite = selectedSite,
@@ -146,6 +163,59 @@ internal fun LotteryWinReservationScreen(
             onConfirmed = {
                 confirmedSiteName = selectedSite.name.ifBlank { "Campsite" }
                 confirmed = true
+            },
+            onDecline = { showDeclineConfirmation = true }
+        )
+    }
+
+    if (showDeclineConfirmation) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!declining) {
+                    showDeclineConfirmation = false
+                    declineError = null
+                }
+            },
+            title = { Text("Decline reservation?") },
+            text = {
+                // The error stays in this dialog so it shows above the date picker too.
+                Text(
+                    declineError
+                        ?: "You will not be able to reclaim this reservation opportunity."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !declining,
+                    onClick = {
+                        declining = true
+                        declineError = null
+                        controller.declineReservationOffer(
+                            lotteryId = lottery.id,
+                            accountId = accountId,
+                            onSuccess = {
+                                declining = false
+                                showDeclineConfirmation = false
+                                declined = true
+                            },
+                            onError = { error ->
+                                declining = false
+                                declineError = error
+                            }
+                        )
+                    }
+                ) {
+                    Text(if (declining) "Declining..." else "Yes, Decline")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeclineConfirmation = false
+                        declineError = null
+                    },
+                    enabled = !declining
+                ) { Text("Cancel") }
             }
         )
     }
