@@ -967,6 +967,7 @@ internal fun CampsitesNavigation(
                                         FeaturePage("This lottery is unavailable.", onBack)
                                     else -> LotteryWinReservationScreen(
                                         accountId = entrant.id,
+                                        notificationsEnabled = entrant.notificationsEnabled,
                                         lottery = lottery,
                                         // Matches the entrant list, which hides removed owners' sites.
                                         campsites = campsiteModel.campsites.filter {

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.firebase.firestore.ListenerRegistration
@@ -201,12 +202,12 @@ class LotteryBookingPickerUiTest {
         confirm.assertIsEnabled()
     }
 
-    private fun openDialogAndSelectStay(gateway: BookingGateway, onConfirmed: () -> Unit) {
+    private fun openDialogAndSelectStay(gateway: BookingGateway, onConfirmed: (ReservationReceipt) -> Unit) {
         composeTestRule.setContent {
             ZephyrCampsitesTheme {
                 ReservationDateSelectionDialog(
                     lottery = Lottery("lottery"),
-                    campsite = Campsite("1"),
+                    campsite = Campsite("1").apply { maxOccupancy = 4 },
                     controller = gateway,
                     otherCampsiteNames = emptyList(),
                     onDismiss = { error("The booking dialog was dismissed") },
@@ -217,6 +218,10 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkIn}").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkout}").performScrollTo().performClick()
         composeTestRule.onNodeWithText(ACKNOWLEDGMENT).performScrollTo().performClick()
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.performScrollTo().assertIsNotEnabled()
+        val guests = composeTestRule.onNodeWithTag("reservationGuestCount")
+        guests.performScrollTo().performTextInput("2")
     }
 
     private class BookingGateway : ReservationBookingGateway {
@@ -271,7 +276,7 @@ class LotteryBookingPickerUiTest {
             start: Long,
             end: Long,
             rulesVersion: String,
-            numberOfGuests: Int?,
+            numberOfGuests: Int,
             onSuccess: (ConfirmedLotteryBooking) -> Unit,
             onError: (message: String, rulesChanged: Boolean) -> Unit
         ) {

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
  * Verifies the winning offer and opens its date picker or campsite selection.
  *
  * @param accountId Signed-in entrant's account ID.
+ * @param notificationsEnabled Whether the entrant opted in to reservation notifications.
  * @param lottery Lottery the entrant won.
  * @param campsites Campsites the entrant may see. Others in the lottery are left out.
  * @param controller Loads the draw result and availability and confirms the stay.
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun LotteryWinReservationScreen(
     accountId: String,
+    notificationsEnabled: Boolean,
     lottery: Lottery,
     campsites: List<Campsite>,
     controller: ReservationOfferController,
@@ -48,9 +50,13 @@ internal fun LotteryWinReservationScreen(
         campsites.firstOrNull { it.id == id }
     }.distinctBy { it.id }
     var selectedSiteId by rememberSaveable(lottery.id) { mutableStateOf<String?>(null) }
-    var confirmed by rememberSaveable(lottery.id) { mutableStateOf(false) }
+    var confirmed by rememberSaveable(accountId, lottery.id) { mutableStateOf(false) }
     // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
-    var confirmedSiteName by rememberSaveable(lottery.id) { mutableStateOf("") }
+    var confirmedSiteName by rememberSaveable(accountId, lottery.id) { mutableStateOf("") }
+    var confirmationReceipt by remember(accountId, lottery.id) {
+        mutableStateOf<ReservationReceipt?>(null)
+    }
+    val notifyReservation = rememberReservationConfirmationNotifier(accountId, notificationsEnabled)
     var message by remember(accountId, lottery.id) { mutableStateOf<String?>(null) }
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
@@ -164,11 +170,21 @@ internal fun LotteryWinReservationScreen(
                     selectedSiteId = null
                 }
             },
-            onConfirmed = {
-                confirmedSiteName = selectedSite.name.ifBlank { "Campsite" }
+            onConfirmed = { receipt ->
+                confirmedSiteName = receipt.campsiteName.ifBlank { "Campsite" }
+                confirmationReceipt = receipt
                 confirmed = true
+                notifyReservation(receipt)
             },
             onDecline = { showDeclineConfirmation = true }
+        )
+    }
+
+    confirmationReceipt?.let { receipt ->
+        ReservationConfirmedDialog(
+            receipt = receipt,
+            notificationsEnabled = notificationsEnabled,
+            onDone = { confirmationReceipt = null }
         )
     }
 

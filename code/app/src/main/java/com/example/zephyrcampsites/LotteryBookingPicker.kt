@@ -318,7 +318,6 @@ internal fun ReservationDateSelectionDialog(
     var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
     var guests by rememberSaveable(lottery.id, campsite.id) { mutableStateOf("") }
-    val requiresGuests = campsiteOptions.isNotEmpty()
     val guestCount = guests.toIntOrNull()?.takeIf { it in 1..campsite.maxOccupancy }
 
     // AI Citation [AI-55] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
@@ -412,18 +411,18 @@ internal fun ReservationDateSelectionDialog(
                         Text(option.name.ifBlank { "Campsite ${option.id}" })
                     }
                 }
-                OutlinedTextField(
-                    value = guests,
-                    onValueChange = { guests = it },
-                    label = { Text("Number of Guests") },
-                    supportingText = { Text("Maximum guests: ${campsite.maxOccupancy}") },
-                    isError = guests.isNotEmpty() && guestCount == null,
-                    singleLine = true,
-                    enabled = !confirming,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.testTag("reservationGuestCount")
-                )
             }
+            OutlinedTextField(
+                value = guests,
+                onValueChange = { guests = it },
+                label = { Text("Number of Guests") },
+                supportingText = { Text("Maximum guests: ${campsite.maxOccupancy}") },
+                isError = guests.isNotEmpty() && guestCount == null,
+                singleLine = true,
+                enabled = !confirming,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.testTag("reservationGuestCount")
+            )
 
             when {
                 loading && currentAvailability == null -> {
@@ -441,12 +440,11 @@ internal fun ReservationDateSelectionDialog(
                         timeZone = timeZone,
                         otherCampsiteNames = otherCampsiteNames,
                         confirming = confirming,
-                        availabilityReady = !loading && refreshError == null &&
-                            (!requiresGuests || guestCount != null),
+                        availabilityReady = !loading && refreshError == null && guestCount != null,
                         confirmationError = confirmationError,
                         onConfirm = { checkInMillis, checkoutMillis, rulesVersion ->
                             if (!loading && refreshError == null && !confirming &&
-                                (!requiresGuests || guestCount != null) &&
+                                guestCount != null &&
                                 availability?.rules?.version == rulesVersion
                             ) {
                                 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable

@@ -284,8 +284,7 @@ function sharedLotteryHandlers(db, {
   async function confirmLotteryBooking(request) {
     const {lotteryId, campsiteId, start, end, checkOnly,
       rulesAccepted, rulesVersion, numberOfGuests} = request.data || {};
-    // Older app versions omit the party size. Preserve their booking flow.
-    if (numberOfGuests !== undefined &&
+    if ((checkOnly !== true || numberOfGuests !== undefined) &&
         (!Number.isSafeInteger(numberOfGuests) || numberOfGuests < 1)) {
       fail("invalid-argument", "Enter a valid number of guests.");
     }
@@ -328,7 +327,6 @@ function sharedLotteryHandlers(db, {
             existing.get("bookedPeriodEnd").toMillis() === end &&
             existing.get("cancelled") === false) {
           if (checkOnly !== true) {
-            if (numberOfGuests === undefined) return {reservationId};
             return {
               reservationId,
               numberOfGuests: existing.get("numberOfGuests") ?? null,
@@ -415,7 +413,7 @@ function sharedLotteryHandlers(db, {
         bookedPeriodStart: Timestamp.fromMillis(start),
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
-        numberOfGuests: numberOfGuests ?? null,
+        numberOfGuests,
         bookedNightlyPrice,
         rulesAcknowledgment: {
           entrantId: accountId,
@@ -425,10 +423,9 @@ function sharedLotteryHandlers(db, {
           rulesText: rules.text,
         },
       });
-      if (numberOfGuests === undefined) return {reservationId};
       return {
         reservationId,
-        numberOfGuests: numberOfGuests ?? null,
+        numberOfGuests,
         bookedNightlyPrice,
       };
     });

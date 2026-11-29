@@ -124,7 +124,9 @@ internal fun ReservationConfirmedDialog(
     notificationsEnabled: Boolean,
     onDone: () -> Unit
 ) {
-    val paid = receipt.totalPaid?.let { NumberFormat.getCurrencyInstance(Locale.CANADA).format(it) }
+    val currency = NumberFormat.getCurrencyInstance(Locale.CANADA)
+    val nightlyPrice = receipt.bookedNightlyPrice?.let(currency::format)
+    val cost = receipt.reservationCost?.let(currency::format)
     Dialog(
         onDismissRequest = onDone,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -150,7 +152,8 @@ internal fun ReservationConfirmedDialog(
                 )
                 Text(
                     "Number of Guests: ${receipt.guestCount ?: "N/A"}\n" +
-                        "Total Paid: ${paid ?: "N/A"}",
+                        "Booked Nightly Price: ${nightlyPrice ?: "Unavailable"}\n" +
+                        "Reservation Cost: ${cost ?: "Unavailable"}",
                     color = Color.Black
                 )
                 if (notificationsEnabled) {

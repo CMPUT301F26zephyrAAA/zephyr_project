@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
@@ -117,6 +118,8 @@ class LotteryWinChoiceTest {
                     "id" to id,
                     "name" to names[index],
                     "ownerID" to "auth_owner-$suffix",
+                    "maxOccupancy" to 4,
+                    "pricePerNight" to 51.25,
                     "bookingPeriodStart" to Instant.ofEpochMilli(bookingStart - DAY),
                     "bookingPeriodEnd" to Instant.ofEpochMilli(bookingEnd + DAY)
                 )
@@ -183,7 +186,14 @@ class LotteryWinChoiceTest {
         confirm.performScrollTo().assertIsNotEnabled()
         composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
             .performScrollTo().performClick()
+        confirm.performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("reservationGuestCount").performScrollTo().performTextInput("2")
         confirm.performScrollTo().performClick()
+        waitForText("RESERVATION CONFIRMED")
+        composeTestRule.onNodeWithTag("downloadReservationCsv").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Check your notifications for a copy of this confirmation.")
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText("DONE").performClick()
         waitForText("Reservation confirmed at ${names[1]}. View it in My Trips.")
 
         val saved = await(
@@ -191,6 +201,8 @@ class LotteryWinChoiceTest {
         ).documents
         assertEquals(1, saved.size)
         assertEquals(siteIds[1], saved.single().getString("campsiteId"))
+        assertEquals(2L, saved.single().getLong("numberOfGuests"))
+        assertEquals(51.25, saved.single().getDouble("bookedNightlyPrice"))
         assertEquals(checkIn, saved.single().getTimestamp("bookedPeriodStart")?.toDate()?.time)
         assertEquals(checkout, saved.single().getTimestamp("bookedPeriodEnd")?.toDate()?.time)
     }
@@ -351,9 +363,14 @@ class LotteryWinChoiceTest {
             ZephyrCampsitesTheme {
                 LotteryWinReservationScreen(
                     accountId = winnerId,
+                    notificationsEnabled = false,
                     lottery = lotteries.first(),
                     campsites = siteIds.mapIndexed { index, id ->
-                        Campsite(id).apply { name = names[index] }
+                        Campsite(id).apply {
+                            name = names[index]
+                            maxOccupancy = 4
+                            pricePerNight = 51.25
+                        }
                     },
                     controller = offerController(),
                     onBack = {},
@@ -392,6 +409,7 @@ class LotteryWinChoiceTest {
                 selectedSite + mapOf(
                     "start" to bookingStart,
                     "end" to bookingStart + DAY,
+                    "numberOfGuests" to 2,
                     "rulesAccepted" to true,
                     "rulesVersion" to (rules["version"] as String)
                 )

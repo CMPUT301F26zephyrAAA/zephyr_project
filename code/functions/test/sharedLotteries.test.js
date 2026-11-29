@@ -30,12 +30,12 @@ const timestamp = (ms) => ({toMillis: () => ms});
 function fixture() {
   const rows = {
     "accounts/auth_owner": {},
-    "campsite/1": {ownerID: "auth_owner",
+    "campsite/1": {ownerID: "auth_owner", maxOccupancy: 4,
       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
-    "campsite/2": {ownerID: "auth_owner",
+    "campsite/2": {ownerID: "auth_owner", maxOccupancy: 4,
       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
     "campsite/3": {ownerID: "auth_other"},
-    "campsite/4": {ownerID: "auth_owner",
+    "campsite/4": {ownerID: "auth_owner", maxOccupancy: 4,
       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
   };
   let pending = Promise.resolve();
@@ -111,7 +111,7 @@ const settings = {
 const blankRulesVersion = (siteId) => createHash("sha256")
     .update(JSON.stringify([siteId, ""])).digest("hex");
 const stay = {
-  lotteryId: "shared", campsiteId: "2", start: 30, end: 45,
+  lotteryId: "shared", campsiteId: "2", start: 30, end: 45, numberOfGuests: 1,
   rulesAccepted: true, rulesVersion: blankRulesVersion("2"),
 };
 
@@ -288,7 +288,7 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   assert.equal(saved.bookedPeriodStart.toMillis(), 30);
   assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, 1);
   assert.deepEqual(
-      await f.confirmLotteryBooking(request("a", stay)), {reservationId},
+      (await f.confirmLotteryBooking(request("a", stay))).reservationId, reservationId,
   );
   await assert.rejects(
       f.confirmLotteryBooking(
@@ -343,7 +343,7 @@ test("booking records its policy and keeps it across retries", async () => {
 
   site.rules = "No campfires.";
   const retry = await f.confirmLotteryBooking(request("a", chosen));
-  assert.deepEqual(retry, {reservationId});
+  assert.equal(retry.reservationId, reservationId);
   assert.equal(f.rows["reservation/" + reservationId].rulesAcknowledgment,
       recorded);
 });
@@ -533,7 +533,7 @@ test("invalid or oversized parties do not create reservations", async () => {
   const f = fixture();
   await draw(f);
   f.rows["campsite/2"].maxOccupancy = 4;
-  for (const numberOfGuests of [0, null, "2", 1.5, 5]) {
+  for (const numberOfGuests of [undefined, 0, null, "2", 1.5, 5]) {
     await assert.rejects(f.confirmLotteryBooking(request("a", {
       ...stay, numberOfGuests,
     })), {code: "invalid-argument"});
@@ -575,7 +575,7 @@ test("revocation prevents bookings and preserves history", async () => {
       {code: "permission-denied"},
   );
   const retry = await f.confirmLotteryBooking(request("a", stay));
-  assert.deepEqual(retry, {reservationId});
+  assert.equal(retry.reservationId, reservationId);
   assert.deepEqual(f.rows["reservation/" + reservationId], saved);
   const reservations = Object.keys(f.rows).filter((key) =>
     key.startsWith("reservation/"),

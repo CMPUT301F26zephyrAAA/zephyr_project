@@ -57,6 +57,9 @@ class ReservationReceiptTest {
         assertTrue(receipt.csv().contains("Total Paid (CAD),Booked Nightly Price (CAD)"))
         assertTrue(receipt.csv().endsWith(",\"3\",\"\",\"42.50\"\r\n"))
         assertTrue(receipt.notificationText().contains("Booked Nightly Price: 42.50"))
+        assertEquals(42.5, receipt.bookedNightlyPrice ?: error("Missing booked rate"), 0.0)
+        assertEquals(42.5, receipt.reservationCost ?: error("Missing cost"), 0.0)
+        assertNull(ReservationReceipt(booking, campsite, utc).reservationCost)
     }
 
     @Test
@@ -77,8 +80,14 @@ class ReservationReceiptTest {
         }
         val start = calendar.time
         calendar.add(Calendar.DAY_OF_MONTH, 1)
-        val stay = booking.copy(bookedPeriodStart = start, bookedPeriodEnd = calendar.time)
-        assertTrue(ReservationReceipt(stay, campsite, zone).csv()
+        val stay = booking.copy(
+            bookedPeriodStart = start,
+            bookedPeriodEnd = calendar.time,
+            bookedNightlyPrice = 42.5
+        )
+        val receipt = ReservationReceipt(stay, campsite, zone)
+        assertEquals(42.5, receipt.reservationCost ?: error("Missing cost"), 0.0)
+        assertTrue(receipt.csv()
             .contains("\"2026-03-08\",\"2026-03-09\""))
     }
 

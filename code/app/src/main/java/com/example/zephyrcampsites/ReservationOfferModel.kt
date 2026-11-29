@@ -161,7 +161,7 @@ class ReservationOfferModel(
      * @param start Check-in time in epoch milliseconds.
      * @param end Checkout time in epoch milliseconds.
      * @param rulesVersion Version shown and acknowledged by the entrant.
-     * @param numberOfGuests Party size for the reservation, when supplied.
+     * @param numberOfGuests Validated party size for the reservation.
      * @param onSuccess Receives the saved receipt details.
      * @param onError Receives a message and whether the rules need to be reviewed again.
      */
@@ -171,7 +171,7 @@ class ReservationOfferModel(
         start: Long,
         end: Long,
         rulesVersion: String,
-        numberOfGuests: Int?,
+        numberOfGuests: Int,
         onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
@@ -184,9 +184,7 @@ class ReservationOfferModel(
                     put("end", end)
                     put("rulesAccepted", true)
                     put("rulesVersion", rulesVersion)
-                    if (numberOfGuests != null) {
-                        put("numberOfGuests", numberOfGuests)
-                    }
+                    put("numberOfGuests", numberOfGuests)
                 }
             )
             .addOnSuccessListener { response ->

@@ -27,7 +27,7 @@ interface ReservationBookingGateway {
         start: Long,
         end: Long,
         rulesVersion: String,
-        numberOfGuests: Int?,
+        numberOfGuests: Int,
         onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     )
@@ -81,7 +81,7 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
         start: Long,
         end: Long,
         rulesVersion: String,
-        numberOfGuests: Int?,
+        numberOfGuests: Int,
         onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {

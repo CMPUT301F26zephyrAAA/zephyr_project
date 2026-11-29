@@ -60,6 +60,7 @@ async function seedWin(winners) {
       id,
       name: `Site ${i}`,
       ownerID: users.owner.accountId,
+      maxOccupancy: 4,
       bookingPeriodStart: new Date(now),
       bookingPeriodEnd: new Date(now + 30 * day),
     });
@@ -126,7 +127,7 @@ async function acknowledgedStay(user, stay) {
     lotteryId, campsiteId,
   });
   assert.ok(availability.result?.rules?.version, JSON.stringify(availability));
-  return {...stay, rulesAccepted: true,
+  return {...stay, numberOfGuests: 1, rulesAccepted: true,
     rulesVersion: availability.result.rules.version};
 }
 
@@ -187,7 +188,7 @@ test("a confirmed stay shows as booked to the lottery's other winners",
     async () => {
       const {lotteryId, siteIds, bookingStart} =
         await seedWin([users.winner, users.otherWinner]);
-      const night = {lotteryId, start: bookingStart, end: bookingStart + day};
+      const night = {lotteryId, start: bookingStart, end: bookingStart + day, numberOfGuests: 1};
 
       const booked = await call("confirmLotteryBooking", users.winner,
           await acknowledgedStay(users.winner, {

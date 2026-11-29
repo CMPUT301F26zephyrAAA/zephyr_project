@@ -5,8 +5,11 @@ package com.example.zephyrcampsites
 import java.io.IOException
 import java.io.OutputStream
 import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 /** Details shown to the entrant after their reservation is confirmed. */
 internal class ReservationReceipt(
@@ -26,7 +29,18 @@ internal class ReservationReceipt(
     val confirmationCheckIn = reservation.bookedPeriodStart?.let(confirmationDates::format).orEmpty()
     val confirmationCheckout = reservation.bookedPeriodEnd?.let(confirmationDates::format).orEmpty()
     val guestCount = reservation.numberOfGuests
-    val totalPaid = reservation.totalPaid
+    val bookedNightlyPrice = reservation.bookedNightlyPrice?.takeIf { it.isFinite() && it >= 0 }
+    val reservationCost: Double? = bookedNightlyPrice?.let { rate ->
+        val start = reservation.bookedPeriodStart
+        val end = reservation.bookedPeriodEnd
+        if (start != null && end != null) {
+            val calendarDays = calendarDateMillis(end, timeZone) - calendarDateMillis(start, timeZone)
+            val nights = TimeUnit.MILLISECONDS.toDays(calendarDays)
+            (rate * nights).takeIf { nights > 0 && it.isFinite() }
+        } else {
+            null
+        }
+    }
     private val checkIn = reservation.bookedPeriodStart?.let(dateFormat::format).orEmpty()
     private val checkout = reservation.bookedPeriodEnd?.let(dateFormat::format).orEmpty()
     private val guests = reservation.numberOfGuests?.toString().orEmpty()
@@ -56,6 +70,15 @@ internal class ReservationReceipt(
         "$nightlyLabel: ${nightly.ifEmpty { "Unavailable" }}",
         "Reservation ID: $id"
     ).joinToString("\n")
+
+    /** Maps a booking's local date to UTC midnight so clock changes do not change the night count. */
+    private fun calendarDateMillis(date: Date, timeZone: TimeZone): Long {
+        val local = Calendar.getInstance(timeZone).apply { time = date }
+        return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
 
     private fun price(amount: Double?): String =
         amount?.takeIf { it.isFinite() && it >= 0 }
