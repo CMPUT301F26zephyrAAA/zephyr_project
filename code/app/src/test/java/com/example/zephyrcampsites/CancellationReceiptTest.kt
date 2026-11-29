@@ -76,4 +76,36 @@ class CancellationReceiptTest {
             CancellationReceipt.from(reservation.copy(bookedPeriodEnd = null), null, cancelledAt)
         )
     }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies historical campsite names and receipt eligibility.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun savedCampsiteNameSurvivesRenameAndRemoval() {
+        val cancelled = reservation.copy(
+            accountId = "auth_entrant",
+            cancelledBy = "auth_entrant",
+            cancelledAt = cancelledAt,
+            bookedCampsiteName = "Pine Lake"
+        )
+        val renamed = Campsite("12").apply { name = "Pine Lake West" }
+        assertEquals("Pine Lake", CancellationReceipt.fromSavedCancellation(cancelled, renamed)?.campsiteName)
+        assertEquals("Pine Lake", CancellationReceipt.fromSavedCancellation(cancelled, null)?.campsiteName)
+        val legacy = cancelled.copy(bookedCampsiteName = null)
+        assertEquals("Pine Lake West", CancellationReceipt.fromSavedCancellation(legacy, renamed)?.campsiteName)
+    }
+
+    @Test
+    fun savedReceiptRequiresAnEntrantCancellationWithATimestamp() {
+        val cancelled = reservation.copy(
+            accountId = "auth_entrant",
+            cancelledBy = "auth_entrant",
+            cancelledAt = cancelledAt
+        )
+        assertEquals(cancelledAt, cancelled.entrantCancellationTime("auth_entrant"))
+        assertNull(cancelled.entrantCancellationTime("auth_other"))
+        assertNull(CancellationReceipt.fromSavedCancellation(cancelled.copy(cancelledAt = null), null))
+        assertNull(CancellationReceipt.fromSavedCancellation(cancelled.copy(cancelledBy = "auth_owner"), null))
+        assertNull(CancellationReceipt.fromSavedCancellation(cancelled.copy(status = "rejected"), null))
+    }
 }

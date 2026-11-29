@@ -54,7 +54,8 @@ internal fun ReservationCsvDownload(
     csv: () -> String,
     openOutput: ((Uri) -> OutputStream?)? = null,
     confirmationStyle: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    buttonText: String = if (confirmationStyle) "DOWNLOAD CSV" else "Download CSV"
 ) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
@@ -121,7 +122,7 @@ internal fun ReservationCsvDownload(
         shape = if (confirmationStyle) RoundedCornerShape(5.dp) else ButtonDefaults.outlinedShape,
         modifier = modifier.testTag("downloadReservationCsv")
     ) {
-        Text(if (confirmationStyle) "DOWNLOAD CSV" else "Download CSV")
+        Text(buttonText)
     }
     message?.let {
         Text(it, color = if (failed) MaterialTheme.colorScheme.error else if (confirmationStyle) Color.Black else MaterialTheme.colorScheme.onSurface)

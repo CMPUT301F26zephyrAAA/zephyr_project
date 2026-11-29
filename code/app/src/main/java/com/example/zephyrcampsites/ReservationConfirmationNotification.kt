@@ -22,6 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 private const val RESERVATION_CHANNEL = "reservation_confirmations"
+private const val CANCELLATION_NOTIFICATION_PREFERENCES = "cancellation_notification_attempts"
 
 /** Returns the notification text only when the entrant opted in. */
 internal fun reservationConfirmationMessage(
@@ -53,8 +54,26 @@ internal fun rememberCancellationConfirmationNotifier(
     accountId: String,
     notificationsEnabled: Boolean
 ): (CancellationReceipt) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val enabled by rememberUpdatedState(notificationsEnabled)
     val notify = rememberReservationNotifier(accountId, notificationsEnabled, "Cancellation confirmed")
-    return { receipt -> notify("cancellation:${receipt.reservationId}", receipt.notificationText()) }
+    return notifyCancellation@{ receipt ->
+        if (!enabled) {
+            return@notifyCancellation
+        }
+        val preferences = context.getSharedPreferences(
+            CANCELLATION_NOTIFICATION_PREFERENCES, Context.MODE_PRIVATE
+        )
+        val key = "$accountId/${receipt.reservationId}"
+        // Record the attempt before requesting permission or posting so a retry
+        // cannot post again after the original notification has been dismissed.
+        val claimed = synchronized(preferences) {
+            !preferences.getBoolean(key, false) && preferences.edit().putBoolean(key, true).commit()
+        }
+        if (claimed) {
+            notify("cancellation:${receipt.reservationId}", receipt.notificationText())
+        }
+    }
 }
 
 // AI Citation [AI-57]

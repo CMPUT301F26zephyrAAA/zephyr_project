@@ -53,6 +53,12 @@ internal data class CancellationReceipt(
     }
 
     companion object {
+        /** Builds a receipt only for a saved cancellation by the reservation's entrant. */
+        fun fromSavedCancellation(reservation: ReservedUser, campsite: Campsite?): CancellationReceipt? {
+            val cancelledAt = reservation.entrantCancellationTime(reservation.accountId) ?: return null
+            return from(reservation, campsite, cancelledAt)
+        }
+
         /**
          * Builds the receipt from a booking and the cancellation time returned by Firebase.
          *
@@ -79,7 +85,8 @@ internal data class CancellationReceipt(
             }
             return CancellationReceipt(
                 reservationId = reservation.id,
-                campsiteName = campsite?.name?.takeIf(String::isNotBlank) ?: "Campsite unavailable",
+                campsiteName = reservation.bookedCampsiteName?.takeIf(String::isNotBlank)
+                    ?: campsite?.name?.takeIf(String::isNotBlank) ?: "Campsite unavailable",
                 checkIn = dateFormat.format(start),
                 checkout = dateFormat.format(end),
                 cancelledAtMillis = cancelledAt.time

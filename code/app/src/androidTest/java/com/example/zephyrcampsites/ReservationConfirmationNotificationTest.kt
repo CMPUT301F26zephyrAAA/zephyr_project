@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Date
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -83,7 +84,7 @@ class ReservationConfirmationNotificationTest {
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         val reservation = ReservedUser(
-            id = "cancellation-notification-stay",
+            id = "cancellation-${UUID.randomUUID()}",
             bookedPeriodStart = Date(1796284800000L),
             bookedPeriodEnd = Date(1796371200000L)
         )
@@ -136,6 +137,11 @@ class ReservationConfirmationNotificationTest {
                 entries.getValue(reservation.id).notification.extras
                     .getCharSequence(Notification.EXTRA_TITLE).toString()
             )
+            manager.cancel(cancellationTag, 0)
+            compose.waitUntil(5_000) { manager.activeNotifications.none { it.tag == cancellationTag } }
+            compose.onNodeWithText("Cancel stay").performClick()
+            compose.waitForIdle()
+            assertNull(manager.activeNotifications.firstOrNull { it.tag == cancellationTag })
         } finally {
             manager.cancel(reservation.id, 0)
             manager.cancel(cancellationTag, 0)

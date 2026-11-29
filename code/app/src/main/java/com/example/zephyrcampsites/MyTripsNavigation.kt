@@ -244,9 +244,7 @@ fun MyTripsNavigation(
                             // AI Citation [AI-57]
                             // OpenAI, Codex, US 01.07.02, 2026-11-29. Uses the committed cancellation time.
                             // See Bhav's entry in the team's AI Documentation Google Doc.
-                            val receipt = cancelled.cancelledAt?.let { cancelledAt ->
-                                CancellationReceipt.from(cancelled, campsite, cancelledAt)
-                            }
+                            val receipt = CancellationReceipt.fromSavedCancellation(cancelled, campsite)
                             if (receipt != null) {
                                 cancellationReceipt = receipt
                                 notifyCancellation(receipt)

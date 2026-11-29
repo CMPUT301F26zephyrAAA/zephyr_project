@@ -182,6 +182,18 @@ fun ReservationDetailsView(
                 if (reservation.canDownloadReceipt()) {
                     ReservationCsvDownload(receipt)
                 }
+                // AI Citation [AI-57]
+                // OpenAI, Codex, US 01.07.02, 2026-11-29. Reopens a saved cancellation export.
+                // See Bhav's entry in the team's AI Documentation Google Doc.
+                if (isPast) {
+                    CancellationReceipt.fromSavedCancellation(reservation, campsite)?.let { cancellation ->
+                        ReservationCsvDownload(
+                            filename = cancellation.filename,
+                            csv = cancellation::csv,
+                            buttonText = "Download Cancellation CSV"
+                        )
+                    }
+                }
 
                 if (isPast && !closed) {
                     Text(

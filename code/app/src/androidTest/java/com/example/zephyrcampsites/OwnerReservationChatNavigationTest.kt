@@ -8,6 +8,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -224,8 +226,26 @@ class OwnerReservationChatNavigationTest {
         cancelThroughMyTrips(notificationsEnabled = false, bookingTimeZone = null)
     }
 
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Exercises a cancellation with Android permission denied.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun deniedAndroidPermissionStillAllowsCancellationAndCsvExport() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationPermissionDenied") == "true")
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            notificationPermissionGranted = false
+        )
+    }
+
     /** Verifies the receipt against the committed reservation and the entrant's preference. */
-    private fun cancelThroughMyTrips(notificationsEnabled: Boolean, bookingTimeZone: String?) {
+    private fun cancelThroughMyTrips(
+        notificationsEnabled: Boolean,
+        bookingTimeZone: String?,
+        notificationPermissionGranted: Boolean = true
+    ) {
         val app = emulatorApp()
         val auth = FirebaseAuth.getInstance(app)
         val firestore = FirebaseFirestore.getInstance(app)
@@ -249,9 +269,12 @@ class OwnerReservationChatNavigationTest {
         val rejectedBooking = "rejected-$suffix"
         val ongoingBooking = "ongoing-$suffix"
         val reservation = firestore.document("reservation/$cancelledBooking")
+        val bookedName = "Pine Lake West $suffix".takeIf { bookingTimeZone != null }
+        val receiptName = bookedName ?: campsite.name
         seedConfirmedBooking(
             cancelledBooking, campsite.id, entrantId, checkIn,
-            acknowledged = true, savedPricing = true, bookingTimeZone = bookingTimeZone
+            acknowledged = true, savedPricing = true, bookingTimeZone = bookingTimeZone,
+            bookedCampsiteName = bookedName
         )
         seedConfirmedBooking(
             rejectedBooking, campsite.id, entrantId, now.plusSeconds(4 * day),
@@ -266,9 +289,15 @@ class OwnerReservationChatNavigationTest {
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && notificationPermissionGranted) {
             instrumentation.uiAutomation.grantRuntimePermission(
                 context.packageName, Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        if (!notificationPermissionGranted) {
+            assertEquals(
+                PackageManager.PERMISSION_DENIED,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             )
         }
         val notificationManager = context.getSystemService(NotificationManager::class.java)
@@ -304,7 +333,7 @@ class OwnerReservationChatNavigationTest {
                 compose.onNodeWithText("Cancel reservation").performClick()
                 waitFor("CANCELLATION CONFIRMED")
                 compose.onNodeWithText(
-                    "Your reservation at ${campsite.name} from $checkInDate to $checkoutDate has been cancelled."
+                    "Your reservation at $receiptName from $checkInDate to $checkoutDate has been cancelled."
                 ).assertIsDisplayed()
 
                 val saved = await(reservation.get(Source.SERVER))
@@ -317,8 +346,8 @@ class OwnerReservationChatNavigationTest {
 
                 val cancelledAtUtc = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
                     .format(Instant.ofEpochMilli(cancelledAt.toDate().time))
-                verifyCancellationCsv(cancelledBooking, campsite.name, checkInDate, checkoutDate, cancelledAtUtc)
-                if (notificationsEnabled) {
+                verifyCancellationCsv(cancelledBooking, receiptName, checkInDate, checkoutDate, cancelledAtUtc)
+                if (notificationsEnabled && notificationPermissionGranted) {
                     compose.waitUntil(5_000) {
                         notificationManager.activeNotifications.any { it.tag == cancellationTag }
                     }
@@ -326,6 +355,7 @@ class OwnerReservationChatNavigationTest {
                         .notification.extras
                     assertEquals("Cancellation confirmed", extras.getCharSequence(Notification.EXTRA_TITLE).toString())
                     val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+                    assertTrue(text.startsWith("$receiptName\n"))
                     assertTrue(text.contains("$checkInDate to $checkoutDate"))
                 } else {
                     assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
@@ -339,8 +369,18 @@ class OwnerReservationChatNavigationTest {
                 compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
                 pressBack()
                 compose.onNodeWithTag("pastReservationsTab").assertIsSelected()
+                notificationManager.cancel(cancellationTag, 0)
+                compose.waitUntil(5_000) {
+                    notificationManager.activeNotifications.none { it.tag == cancellationTag }
+                }
+                compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
+                compose.onNodeWithText("Download Cancellation CSV").performScrollTo().assertIsDisplayed()
+                verifyCancellationCsv(cancelledBooking, receiptName, checkInDate, checkoutDate, cancelledAtUtc)
+                assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                pressBack()
                 compose.onNodeWithTag("viewReservationDetails_$rejectedBooking").performScrollTo().performClick()
                 waitFor("Status: Rejected")
+                compose.onNodeWithText("Download Cancellation CSV").assertDoesNotExist()
                 compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Refund status: Not processed").performScrollTo().assertIsDisplayed()
             }
@@ -450,7 +490,8 @@ class OwnerReservationChatNavigationTest {
         checkIn: Instant,
         acknowledged: Boolean = false,
         savedPricing: Boolean = false,
-        bookingTimeZone: String? = if (savedPricing) "America/Edmonton" else null
+        bookingTimeZone: String? = if (savedPricing) "America/Edmonton" else null,
+        bookedCampsiteName: String? = null
     ) {
         val path = "projects/demo-zephyr-notifications/databases/(default)/documents"
         val uri = URI("http://127.0.0.1:8082/v1/$path/reservation/$bookingId")
@@ -469,6 +510,9 @@ class OwnerReservationChatNavigationTest {
         }
         if (bookingTimeZone != null) {
             fields.put("bookingTimeZone", JSONObject().put("stringValue", bookingTimeZone))
+        }
+        if (bookedCampsiteName != null) {
+            fields.put("campsiteName", JSONObject().put("stringValue", bookedCampsiteName))
         }
         if (acknowledged) {
             val rulesReceipt = JSONObject()
