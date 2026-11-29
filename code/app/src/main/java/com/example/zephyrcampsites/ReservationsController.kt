@@ -325,11 +325,15 @@ class ReservationsController(
         )
     }
 
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Sorts reservation history by the actual end time.
+    // See the team AI Documentation Google Doc.
     /**
      * Filters completed, cancelled, and rejected reservations for Past Reservations.
      * @param reservations Reservations to filter.
      * @param currentTime Time used to determine whether a reservation is past.
-     * @return Past reservations sorted by checkout date, most recent first.
+     * @return Past reservations ordered by cancellation or checkout time, newest first.
+     * Closed reservations with no cancellation time and a future checkout appear last.
      */
     fun filterPastReservations(
         reservations: List<ReservedUser>,
@@ -345,7 +349,14 @@ class ReservationsController(
                         start.before(end) &&
                         (reservation.isClosed() || !end.after(currentTime))
             }
-            .sortedByDescending { it.bookedPeriodEnd }
+            .sortedByDescending { reservation ->
+                val pastCheckout = reservation.bookedPeriodEnd?.takeUnless { it.after(currentTime) }
+                if (reservation.isClosed()) {
+                    reservation.cancelledAt ?: pastCheckout
+                } else {
+                    pastCheckout
+                }
+            }
     }
 }
 

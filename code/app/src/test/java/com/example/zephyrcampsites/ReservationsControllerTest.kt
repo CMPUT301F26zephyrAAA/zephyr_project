@@ -69,6 +69,27 @@ class ReservationsControllerTest {
     }
 
     // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Covers dated and undated reservation history.
+    // See the team AI Documentation Google Doc.
+    @Test
+    fun pastReservationsUseActualEndTimeAndPlaceUndatedFutureCancellationsLast() {
+        val completed = reservation("completed", Date(10_000L), Date(80_000L))
+        val cancelled = reservation("cancelled", Date(300_000L), Date(400_000L), cancelled = true)
+            .copy(cancelledAt = Date(60_000L))
+        val rejected = reservation("rejected", Date(200_000L), Date(250_000L), cancelled = true)
+            .copy(rejectedByOwner = true, cancelledAt = Date(90_000L))
+        val legacyPast = reservation("legacy-past", Date(40_000L), Date(70_000L), cancelled = true)
+        val legacyFuture = reservation("legacy-future", Date(500_000L), Date(600_000L), cancelled = true)
+
+        val results = controller.filterPastReservations(
+            listOf(legacyFuture, cancelled, completed, legacyPast, rejected),
+            currentTime
+        )
+
+        assertEquals(listOf(rejected, completed, legacyPast, cancelled, legacyFuture), results)
+    }
+
+    // AI Citation [AI-56] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Tests cancellation boundaries and saved states.
     // See the team AI Documentation Google Doc.
     @Test
