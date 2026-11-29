@@ -3,8 +3,9 @@
 // Saves lottery periods and winning reservations in server transactions.
 // OpenAI, Codex, US 02.04.02 lottery and booking transactions, 2026-11-27.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
-// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing,
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing
 // available dates, reserve notifications, and downloadable reservations CSV.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 const {createHash} = require("node:crypto");
 
 const validId = (value) => typeof value === "string" &&

@@ -1,3 +1,4 @@
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Shows the signed-in campsite owner's invitations and sends their decisions.
 // OpenAI Codex, US 02.04.08 invitation screen, 2026-11-29.
 package com.example.zephyrcampsites

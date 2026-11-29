@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 // Anthropic, Claude Code assisted with KDoc for the
 // lottery create, update, and lookup methods.
 // AI usage and citation documented in the team AI Documentation.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 /**
  * Handles actions related to campsite lotteries.
  */

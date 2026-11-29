@@ -3,6 +3,7 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 package com.example.zephyrcampsites
 
 import android.net.Uri

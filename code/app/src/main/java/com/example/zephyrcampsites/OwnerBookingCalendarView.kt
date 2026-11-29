@@ -1,3 +1,4 @@
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Renders an owner-only monthly calendar of confirmed campsite bookings.
 package com.example.zephyrcampsites
 

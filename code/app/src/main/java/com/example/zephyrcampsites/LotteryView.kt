@@ -1,3 +1,4 @@
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Displays lottery details and the forms for creating or editing a lottery.
 package com.example.zephyrcampsites
 

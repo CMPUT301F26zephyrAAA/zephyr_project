@@ -1,5 +1,6 @@
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Shows an owner's lottery listings by registration status.
 package com.example.zephyrcampsites
 

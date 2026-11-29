@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 // Anthropic, Claude Code assisted with documenting the
 // lottery fields and why dates stay in epoch milliseconds.
 // AI usage and citation documented in the team AI Documentation.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 /**
  * Represents a lottery listing for a campsite.
  *

@@ -1,4 +1,5 @@
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Persists lottery settings and observes lottery records in Firestore.
 package com.example.zephyrcampsites
 

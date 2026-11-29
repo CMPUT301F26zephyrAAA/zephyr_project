@@ -2,6 +2,7 @@
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing,
 // available dates, reserve notifications, and downloadable reservations CSV.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Tests production callables with an in-memory transaction fixture.
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
