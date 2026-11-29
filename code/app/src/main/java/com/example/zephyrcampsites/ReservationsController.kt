@@ -127,6 +127,7 @@ class ReservationsController(
         reservation: ReservedUser,
         accountId: String,
         onSuccess: (ReservedUser) -> Unit,
+        onVerificationPending: () -> Unit,
         onError: (Exception) -> Unit
     ) {
         if (reservation.accountId != accountId || !canCancelReservation(reservation, Date())) {
@@ -146,7 +147,9 @@ class ReservationsController(
                 )
             },
             onError = { error ->
-                reconcileCancellation(reservation.id, accountId, error, onSuccess, onError)
+                reconcileCancellation(
+                    reservation.id, accountId, error, onSuccess, onVerificationPending, onError
+                )
             }
         )
     }
@@ -160,6 +163,7 @@ class ReservationsController(
         accountId: String,
         error: Exception,
         onSuccess: (ReservedUser) -> Unit,
+        onVerificationPending: () -> Unit,
         onError: (Exception) -> Unit
     ) {
         when ((error as? FirebaseFunctionsException)?.code) {
@@ -177,12 +181,7 @@ class ReservationsController(
                         onError(error)
                     }
                 },
-                onError = { readError ->
-                    onError(IllegalStateException(
-                        "Could not verify the cancellation. Check Past Reservations when connected.",
-                        readError
-                    ))
-                }
+                onError = { onVerificationPending() }
             )
         }
     }

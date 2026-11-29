@@ -1,6 +1,7 @@
 // Coordinates Trips tabs, reservation details, chat, and cancellation.
 package com.example.zephyrcampsites
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -40,6 +42,7 @@ private const val MY_TRIPS_LOTTERIES_TAB = 0
 private const val MY_TRIPS_PAST_TAB = 2
 private const val TRIPS_CLOCK_REFRESH_MS = 60_000L
 private const val RESERVATIONS_LOAD_TIMEOUT_MS = 10_000L
+private const val PENDING_CANCELLATIONS_PREFERENCES = "pending_reservation_cancellations"
 
 private enum class ReservationPage {
     DETAILS,
@@ -63,6 +66,13 @@ fun MyTripsNavigation(
     val chatModel = remember { ReservationChatModel() }
     val notifyCancellation = rememberCancellationConfirmationNotifier(accountId, notificationsEnabled)
     var cancellationReceipt by rememberSaveable(accountId) { mutableStateOf<CancellationReceipt?>(null) }
+    val context = LocalContext.current.applicationContext
+    val pendingPreferences = remember(context) {
+        context.getSharedPreferences(PENDING_CANCELLATIONS_PREFERENCES, Context.MODE_PRIVATE)
+    }
+    var pendingCancellationIds by remember(accountId, pendingPreferences) {
+        mutableStateOf(pendingPreferences.getStringSet(accountId, emptySet()).orEmpty().toSet())
+    }
     var selectedTab by rememberSaveable(accountId) {
         mutableIntStateOf(MY_TRIPS_LOTTERIES_TAB)
     }
@@ -79,6 +89,9 @@ fun MyTripsNavigation(
     var reservations by remember(accountId) {
         mutableStateOf<List<ReservedUser>?>(null)
     }
+    var serverReservations by remember(accountId) {
+        mutableStateOf(emptyList<ReservedUser>())
+    }
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var retry by remember(accountId) { mutableIntStateOf(0) }
 
@@ -91,6 +104,7 @@ fun MyTripsNavigation(
             accountId = accountId,
             onSuccess = { result ->
                 if (requestActive) {
+                    serverReservations = result
                     reservations = result
                     error = null
                 }
@@ -112,6 +126,43 @@ fun MyTripsNavigation(
         delay(RESERVATIONS_LOAD_TIMEOUT_MS)
         if (reservations == null && error == null) {
             error = "Unable to connect to load reservations."
+        }
+    }
+
+    fun savePendingCancellations(ids: Set<String>) {
+        pendingCancellationIds = ids
+        pendingPreferences.edit().putStringSet(accountId, ids).apply()
+    }
+
+    fun showCancellationReceipt(cancelled: ReservedUser) {
+        val receipt = CancellationReceipt.fromSavedCancellation(
+            cancelled, campsiteForId(cancelled.campsiteId)
+        ) ?: return
+        selectedReservationId = cancelled.id
+        selectedTab = MY_TRIPS_PAST_TAB
+        page = ReservationPage.DETAILS
+        cancellationReceipt = receipt
+        notifyCancellation(receipt)
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Resolves pending cancellations from server snapshots.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    LaunchedEffect(
+        serverReservations, pendingCancellationIds, cancellationReceipt,
+        cancellationInProgress, showCancelDialog
+    ) {
+        if (pendingCancellationIds.isEmpty() || cancellationReceipt != null ||
+            cancellationInProgress || showCancelDialog
+        ) {
+            return@LaunchedEffect
+        }
+        val confirmed = serverReservations.firstOrNull { reservation ->
+            reservation.id in pendingCancellationIds && reservation.entrantCancellationTime(accountId) != null
+        }
+        if (confirmed != null) {
+            savePendingCancellations(pendingCancellationIds - confirmed.id)
+            showCancellationReceipt(confirmed)
         }
     }
 
@@ -190,7 +241,8 @@ fun MyTripsNavigation(
 
     if (selected != null) {
         val campsite = campsiteForId(selected.campsiteId)
-        val canCancel = canCancelReservation(selected, now)
+        val cancellationPending = selected.id in pendingCancellationIds
+        val canCancel = !cancellationPending && canCancelReservation(selected, now)
         ReservationDetailsView(
             reservation = selected,
             campsite = campsite,
@@ -211,7 +263,8 @@ fun MyTripsNavigation(
             totalPaid = selected.totalPaid?.let {
                 NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
             },
-            currentTime = now
+            currentTime = now,
+            cancellationPending = cancellationPending
         )
 
         if (showCancelDialog) {
@@ -224,7 +277,10 @@ fun MyTripsNavigation(
                 saving = cancellationInProgress,
                 error = cancellationError,
                 onDismiss = { showCancelDialog = false },
-                onConfirm = {
+                onConfirm = confirm@{
+                    if (!canCancel || cancellationInProgress || selected.id in pendingCancellationIds) {
+                        return@confirm
+                    }
                     cancellationInProgress = true
                     cancellationError = null
                     reservationsController.cancelEntrantReservation(
@@ -240,15 +296,12 @@ fun MyTripsNavigation(
                             }
                             cancellationInProgress = false
                             showCancelDialog = false
-                            selectedTab = MY_TRIPS_PAST_TAB
-                            // AI Citation [AI-57]
-                            // OpenAI, Codex, US 01.07.02, 2026-11-29. Uses the committed cancellation time.
-                            // See Bhav's entry in the team's AI Documentation Google Doc.
-                            val receipt = CancellationReceipt.fromSavedCancellation(cancelled, campsite)
-                            if (receipt != null) {
-                                cancellationReceipt = receipt
-                                notifyCancellation(receipt)
-                            }
+                            showCancellationReceipt(cancelled)
+                        },
+                        onVerificationPending = {
+                            savePendingCancellations(pendingCancellationIds + selected.id)
+                            cancellationInProgress = false
+                            showCancelDialog = false
                         },
                         onError = { exception ->
                             cancellationInProgress = false

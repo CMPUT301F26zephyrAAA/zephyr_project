@@ -168,7 +168,11 @@ class ReservationsControllerTest {
         )
         val results = mutableListOf<ReservedUser>()
         ReservationsController(model).cancelEntrantReservation(
-            upcoming, upcoming.accountId, onSuccess = { results.add(it) }, onError = { throw it }
+            upcoming,
+            upcoming.accountId,
+            onSuccess = { results.add(it) },
+            onVerificationPending = { error("Expected the server read to confirm the cancellation.") },
+            onError = { throw it }
         )
 
         assertEquals(listOf("cancel", "read"), calls)

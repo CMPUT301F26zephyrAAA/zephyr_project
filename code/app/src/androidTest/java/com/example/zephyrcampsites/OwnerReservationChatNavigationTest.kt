@@ -240,11 +240,26 @@ class OwnerReservationChatNavigationTest {
         )
     }
 
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies a lost response and failed read followed by reconnect.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /** Run with the cancellation response proxy in code/scripts and cancellationReconnect=true. */
+    @Test
+    fun reconnectShowsOneReceiptAfterTheCancellationResponseAndReadFail() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationReconnect") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnectAfterFailedRead = true
+        )
+    }
+
     /** Verifies the receipt against the committed reservation and the entrant's preference. */
     private fun cancelThroughMyTrips(
         notificationsEnabled: Boolean,
         bookingTimeZone: String?,
-        notificationPermissionGranted: Boolean = true
+        notificationPermissionGranted: Boolean = true,
+        reconnectAfterFailedRead: Boolean = false
     ) {
         val app = emulatorApp()
         val auth = FirebaseAuth.getInstance(app)
@@ -330,7 +345,17 @@ class OwnerReservationChatNavigationTest {
                 assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
                 compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
                 compose.onNodeWithTag("cancelReservationButton").performClick()
+                if (reconnectAfterFailedRead) {
+                    await(firestore.disableNetwork())
+                }
                 compose.onNodeWithText("Cancel reservation").performClick()
+                if (reconnectAfterFailedRead) {
+                    waitFor("Waiting for Firebase to confirm the cancellation.")
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+                    assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                    await(firestore.enableNetwork())
+                }
                 waitFor("CANCELLATION CONFIRMED")
                 compose.onNodeWithText(
                     "Your reservation at $receiptName from $checkInDate to $checkoutDate has been cancelled."
@@ -373,6 +398,14 @@ class OwnerReservationChatNavigationTest {
                 compose.waitUntil(5_000) {
                     notificationManager.activeNotifications.none { it.tag == cancellationTag }
                 }
+                if (reconnectAfterFailedRead) {
+                    await(firestore.disableNetwork())
+                    await(firestore.enableNetwork())
+                    await(reservation.get(Source.SERVER))
+                    compose.waitForIdle()
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                }
                 compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
                 compose.onNodeWithText("Download Cancellation CSV").performScrollTo().assertIsDisplayed()
                 verifyCancellationCsv(cancelledBooking, receiptName, checkInDate, checkoutDate, cancelledAtUtc)
@@ -387,6 +420,9 @@ class OwnerReservationChatNavigationTest {
         } finally {
             TimeZone.setDefault(previousTimeZone)
             notificationManager.cancel(cancellationTag, 0)
+            if (reconnectAfterFailedRead) {
+                await(firestore.enableNetwork())
+            }
         }
     }
 
