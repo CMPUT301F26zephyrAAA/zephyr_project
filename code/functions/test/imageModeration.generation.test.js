@@ -19,6 +19,7 @@ function fixture(replace, initialAudit = {}) {
   const deletes = [];
   let generation = "17000000000000001";
   let reads = 0;
+  let replaced = false;
   const snapshot = (value) => ({
     data: () => value,
     get: (key) => value[key],
@@ -31,6 +32,7 @@ function fixture(replace, initialAudit = {}) {
       let created = false;
       const result = await run({
         getAll: async () => [snapshot(parent), snapshot(records)],
+        get: async () => snapshot(records),
         set: (ref, data) => {
           if (ref === audit) {
             Object.assign(records, data);
@@ -42,7 +44,10 @@ function fixture(replace, initialAudit = {}) {
           if (ref === audit) Object.assign(records, data);
         },
       });
-      if (created && replace) generation = "17000000000000002";
+      if (created && replace && !replaced) {
+        generation = "17000000000000002";
+        replaced = true;
+      }
       return result;
     },
   };
@@ -63,12 +68,13 @@ function fixture(replace, initialAudit = {}) {
     }),
   };
   const callable = build(db, () => bucket).moderateUploadedImage;
-  const run = () => callable.run({
+  const run = (selected = "17000000000000001") => callable.run({
     auth: {uid: "admin", token: {admin: true}},
     data: {
       ownerId: "site",
       type: "campsite",
       compressed: false,
+      generation: selected,
       digest: createHash("sha256").update(path).digest("hex"),
     },
   });
@@ -83,11 +89,14 @@ test("preserves same-path replacements, including on retry", async () => {
   const state = fixture(true);
   await assert.rejects(state.run, {code: "failed-precondition"});
   await assert.rejects(state.run, {code: "failed-precondition"});
-  assert.equal(state.reads(), 1);
-  assert.deepEqual(state.deletes, ["17000000000000001", "17000000000000001"]);
+  assert.equal(state.reads(), 2);
+  assert.deepEqual(state.deletes, ["17000000000000001"]);
   assert.equal(state.generation(), "17000000000000002");
   assert.equal(state.parent.imagePath, "/campsites/site/photo.jpg");
-  assert.equal(state.records.status, "PENDING");
+  assert.equal(state.records.status, "SUPERSEDED");
+  await state.run("17000000000000002");
+  assert.deepEqual(state.deletes, ["17000000000000001", "17000000000000002"]);
+  assert.equal(state.records.status, "REMOVED");
 });
 
 test("deletes the selected generation and finalizes the audit", async () => {
@@ -99,10 +108,10 @@ test("deletes the selected generation and finalizes the audit", async () => {
   assert.equal(state.records.status, "REMOVED");
 });
 
-test("legacy pending removal cannot select a new generation", async () => {
-  const state = fixture(false, {status: "PENDING", attempt: "attempt"});
-  await assert.rejects(state.run, {code: "failed-precondition"});
-  assert.equal(state.reads(), 0);
-  assert.deepEqual(state.deletes, []);
-  assert.equal(state.parent.imagePath, "/campsites/site/photo.jpg");
+test("an explicit selection can replace a legacy pending attempt", async () => {
+  const state = fixture(false, {status: "PENDING", attempt: "legacy"});
+  await state.run();
+  assert.equal(state.reads(), 1);
+  assert.deepEqual(state.deletes, ["17000000000000001"]);
+  assert.equal(state.records.status, "REMOVED");
 });

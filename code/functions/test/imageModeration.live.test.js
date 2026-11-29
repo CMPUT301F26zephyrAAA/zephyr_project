@@ -58,11 +58,13 @@ test("live image moderation removes references and bytes with a private audit",
           compressedImages: [inlineImage],
         });
 
+        const [metadata] = await file.getMetadata();
         for (const [value, compressed] of [
           ["/" + path, false], [inlineImage, true],
         ]) {
           const payload = {
             ownerId, type: "campsite", compressed, digest: digest(value),
+            ...(compressed ? {} : {generation: metadata.generation}),
           };
           const imageId = digest(JSON.stringify(
               ["campsite", ownerId, compressed, payload.digest],

@@ -128,6 +128,7 @@ fun AdminBrowseImageView(
         onBack,
         loadImage,
         loadStorageDate = AdminImageModerationModel::loadStorageDate,
+        loadStorageGeneration = AdminImageModerationModel::loadStorageGeneration,
     )
 }
 
@@ -145,6 +146,7 @@ fun AdminImageBrowser(
     onBack: () -> Unit,
     loadImage: (String, (String?) -> Unit) -> Unit,
     loadStorageDate: (String, (Date?) -> Unit) -> Unit = { _, result -> result(null) },
+    loadStorageGeneration: ((String, (String?) -> Unit) -> Unit)? = null,
 ) {
     if (account == null || "admin" !in account.userType || account.id.isBlank()) {
         Text("Administrator access required.")
@@ -163,6 +165,20 @@ fun AdminImageBrowser(
         }
     }
     val image = selected
+    var generation by remember(image) { mutableStateOf<String?>(null) }
+    var generationUnavailable by remember(image) { mutableStateOf(false) }
+    if (image != null && !image.isCompressed && loadStorageGeneration != null) {
+        DisposableEffect(image) {
+            var active = true
+            loadStorageGeneration(image.path) { result ->
+                if (active) {
+                    generation = result
+                    generationUnavailable = result == null
+                }
+            }
+            onDispose { active = false }
+        }
+    }
     Column(
         Modifier.fillMaxSize().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -220,10 +236,14 @@ fun AdminImageBrowser(
             ImagePreview(image, loadImage, Modifier.fillMaxWidth().weight(1f), ContentScale.Fit)
             Text("Owner: ${image.ownerName}")
             ImageUploadDate(image, loadStorageDate)
+            if (generationUnavailable) {
+                Text("Could not load the image version. Reopen the image to try again.")
+            }
             removalError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = { confirm = true },
-                enabled = !deleting,
+                enabled = !deleting &&
+                    (image.isCompressed || loadStorageGeneration == null || generation != null),
                 modifier = Modifier.testTag("RemoveImage"),
             ) {
                 Text(
@@ -253,7 +273,7 @@ fun AdminImageBrowser(
                         deleting = true
                         removalError = null
                         onRemove(
-                            image,
+                            image.copy(storageGeneration = generation),
                             {
                                 deleting = false
                                 removedImages = removedImages + image

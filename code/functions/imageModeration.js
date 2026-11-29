@@ -98,13 +98,18 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
       throw new HttpsError(
           "permission-denied", "Administrator access required.");
     }
-    const {ownerId, type, compressed, digest} = data ?? {};
+    const {ownerId, type, compressed, digest, generation} = data ?? {};
     if (!["profile", "campsite"].includes(type) ||
         typeof ownerId !== "string" || !/^[^/]{1,128}$/.test(ownerId) ||
         [".", ".."].includes(ownerId) || /^__.*__$/.test(ownerId) ||
         typeof compressed !== "boolean" ||
         typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
       throw new HttpsError("invalid-argument", "Invalid image selection.");
+    }
+    if (!compressed && (typeof generation !== "string" ||
+        !/^[1-9][0-9]*$/.test(generation))) {
+      throw new HttpsError("invalid-argument",
+          "Reopen the image in an updated app to select its version.");
     }
     const profile = type === "profile";
     const parents = db.collection(profile ? "accounts" : "campsite");
@@ -114,52 +119,49 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
     const audit = db.collection("imageModeration").doc(imageId);
     const bucket = compressed ? null : storageBucket();
     const target = {type, digest, compressed};
-    // Keep the first Storage generation even if Firestore retries the callback.
-    let selectedGeneration;
     const operation = await db.runTransaction(async (transaction) => {
       const [doc, previous] = await transaction.getAll(parent, audit);
       const {value, fields} = selection(doc.data() ?? {}, target);
       if (!value) {
-        if (previous.get("status") === "REMOVED") return null;
+        if (previous.get("status") === "REMOVED" &&
+            (compressed || previous.get("generation") === generation)) {
+          return null;
+        }
         throw new HttpsError("not-found", "This image is no longer available.");
       }
       const path = bucket ? objectPath(
           value, bucket.name, (profile ? "profile_images/" : "campsites/") +
           ownerId,
       ) : null;
-      if (previous.get("status") === "PENDING") {
-        const generation = previous.get("generation");
-        if (typeof generation !== "string" ||
-            !/^[1-9][0-9]*$/.test(generation)) {
-          throw new HttpsError("failed-precondition",
-              "This pending removal has no saved image version.");
-        }
-        if (selectedGeneration && generation !== selectedGeneration) {
-          throw new HttpsError("failed-precondition",
-              "Another removal selected a different image version.");
-        }
-        return {path, generation, attempt: previous.get("attempt")};
+      const pending = previous.get("status") === "PENDING";
+      const previousAttempt = previous.get("attempt");
+      if (bucket && pending && previous.get("generation") === generation) {
+        return {path, generation, attempt: previousAttempt};
       }
-      if (bucket && !selectedGeneration) {
+      if (bucket) {
         const file = bucket.file(path);
         const [metadata] = await file.getMetadata().catch((error) => {
           if (Number(error.code) !== 404) throw error;
           throw new HttpsError(
               "not-found", "This image is no longer available.");
         });
-        const generation = metadata.generation;
-        if (typeof generation !== "string" ||
-            !/^[1-9][0-9]*$/.test(generation)) {
+        if (metadata.generation !== generation) {
           throw new HttpsError("failed-precondition",
-              "The image version could not be determined.");
+              "Image replaced. Reopen it to select the new version.");
         }
-        selectedGeneration = generation;
+        if (pending) {
+          transaction.update(audit.collection("attempts").doc(previousAttempt),
+              {
+                status: "SUPERSEDED",
+                supersededAt: FieldValue.serverTimestamp(),
+              });
+        }
       }
       const attempt = audit.collection("attempts").doc();
       const record = {
         imageId, adminId, ownerId, type, attempt: attempt.id,
         status: bucket ? "PENDING" : "REMOVED",
-        ...(bucket ? {generation: selectedGeneration} : {}),
+        ...(bucket ? {generation} : {}),
         requestedAt: FieldValue.serverTimestamp(),
         removedAt: bucket ? null : FieldValue.serverTimestamp(),
       };
@@ -167,7 +169,7 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
       transaction.set(attempt, record);
       if (!bucket) transaction.update(parent, fields);
       return bucket ?
-        {path, generation: selectedGeneration, attempt: attempt.id} : null;
+        {path, generation, attempt: attempt.id} : null;
     });
     if (!operation) return {};
     try {
@@ -177,8 +179,22 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
       });
     } catch (error) {
       if (Number(error.code) === 412) {
+        await db.runTransaction(async (transaction) => {
+          const current = await transaction.get(audit);
+          if (current.get("status") !== "PENDING" ||
+              current.get("attempt") !== operation.attempt) return;
+          const superseded = {
+            status: "SUPERSEDED",
+            supersededAt: FieldValue.serverTimestamp(),
+          };
+          transaction.update(audit, superseded);
+          const attemptRef = audit.collection("attempts")
+              .doc(operation.attempt);
+          transaction.update(attemptRef,
+              superseded);
+        });
         throw new HttpsError("failed-precondition",
-            "The image was replaced. The replacement was kept.");
+            "Image replaced. Reopen it to select the new version.");
       }
       logger.error("Image removal could not delete Storage object.", {
         imageId, error,

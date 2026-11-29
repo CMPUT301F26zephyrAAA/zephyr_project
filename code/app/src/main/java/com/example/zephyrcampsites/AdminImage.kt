@@ -14,6 +14,7 @@ data class AdminImage(
     val isCompressed: Boolean = false,
     val imageIndex: Int = -1,
     val uploadedAt: Date? = null,
+    val storageGeneration: String? = null,
 )
 
 internal enum class AdminImageTab(val label: String, private val type: String?) {

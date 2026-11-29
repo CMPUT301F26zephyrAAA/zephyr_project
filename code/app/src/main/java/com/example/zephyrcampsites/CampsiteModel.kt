@@ -82,20 +82,6 @@ class CampsiteModel(
         onFailure: (String) -> Unit
     ) {
         val nextId = (campsites.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1
-        val newCampsite = Campsite(nextId.toString())
-        newCampsite.ownerID = ownerId
-        newCampsite.name = name
-        newCampsite.location = location
-        newCampsite.description = description
-        newCampsite.maxOccupancy = maxOccupancy
-        newCampsite.pricePerNight = pricePerNight
-        newCampsite.tags = tags
-        newCampsite.rules = rules
-        newCampsite.toggle = toggle
-        newCampsite.geolocation = geolocation
-        newCampsite.bookingPeriodStart = startDate
-        newCampsite.bookingPeriodEnd = endDate
-
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 val compressedImages = withContext(Dispatchers.IO) {
@@ -107,11 +93,6 @@ class CampsiteModel(
                     }
                 }
 
-                newCampsite.compressedImages =
-                    compressedImages.toList()
-                val uploadedAt = Date()
-                newCampsite.imageUploadDates = compressedImages.associate { imageDigest(it) to uploadedAt }
-
                 val imageBytes = compressedImages.sumOf {
                     it.toByteArray(Charsets.UTF_8).size
                 }
@@ -120,14 +101,40 @@ class CampsiteModel(
                     "Images are too large for this campsite document."
                 }
 
-                connector.add(
-                    newCampsite,
-                    onSuccess = {
+                val reference = connector.db.document(nextId.toString())
+                val campsiteData = mapOf(
+                    "id" to reference.id,
+                    "ownerID" to ownerId,
+                    "name" to name,
+                    "location" to location,
+                    "description" to description,
+                    "maxOccupancy" to maxOccupancy,
+                    "pricePerNight" to pricePerNight,
+                    "tags" to tags,
+                    "rules" to rules,
+                    "toggle" to toggle,
+                    "geolocation" to geolocation,
+                    "bookingPeriodStart" to startDate,
+                    "bookingPeriodEnd" to endDate,
+                    "imagePath" to "",
+                    "promoImagePaths" to listOf(""),
+                    "rulesPolicies" to listOf(""),
+                    "rating" to emptyList<Int>(),
+                    "averageRating" to null,
+                    "compressedImages" to compressedImages,
+                    "imageUploadDates" to compressedImages.associate {
+                        imageDigest(it) to FieldValue.serverTimestamp()
+                    }
+                )
+
+                reference.set(campsiteData)
+                    .addOnSuccessListener {
                         notifyObservers(this@CampsiteModel)
                         onSuccess()
-                    },
-                    onFailure = onFailure
-                )
+                    }
+                    .addOnFailureListener { error ->
+                        onFailure(error.message ?: "Database operation failed.")
+                    }
 
             } catch (e: Exception) {
                 onFailure(
