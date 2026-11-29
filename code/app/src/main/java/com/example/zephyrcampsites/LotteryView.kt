@@ -1,3 +1,4 @@
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Displays lottery details and the forms for creating or editing a lottery.
 package com.example.zephyrcampsites
 
@@ -44,8 +45,10 @@ class LotteryView (
         campsiteId: String?,
         ownedCampsites: List<Campsite>,
         onLotteryCreated: (String) -> Unit,
-        onBackClick: () -> Unit
+        onBackClick: () -> Unit,
+        otherCampsites: List<Campsite>? = null
     ) {
+        var invitedIds by remember { mutableStateOf(emptyList<String>()) }
         var selectedIds by remember(campsiteId) { mutableStateOf(listOfNotNull(campsiteId)) }
         var publishing by remember { mutableStateOf(false) }
 
@@ -72,7 +75,7 @@ class LotteryView (
         ) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "CREATE LOTTERY",
+                text = if (otherCampsites == null) "CREATE LOTTERY" else "CREATE SHARED LOTTERY",
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.DarkGray
             )
@@ -95,6 +98,30 @@ class LotteryView (
                     )
                     Text(campsite.name)
                 }
+            }
+
+            if (otherCampsites != null) {
+                Text("Invite other owners by campsite")
+                if (otherCampsites.isEmpty()) {
+                    Text("No campsites from other owners are available to invite.")
+                }
+                otherCampsites.forEach { campsite ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = campsite.id in invitedIds,
+                            enabled = !publishing,
+                            onCheckedChange = { checked ->
+                                invitedIds = if (checked) {
+                                    invitedIds + campsite.id
+                                } else {
+                                    invitedIds - campsite.id
+                                }
+                            }
+                        )
+                        Text(campsite.name)
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             Text(
@@ -234,7 +261,8 @@ class LotteryView (
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Button(
-                    enabled = selectedIds.isNotEmpty() && !publishing,
+                    enabled = selectedIds.isNotEmpty() && !publishing &&
+                        (otherCampsites == null || invitedIds.isNotEmpty()),
                     onClick = {
                     try {
                         // Parse registration dates and times using a fixed format.
@@ -293,6 +321,7 @@ class LotteryView (
                                 // Use the selected campsite ID instead of a fixed test ID.
                                 lotteryName = lotteryName,
                                 campsiteIds = selectedIds,
+                                invitedCampsiteIds = invitedIds,
                                 registrationStart = start,
                                 registrationEnd = end,
                                 bookingStart = bookingStartTime,
@@ -360,7 +389,8 @@ class LotteryView (
         onBackClick: () -> Unit,
         onWaitlistClick: (() -> Unit)? = null,
         onNotifyClick: (() -> Unit)? = null,
-        campsiteNames: List<String> = emptyList()
+        campsiteNames: List<String> = emptyList(),
+        canManage: Boolean = true
     ) {
         val lottery = lotteryController.getLotteryById(lotteryId)
         var declinedEntrants by remember(lotteryId) {
@@ -375,7 +405,10 @@ class LotteryView (
             mutableStateOf("")
         }
 
-        LaunchedEffect(lotteryId) {
+        LaunchedEffect(lotteryId, canManage) {
+            if (!canManage) {
+                return@LaunchedEffect
+            }
             loadingDeclines = true
             declineError = ""
             // AI Citation [AI-28]
@@ -478,81 +511,89 @@ class LotteryView (
 
 
             Text(
-                text = "Status: Not available",
+                text = when {
+                    lottery.drawCompleted -> "Status: Winners drawn"
+                    lotteryFinished -> "Status: Closed"
+                    System.currentTimeMillis() < lottery.registrationStart ->
+                        "Status: Registration upcoming"
+                    else -> "Status: Registration open"
+                },
                 style = MaterialTheme.typography.bodyMedium
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            if (canManage) {
+                Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = "Progress:",
-                color = Color(0xFF2E8B75),
-                style = MaterialTheme.typography.titleMedium
-            )
+                Text(
+                    text = "Progress:",
+                    color = Color(0xFF2E8B75),
+                    style = MaterialTheme.typography.titleMedium
+                )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Text("Joined Waitlist: N/A")
-            Spacer(modifier = Modifier.height(8.dp))
+                Text("Joined Waitlist: N/A")
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Text("Selected: N/A")
-            Spacer(modifier = Modifier.height(8.dp))
+                Text("Selected: N/A")
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Text("Reserved: N/A")
-            Spacer(modifier = Modifier.height(8.dp))
+                Text("Reserved: N/A")
+                Spacer(modifier = Modifier.height(8.dp))
 
-            when {
-                loadingDeclines -> {
-                    Text("Declined: Loading...")
-                }
+                when {
+                    loadingDeclines -> {
+                        Text("Declined: Loading...")
+                    }
 
-                declineError.isNotEmpty() -> {
-                    Text(
-                        text = "Declined: Unable to load",
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                else -> {
-                    Text("Declined: ${declinedEntrants.size}")
-
-                    declinedEntrants.forEach { entrantId ->
+                    declineError.isNotEmpty() -> {
                         Text(
-                            text = "Declined entrant: $entrantId",
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Declined: Unable to load",
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
+
+                    else -> {
+                        Text("Declined: ${declinedEntrants.size}")
+
+                        declinedEntrants.forEach { entrantId ->
+                            Text(
+                                text = "Declined entrant: $entrantId",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
+                Spacer(modifier = Modifier.height(32.dp))
 
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    onClick = { onWaitlistClick?.invoke() },
-                    enabled = onWaitlistClick != null,
-                    modifier = Modifier.weight(1f)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("VIEW WAITLIST")
+                    Button(
+                        onClick = { onWaitlistClick?.invoke() },
+                        enabled = onWaitlistClick != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("VIEW WAITLIST")
+                    }
+
+                    // AI Citation [AI-39]
+                    // OpenAI, Codex, US 02.10.01 notify action, 2026-11-27. See the team AI Documentation Google Doc.
+                    Button(
+                        onClick = { onNotifyClick?.invoke() },
+                        enabled = onNotifyClick != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("NOTIFY ENTRANTS")
+                    }
                 }
 
-                // AI Citation [AI-39]
-                // OpenAI, Codex, US 02.10.01 notify action, 2026-11-27. See the team AI Documentation Google Doc.
-                Button(
-                    onClick = { onNotifyClick?.invoke() },
-                    enabled = onNotifyClick != null,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("NOTIFY ENTRANTS")
-                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             onEditClick?.let { edit ->
                 Spacer(modifier = Modifier.height(12.dp))

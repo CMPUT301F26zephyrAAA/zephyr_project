@@ -5,6 +5,7 @@
 // Verifies that a multi-campsite winner can book one campsite once and that
 // the booking updates availability, against confirmLotteryBooking and
 // listLotteryBookingAvailability on local emulators only.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
@@ -188,7 +189,10 @@ test("a confirmed stay shows as booked to the lottery's other winners",
     async () => {
       const {lotteryId, siteIds, bookingStart} =
         await seedWin([users.winner, users.otherWinner]);
-      const night = {lotteryId, start: bookingStart, end: bookingStart + day, numberOfGuests: 1};
+      const night = {
+        lotteryId, start: bookingStart, end: bookingStart + day,
+        numberOfGuests: 1,
+      };
 
       const booked = await call("confirmLotteryBooking", users.winner,
           await acknowledgedStay(users.winner, {

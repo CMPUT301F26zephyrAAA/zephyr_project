@@ -1,6 +1,8 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
-// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing,
+// available dates, reserve notifications, and downloadable reservations CSV.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Tests production callables with an in-memory transaction fixture.
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
@@ -87,13 +89,14 @@ function fixture() {
       return run;
     },
   };
+  let currentTime = 1;
   const handlers = sharedLotteryHandlers(db, {
-    now: () => 1,
+    now: () => currentTime,
     HttpsError: TestHttpsError,
     Timestamp: {fromMillis: timestamp},
     FieldValue: {serverTimestamp: () => 1},
   });
-  return {db, rows, ...handlers};
+  return {db, rows, ...handlers, setTime: (time) => currentTime = time};
 }
 
 const request = (uid, data) => ({auth: {uid}, data});
@@ -288,7 +291,8 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   assert.equal(saved.bookedPeriodStart.toMillis(), 30);
   assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, 1);
   assert.deepEqual(
-      (await f.confirmLotteryBooking(request("a", stay))).reservationId, reservationId,
+      (await f.confirmLotteryBooking(request("a", stay))).reservationId,
+      reservationId,
   );
   await assert.rejects(
       f.confirmLotteryBooking(
@@ -633,4 +637,100 @@ test("revocation cancels active records and notifies entrants", async () => {
   }
   const lotteryNotice = notices.find((notice) => notice.lotteryId === "active");
   assert.match(lotteryNotice.message, /No draw will take place/);
+});
+
+// OpenAI Codex, US 02.04.08 invitation regression tests, 2026-11-29.
+/** Creates a shared lottery with one invited campsite.
+ * @param {Object} f Test fixture.
+ * @return {Promise<string>} Saved invitation ID.
+ */
+async function createCrossOwnerLottery(f) {
+  f.rows["accounts/auth_other"] = {};
+  f.rows["campsite/3"].bookingPeriodStart = timestamp(30);
+  f.rows["campsite/3"].bookingPeriodEnd = timestamp(100);
+  await f.saveLotterySettings(request("owner", {
+    ...settings, invitedCampsiteIds: ["3"],
+  }));
+  const [invitation] = await f.listSharedLotteryInvitations(request("other"));
+  return invitation.invitationId;
+}
+
+test("only the invitee can see and accept a campsite", async () => {
+  const f = fixture();
+  const invitationId = await createCrossOwnerLottery(f);
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2"]);
+  assert.deepEqual(await f.listSharedLotteryInvitations(request("owner")), []);
+  await assert.rejects(f.respondToSharedLotteryInvitation(request("owner", {
+    invitationId, accept: true,
+  })), {code: "permission-denied"});
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await f.respondToSharedLotteryInvitation(request("other", {
+      invitationId, accept: true,
+    }));
+  }
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2", "3"]);
+  assert.equal(f.rows["lottery/shared"].campsiteId, "1");
+  assert.equal(f.rows["lottery/shared"].registrationEnd, 20);
+  const [invitation] = await f.listSharedLotteryInvitations(request("other"));
+  assert.equal(invitation.status, "ACCEPTED");
+});
+
+test("declining leaves the campsite out of the lottery", async () => {
+  const f = fixture();
+  const invitationId = await createCrossOwnerLottery(f);
+  await f.respondToSharedLotteryInvitation(request("other", {
+    invitationId, accept: false,
+  }));
+  const [invitation] = await f.listSharedLotteryInvitations(request("other"));
+  assert.equal(invitation.status, "DECLINED");
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2"]);
+  await assert.rejects(f.respondToSharedLotteryInvitation(request("other", {
+    invitationId, accept: true,
+  })), {code: "failed-precondition"});
+});
+
+test("publishing rejects campsites whose dates are unavailable", async () => {
+  const f = fixture();
+  f.rows["accounts/auth_other"] = {};
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...settings, invitedCampsiteIds: ["3"],
+  })), {code: "failed-precondition"});
+  assert.equal(f.rows["lottery/shared"], undefined);
+  assert.deepEqual(await f.listSharedLotteryInvitations(request("other")), []);
+});
+
+test("acceptance rechecks overlapping lotteries and reservations", async () => {
+  const f = fixture();
+  const invitationId = await createCrossOwnerLottery(f);
+  const accept = () => f.respondToSharedLotteryInvitation(request("other", {
+    invitationId, accept: true,
+  }));
+  f.rows["lottery/conflict"] = {
+    campsiteId: "3", bookingStart: 60, bookingEnd: 80,
+  };
+  await assert.rejects(accept(), {code: "already-exists"});
+  delete f.rows["lottery/conflict"];
+  f.rows["reservation/conflict"] = {
+    campsiteId: "3", bookedPeriodStart: timestamp(35),
+    bookedPeriodEnd: timestamp(36), cancelled: false,
+  };
+  await assert.rejects(accept(), {code: "failed-precondition"});
+  f.rows["reservation/conflict"].cancelled = true;
+  await accept();
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2", "3"]);
+});
+
+test("registration start expires invitations and locks dates", async () => {
+  const f = fixture();
+  const invitationId = await createCrossOwnerLottery(f);
+  await assert.rejects(f.saveLotterySettings(request("owner", {
+    ...settings, create: false, registrationEnd: 22,
+  })), {code: "failed-precondition"});
+  f.setTime(10);
+  const [invitation] = await f.listSharedLotteryInvitations(request("other"));
+  assert.equal(invitation.status, "EXPIRED");
+  await assert.rejects(f.respondToSharedLotteryInvitation(request("other", {
+    invitationId, accept: true,
+  })), {code: "failed-precondition"});
+  assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2"]);
 });

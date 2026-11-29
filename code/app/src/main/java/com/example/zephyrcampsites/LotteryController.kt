@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 // Anthropic, Claude Code assisted with KDoc for the
 // lottery create, update, and lookup methods.
 // AI usage and citation documented in the team AI Documentation.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 /**
  * Handles actions related to campsite lotteries.
  */
@@ -22,6 +23,7 @@ class LotteryController(
      * @param bookingEnd Booking period end in epoch milliseconds.
      * @param numberOfWinners Number of winners to draw.
      * @param waitlistCapacity Maximum entrants, or null for no limit.
+     * @param invitedCampsiteIds Sites whose owners must accept before they join.
      * @param onSuccess Called with the lottery ID after Firebase saves it.
      * @param onFailure Called if the save fails.
      * @return ID of the new lottery.
@@ -37,7 +39,8 @@ class LotteryController(
         numberOfWinners: Int,
         waitlistCapacity: Int?,
         onSuccess: (String) -> Unit,
-        onFailure: (Exception) -> Unit
+        onFailure: (Exception) -> Unit,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String {
         return lotteryModel.createLottery(
             lotteryName = lotteryName,
@@ -49,7 +52,8 @@ class LotteryController(
             numberOfWinners = numberOfWinners,
             waitlistCapacity = waitlistCapacity,
             onSuccess = onSuccess,
-            onFailure = onFailure
+            onFailure = onFailure,
+            invitedCampsiteIds = invitedCampsiteIds
         )
     }
 

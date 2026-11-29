@@ -6,6 +6,7 @@
 // Saves run in one Admin SDK transaction, so the overlap query and the
 // write happen together, and the edit cutoff uses the server's clock.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 
@@ -242,6 +243,11 @@ module.exports = (db) => {
       const lottery = await transaction.get(lotteryRef);
       if (!lottery.exists) {
         throw new HttpsError("not-found", "Lottery not found.");
+      }
+      if (lottery.get("crossOwner") === true) {
+        throw new HttpsError(
+            "failed-precondition", "Cross-owner lottery settings are fixed.",
+        );
       }
       const campsiteIds = [...new Set(participatingSites(lottery))];
       for (const campsiteId of campsiteIds) {

@@ -1,3 +1,4 @@
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Renders an owner-only monthly calendar of confirmed campsite bookings.
 package com.example.zephyrcampsites
 
@@ -361,9 +362,11 @@ internal fun OwnerBookingCalendarView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onRefresh, enabled = !isRefreshing) {
-                Text(if (isRefreshing) "Updating…" else "Refresh")
-            }
+            LotteryListAction(
+                label = if (isRefreshing) "Updating…" else "Refresh",
+                onClick = onRefresh,
+                enabled = !isRefreshing
+            )
         }
 
         if (!hasLoadedBookings) {
