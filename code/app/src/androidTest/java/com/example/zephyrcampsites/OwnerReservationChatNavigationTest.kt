@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -250,8 +251,37 @@ class OwnerReservationChatNavigationTest {
         cancelThroughMyTrips(
             notificationsEnabled = true,
             bookingTimeZone = "America/Edmonton",
-            reconnectAfterFailedRead = true
+            reconnect = CancellationReconnect.RECOVER
         )
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Covers manual retry and an original request that finishes late.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /** Run with the cancellation response proxy in drop-first mode and cancellationRetry=true. */
+    @Test
+    fun reconnectAllowsManualRetryWhenTheOriginalCancellationNeverCommits() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationRetry") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnect = CancellationReconnect.RETRY
+        )
+    }
+
+    /** Run with the cancellation response proxy in drop-first mode and cancellationLateCommit=true. */
+    @Test
+    fun reconnectStillShowsTheOriginalCancellationIfItCommitsAfterRetryIsEnabled() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationLateCommit") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnect = CancellationReconnect.LATE_COMMIT
+        )
+    }
+
+    private enum class CancellationReconnect {
+        RECOVER, RETRY, LATE_COMMIT
     }
 
     /** Verifies the receipt against the committed reservation and the entrant's preference. */
@@ -259,7 +289,7 @@ class OwnerReservationChatNavigationTest {
         notificationsEnabled: Boolean,
         bookingTimeZone: String?,
         notificationPermissionGranted: Boolean = true,
-        reconnectAfterFailedRead: Boolean = false
+        reconnect: CancellationReconnect? = null
     ) {
         val app = emulatorApp()
         val auth = FirebaseAuth.getInstance(app)
@@ -345,16 +375,34 @@ class OwnerReservationChatNavigationTest {
                 assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
                 compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
                 compose.onNodeWithTag("cancelReservationButton").performClick()
-                if (reconnectAfterFailedRead) {
+                if (reconnect != null) {
                     await(firestore.disableNetwork())
                 }
                 compose.onNodeWithText("Cancel reservation").performClick()
-                if (reconnectAfterFailedRead) {
+                if (reconnect != null) {
                     waitFor("Waiting for Firebase to confirm the cancellation.")
                     compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
                     compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
                     assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
                     await(firestore.enableNetwork())
+                }
+                if (reconnect == CancellationReconnect.RETRY || reconnect == CancellationReconnect.LATE_COMMIT) {
+                    compose.waitUntil(15_000) {
+                        compose.onAllNodesWithTag("cancelReservationButton").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithText("Waiting for Firebase to confirm the cancellation.")
+                        .assertDoesNotExist()
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
+                    if (reconnect == CancellationReconnect.RETRY) {
+                        compose.onNodeWithTag("cancelReservationButton").performClick()
+                        compose.onNodeWithText("Cancel reservation").performClick()
+                    } else {
+                        // Finish the original request after the listener has enabled retry.
+                        await(functions.getHttpsCallable("cancelEntrantReservation").call(
+                            mapOf("reservationId" to cancelledBooking)
+                        ))
+                    }
                 }
                 waitFor("CANCELLATION CONFIRMED")
                 compose.onNodeWithText(
@@ -398,7 +446,7 @@ class OwnerReservationChatNavigationTest {
                 compose.waitUntil(5_000) {
                     notificationManager.activeNotifications.none { it.tag == cancellationTag }
                 }
-                if (reconnectAfterFailedRead) {
+                if (reconnect != null) {
                     await(firestore.disableNetwork())
                     await(firestore.enableNetwork())
                     await(reservation.get(Source.SERVER))
@@ -420,7 +468,7 @@ class OwnerReservationChatNavigationTest {
         } finally {
             TimeZone.setDefault(previousTimeZone)
             notificationManager.cancel(cancellationTag, 0)
-            if (reconnectAfterFailedRead) {
+            if (reconnect != null) {
                 await(firestore.enableNetwork())
             }
         }

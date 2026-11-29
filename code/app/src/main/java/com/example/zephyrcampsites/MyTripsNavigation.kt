@@ -70,8 +70,8 @@ fun MyTripsNavigation(
     val pendingPreferences = remember(context) {
         context.getSharedPreferences(PENDING_CANCELLATIONS_PREFERENCES, Context.MODE_PRIVATE)
     }
-    var pendingCancellationIds by remember(accountId, pendingPreferences) {
-        mutableStateOf(pendingPreferences.getStringSet(accountId, emptySet()).orEmpty().toSet())
+    var pendingCancellationVersions by remember(accountId, pendingPreferences) {
+        mutableStateOf(pendingPreferences.getStringSet(accountId, emptySet()).orEmpty().associateWith { 0 })
     }
     var selectedTab by rememberSaveable(accountId) {
         mutableIntStateOf(MY_TRIPS_LOTTERIES_TAB)
@@ -92,6 +92,7 @@ fun MyTripsNavigation(
     var serverReservations by remember(accountId) {
         mutableStateOf(emptyList<ReservedUser>())
     }
+    var serverSnapshotVersion by remember(accountId) { mutableIntStateOf(0) }
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var retry by remember(accountId) { mutableIntStateOf(0) }
 
@@ -105,6 +106,7 @@ fun MyTripsNavigation(
             onSuccess = { result ->
                 if (requestActive) {
                     serverReservations = result
+                    serverSnapshotVersion++
                     reservations = result
                     error = null
                 }
@@ -129,9 +131,14 @@ fun MyTripsNavigation(
         }
     }
 
-    fun savePendingCancellations(ids: Set<String>) {
-        pendingCancellationIds = ids
-        pendingPreferences.edit().putStringSet(accountId, ids).apply()
+    fun savePendingCancellations(versions: Map<String, Int>) {
+        pendingCancellationVersions = versions
+        pendingPreferences.edit().putStringSet(accountId, versions.keys.toSet()).apply()
+    }
+
+    fun isCancellationPending(reservationId: String): Boolean {
+        val versionAtRequest = pendingCancellationVersions[reservationId] ?: return false
+        return serverSnapshotVersion <= versionAtRequest
     }
 
     fun showCancellationReceipt(cancelled: ReservedUser) {
@@ -141,28 +148,40 @@ fun MyTripsNavigation(
         selectedReservationId = cancelled.id
         selectedTab = MY_TRIPS_PAST_TAB
         page = ReservationPage.DETAILS
+        showCancelDialog = false
         cancellationReceipt = receipt
         notifyCancellation(receipt)
     }
 
     // AI Citation [AI-57]
-    // OpenAI, Codex, US 01.07.02, 2026-11-29. Resolves pending cancellations from server snapshots.
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Resolves pending cancellations and enables safe retries.
     // See Bhav's entry in the team's AI Documentation Google Doc.
     LaunchedEffect(
-        serverReservations, pendingCancellationIds, cancellationReceipt,
-        cancellationInProgress, showCancelDialog
+        serverSnapshotVersion, pendingCancellationVersions, cancellationReceipt,
+        cancellationInProgress, showCancelDialog, selectedReservationId
     ) {
-        if (pendingCancellationIds.isEmpty() || cancellationReceipt != null ||
-            cancellationInProgress || showCancelDialog
-        ) {
+        if (pendingCancellationVersions.isEmpty()) {
             return@LaunchedEffect
         }
-        val confirmed = serverReservations.firstOrNull { reservation ->
-            reservation.id in pendingCancellationIds && reservation.entrantCancellationTime(accountId) != null
+
+        val byId = serverReservations.associateBy { it.id }
+        // A fresh open booking enables a manual retry. Keep watching it because
+        // the original request may commit after this snapshot.
+        val remaining = pendingCancellationVersions.filter { (id, versionAtRequest) ->
+            val reservation = byId[id]
+            serverSnapshotVersion <= versionAtRequest ||
+                (reservation != null &&
+                    (!reservation.isClosed() || reservation.entrantCancellationTime(accountId) != null))
         }
-        if (confirmed != null) {
-            savePendingCancellations(pendingCancellationIds - confirmed.id)
+        val confirmed = serverReservations.firstOrNull { reservation ->
+            reservation.id in remaining && reservation.entrantCancellationTime(accountId) != null &&
+                (!showCancelDialog || reservation.id == selectedReservationId)
+        }
+        if (confirmed != null && cancellationReceipt == null && !cancellationInProgress) {
+            savePendingCancellations(remaining - confirmed.id)
             showCancellationReceipt(confirmed)
+        } else if (remaining != pendingCancellationVersions) {
+            savePendingCancellations(remaining)
         }
     }
 
@@ -241,7 +260,7 @@ fun MyTripsNavigation(
 
     if (selected != null) {
         val campsite = campsiteForId(selected.campsiteId)
-        val cancellationPending = selected.id in pendingCancellationIds
+        val cancellationPending = isCancellationPending(selected.id)
         val canCancel = !cancellationPending && canCancelReservation(selected, now)
         ReservationDetailsView(
             reservation = selected,
@@ -278,9 +297,10 @@ fun MyTripsNavigation(
                 error = cancellationError,
                 onDismiss = { showCancelDialog = false },
                 onConfirm = confirm@{
-                    if (!canCancel || cancellationInProgress || selected.id in pendingCancellationIds) {
+                    if (!canCancel || cancellationInProgress || isCancellationPending(selected.id)) {
                         return@confirm
                     }
+                    val versionAtRequest = serverSnapshotVersion
                     cancellationInProgress = true
                     cancellationError = null
                     reservationsController.cancelEntrantReservation(
@@ -296,10 +316,13 @@ fun MyTripsNavigation(
                             }
                             cancellationInProgress = false
                             showCancelDialog = false
+                            if (cancelled.id in pendingCancellationVersions) {
+                                savePendingCancellations(pendingCancellationVersions - cancelled.id)
+                            }
                             showCancellationReceipt(cancelled)
                         },
                         onVerificationPending = {
-                            savePendingCancellations(pendingCancellationIds + selected.id)
+                            savePendingCancellations(pendingCancellationVersions + (selected.id to versionAtRequest))
                             cancellationInProgress = false
                             showCancelDialog = false
                         },
