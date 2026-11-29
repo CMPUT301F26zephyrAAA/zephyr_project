@@ -3,7 +3,7 @@
 // AI usage and citation documented in the GitHub Wiki.
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {selectWinners} = require("../index");
+const {selectWinners, notSelectedMessage} = require("../index");
 
 /**
  * Creates sample lottery entrants.
@@ -118,4 +118,37 @@ test("handles a single eligible entrant", () => {
 
   assert.deepEqual(winners, entrants);
   assert.deepEqual(backups, []);
+});
+
+// AI Citation [AI-44]
+// Anthropic, Claude Code assisted with the not-selected message test.
+// AI usage and citation documented in the team AI Documentation.
+test("names the lottery and every campsite in the not-selected message",
+    () => {
+      assert.equal(
+          notSelectedMessage("Spring Draw", ["Lakeview"]),
+          "You were not selected in the \"Spring Draw\" lottery for " +
+          "Lakeview. You are on the backup list in case a spot opens up.",
+      );
+      assert.match(
+          notSelectedMessage("Spring Draw", ["A", "B"]), / for A and B\. /);
+      assert.match(
+          notSelectedMessage("Spring Draw", ["A", "B", "C"]),
+          / for A, B, and C\. /);
+      assert.match(
+          notSelectedMessage("Spring Draw", []), / for your campsite\. /);
+    });
+
+test("shortens long names and counts campsites past the first three", () => {
+  const message = notSelectedMessage("L".repeat(5000), [
+    "A".repeat(5000), "Pine Ridge", "Aspen Grove", "Birch Bay", "Cedar Cove",
+  ]);
+  assert.match(message, new RegExp(`"${"L".repeat(199)}…" lottery`));
+  assert.match(message, new RegExp(` for ${"A".repeat(99)}…, Pine Ridge, ` +
+      "Aspen Grove, and 2 more campsites\\. "));
+  assert.ok(message.length < 1000, `message has ${message.length} characters`);
+  assert.match(
+      notSelectedMessage("Spring Draw", ["A", "B", "C", "D"]),
+      / for A, B, C, and 1 more campsite\. /,
+  );
 });

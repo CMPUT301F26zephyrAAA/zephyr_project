@@ -398,9 +398,13 @@ class CampsiteDetailView {
                 )
             }
         }
+        // AI Citation [AI-44] Anthropic, Claude Code, refreshing the draw result. See the AI Documentation.
+        // Reloads the entrant's result when the draw finishes while this page is open.
         LaunchedEffect(
             showEntrantActions,
             lottery?.id,
+            lottery?.drawStatus,
+            lottery?.drawCompleted,
             accountId,
             reservationOfferController
         ) {
