@@ -206,9 +206,14 @@ test("late registration skips offers already used by the winner", async (t) => {
   const booked = await createOffer(doc, profile, "booked");
   const owner = doc("accounts", "auth_owner");
   await owner.set({id: owner.id, userType: ["owner"]});
-  await booked.site.update({ownerID: owner.id});
+  await booked.site.update({ownerID: owner.id, pricePerNight: 65.25});
   const legacy = await createOffer(doc, profile, "legacy");
   const unused = await createOffer(doc, profile, "unused");
+  const day = 24 * 60 * 60 * 1000;
+  const start = Math.ceil(Date.now() / day) * day + day;
+  const end = start + day;
+  await Promise.all([booked, legacy].map(({lottery}) =>
+    lottery.update({bookingEnd: end})));
   const messages = [];
   const {registerLotteryPushToken: register, sendLotteryWinnerPush: send} =
     lotteryWinnerPushHandlers(db, {send: async (message) => {
@@ -221,8 +226,6 @@ test("late registration skips offers already used by the winner", async (t) => {
   assert.equal((await token.get()).get("pendingWins").length, 3);
 
   const auth = {uid: profile.id.slice("auth_".length)};
-  const start = Date.now() + 300000;
-  const end = start + 1800000;
   const entry = db.collection("waitingList")
       .doc(booked.lottery.id + "_" + profile.id);
   const lock = db.collection("lotteryBookingLocks").doc(booked.site.id);
@@ -239,7 +242,8 @@ test("late registration skips offers already used by the winner", async (t) => {
   const {reservationId} = await confirmLotteryBooking({
     auth,
     data: {
-      ...booking, start, end, rulesAccepted: true, rulesVersion: rules.version,
+      ...booking, start, end, bookingTimeZone: "UTC",
+      rulesAccepted: true, rulesVersion: rules.version,
     },
   });
   const reservation = db.collection("reservation").doc(reservationId);

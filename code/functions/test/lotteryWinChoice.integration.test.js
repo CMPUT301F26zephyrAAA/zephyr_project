@@ -57,7 +57,7 @@ before(async () => {
  */
 async function seedWin(winners) {
   const now = Date.now();
-  const bookingStart = now + day;
+  const bookingStart = Math.ceil(now / day) * day + day;
   const bookingEnd = now + 6 * day;
   const siteIds = [];
   for (let i = 0; i < 3; i++) {
@@ -67,6 +67,7 @@ async function seedWin(winners) {
       id,
       name: `Site ${i}`,
       rules: `Quiet hours at Site ${i} start at 10 pm.`,
+      pricePerNight: 65.25,
       ownerID: users.owner.accountId,
       bookingPeriodStart: new Date(now),
       bookingPeriodEnd: new Date(now + 30 * day),
@@ -146,7 +147,8 @@ async function acknowledgedSite(user, lotteryId, campsiteId) {
   const {result} = await call("listLotteryBookingAvailability", user, {
     lotteryId, campsiteId,
   });
-  return {campsiteId, rulesAccepted: true, rulesVersion: result.rules.version};
+  return {campsiteId, bookingTimeZone: "UTC", rulesAccepted: true,
+    rulesVersion: result.rules.version};
 }
 
 test("a winner books one campsite and cannot book a second", async () => {

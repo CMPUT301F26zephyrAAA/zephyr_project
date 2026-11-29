@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
 const {initializeApp} = require("firebase-admin/app");
-const {getFirestore} = require("firebase-admin/firestore");
+const {FieldValue, getFirestore} = require("firebase-admin/firestore");
 
 const projectId = "demo-zephyr-booking";
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099";
@@ -23,6 +23,7 @@ const app = initializeApp({projectId});
 const db = getFirestore(app);
 const hour = 3600000;
 const day = 24 * hour;
+const nextUtcMidnight = () => Math.ceil(Date.now() / day) * day;
 const users = {};
 
 before(async () => {
@@ -58,6 +59,7 @@ async function campsite() {
   await db.doc(`campsite/${id}`).set({
     id,
     ownerID: users.owner.accountId,
+    pricePerNight: 65.25,
     bookingPeriodStart: new Date(Date.now() - day),
     bookingPeriodEnd: new Date(Date.now() + 30 * day),
   });
@@ -324,9 +326,12 @@ test("locks dates by server time after registration starts", async () => {
 // See the team AI Documentation Google Doc.
 test("winner booking requires current rules and valid dates", async () => {
   const site = await campsite();
+  const bookingStart = nextUtcMidnight() + day;
   const values = settings({
     registrationStart: Date.now() - 2 * hour,
     registrationEnd: Date.now() - hour,
+    bookingStart,
+    bookingEnd: bookingStart + 3 * day,
   });
   const lotteryId = await seed({
     campsiteId: site,
@@ -367,13 +372,13 @@ test("winner booking requires current rules and valid dates", async () => {
   assert.notEqual(rules.version, original.version);
   const reserve = (start, end, acknowledgment = {}) =>
     call("confirmLotteryBooking", winner, {
-      ...offer, start, end, ...acknowledgment,
+      ...offer, start, end, bookingTimeZone: "UTC", ...acknowledgment,
     });
   const acknowledgment = {rulesAccepted: true, rulesVersion: rules.version};
   const before = await reserve(values.bookingStart - day,
-      values.bookingStart + hour, acknowledgment);
+      values.bookingStart + day, acknowledgment);
   assert.ok(before.error, "reservation starting before the period accepted");
-  const after = await reserve(values.bookingEnd - hour,
+  const after = await reserve(values.bookingEnd - day,
       values.bookingEnd + day, acknowledgment);
   assert.ok(after.error, "reservation ending after the period accepted");
   const start = values.bookingStart;
@@ -444,11 +449,12 @@ test("confirms every booking and only notifies opted-in winners", async () => {
   const optedOut = db.doc(`accounts/${outsider.accountId}`);
   await optedOut.update({notificationsEnabled: false});
   const now = Date.now();
+  const firstDay = nextUtcMidnight();
   const lotteryId = await seed({
     campsiteId: site, campsiteIds: [site], drawCompleted: true,
     drawStatus: "COMPLETED", registrationStart: now - 2 * day,
-    registrationEnd: now - day, bookingStart: now + day,
-    bookingEnd: now + 8 * day,
+    registrationEnd: now - day, bookingStart: firstDay + day,
+    bookingEnd: firstDay + 8 * day,
   });
   await db.doc(`lotteryDrawResults/${lotteryId}`).set({
     winnerIds: [winner.accountId, outsider.accountId], declinedIds: [],
@@ -464,8 +470,8 @@ test("confirms every booking and only notifies opted-in winners", async () => {
     });
   const {rules} = (await availability(winner)).result;
   const stay = {
-    lotteryId, campsiteId: site, start: now + 2 * day, end: now + 4 * day,
-    numberOfGuests: 3, bookingTimeZone: "America/Edmonton",
+    lotteryId, campsiteId: site, start: firstDay + 2 * day,
+    end: firstDay + 4 * day, numberOfGuests: 3, bookingTimeZone: "UTC",
     rulesAccepted: true, rulesVersion: rules.version,
   };
   const reserve = (entrant, data = stay) =>
@@ -489,7 +495,7 @@ test("confirms every booking and only notifies opted-in winners", async () => {
       reservationId: confirmed.result?.reservationId,
       campsiteName: "Whispering Pines", start: stay.start, end: stay.end,
       numberOfGuests: 3, totalPriceCents: 13050,
-      bookingTimeZone: "America/Edmonton", cancelled: false,
+      bookingTimeZone: "UTC", cancelled: false,
     });
     const savedPath = `reservation/${confirmed.result.reservationId}`;
     const saved = await db.doc(savedPath).get();
@@ -520,7 +526,8 @@ test("confirms every booking and only notifies opted-in winners", async () => {
 
     const updated = (await availability(outsider)).result.rules;
     const second = await reserve(outsider, {
-      ...stay, start: now + 5 * day, end: now + 6 * day, numberOfGuests: 2,
+      ...stay, start: firstDay + 5 * day, end: firstDay + 6 * day,
+      numberOfGuests: 2,
       rulesVersion: updated.version,
     });
     assert.equal(second.result.numberOfGuests, 2);
@@ -533,6 +540,62 @@ test("confirms every booking and only notifies opted-in winners", async () => {
     await optedOut.update({notificationsEnabled: true});
   }
 });
+
+// AI Citation [AI-54]. Exercises invalid price and date inputs on Firebase.
+// See Bhav's entry in the team AI Documentation Google Doc.
+test("rejects invalid prices and dates before committing a new reservation",
+    async () => {
+      const site = await campsite();
+      const siteRef = db.doc(`campsite/${site}`);
+      const winner = users.winner;
+      const start = nextUtcMidnight() + day;
+      const end = start + day;
+      const lotteryId = await seed({
+        campsiteId: site, drawCompleted: true, drawStatus: "COMPLETED",
+        registrationStart: start - 6 * day, registrationEnd: start - 3 * day,
+        bookingStart: start - day, bookingEnd: end + day,
+      });
+      await Promise.all([
+        db.doc(`waitingList/${lotteryId}_${winner.accountId}`).set({
+          lotteryId, accountId: winner.accountId, drawStatus: "WINNER",
+        }),
+        db.doc(`lotteryDrawResults/${lotteryId}`).set({
+          winnerIds: [winner.accountId], declinedIds: [],
+        }),
+      ]);
+      const offer = {lotteryId, campsiteId: site};
+      const {result} = await call("listLotteryBookingAvailability", winner,
+          offer);
+      const stay = {...offer, start, end, bookingTimeZone: "UTC",
+        rulesAccepted: true, rulesVersion: result.rules.version,
+        numberOfGuests: 1};
+      const reserve = (overrides) =>
+        call("confirmLotteryBooking", winner, {...stay, ...overrides});
+
+      for (const change of [{start: start + 1}, {end: end + hour},
+        {bookingTimeZone: "America/Edmonton"}, {bookingTimeZone: undefined},
+        {bookingTimeZone: "Invalid/Zone"}]) {
+        assert.equal((await reserve(change)).error?.status, "INVALID_ARGUMENT");
+      }
+      for (const pricePerNight of [
+        FieldValue.delete(), null, -1, "65.25", NaN, Infinity,
+        Number.MAX_SAFE_INTEGER,
+      ]) {
+        await siteRef.update({pricePerNight});
+        assert.equal((await reserve()).error?.status, "FAILED_PRECONDITION");
+      }
+      const bookings = db.collection("reservation")
+          .where("lotteryId", "==", lotteryId);
+      assert.equal((await bookings.get()).size, 0);
+      assert.equal((await db.doc(`lottery/${lotteryId}`).get())
+          .get("availabilityUpdatedAt"), undefined);
+
+      await siteRef.update({pricePerNight: 0});
+      const saved = (await reserve()).result;
+      assert.equal(saved.totalPriceCents, 0);
+      assert.deepEqual((await reserve()).result, saved);
+      assert.equal((await bookings.get()).size, 1);
+    });
 
 // AI Citation [AI-55] (Bhav Saluja). Verifies the profile deletion follow-up.
 // See the team AI Documentation Google Doc.

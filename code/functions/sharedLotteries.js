@@ -8,6 +8,7 @@ const {notificationsEnabled} = require("./lotteryNotifications");
 const {reservationConfirmation} = require("./reservationConfirmation");
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_FIRESTORE_MILLIS = 253402300799999;
 
 const validId = (value) => typeof value === "string" &&
   /^[^/]{1,128}$/.test(value) && !/^(__.*__|\.{1,2})$/.test(value);
@@ -50,6 +51,46 @@ function bookingRules(site) {
   const version = createHash("sha256")
       .update(JSON.stringify([site.id, text])).digest("hex");
   return {text, version};
+}
+
+// AI Citation [AI-54]. Counts consecutive local calendar dates for the quote.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/**
+ * Counts calendar nights when both timestamps start a day in the picker zone.
+ * @param {number} start Check-in epoch milliseconds.
+ * @param {number} end Checkout epoch milliseconds.
+ * @param {string} timeZone Zone ID sent by the booking picker.
+ * @return {number} Number of nights, or zero for invalid dates or zone.
+ */
+function calendarNights(start, end, timeZone) {
+  if (typeof timeZone !== "string" || !timeZone || timeZone.length > 100) {
+    return 0;
+  }
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timeZone.replace(/^GMT(?=[+-])/, ""),
+      calendar: "iso8601",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return 0;
+  }
+  // Check for the first instant of each local date, including midnight skips.
+  if (formatter.format(start) === formatter.format(start - 1) ||
+      formatter.format(end) === formatter.format(end - 1)) {
+    return 0;
+  }
+  const utcDayFor = (millis) => {
+    const dateParts = Object.fromEntries(formatter.formatToParts(millis)
+        .map(({type, value}) => [type, value]));
+    const date = new Date(0);
+    date.setUTCFullYear(dateParts.year, dateParts.month - 1, dateParts.day);
+    return date.getTime();
+  };
+  return (utcDayFor(end) - utcDayFor(start)) / MILLIS_PER_DAY;
 }
 /**
  * Builds the shared lottery handlers.
@@ -292,24 +333,11 @@ function sharedLotteryHandlers(db, {
     const includeConfirmation = data.numberOfGuests !== undefined;
     if (!validId(lotteryId) || !validId(campsiteId) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-        start >= end) {
+        start < 0 || start >= end || end > MAX_FIRESTORE_MILLIS) {
       fail(
           "invalid-argument",
           "Select a campsite and valid check-in and checkout dates.",
       );
-    }
-    if (bookingTimeZone !== undefined) {
-      if (typeof bookingTimeZone !== "string" ||
-          !bookingTimeZone || bookingTimeZone.length > 100) {
-        fail("invalid-argument", "The booking time zone is invalid.");
-      }
-      try {
-        new Intl.DateTimeFormat("en-CA", {
-          timeZone: bookingTimeZone.replace(/^GMT(?=[+-])/, ""),
-        });
-      } catch {
-        fail("invalid-argument", "The booking time zone is invalid.");
-      }
     }
     return db.runTransaction(async (transaction) => {
       const account = await verifyAccount(transaction, request);
@@ -342,8 +370,8 @@ function sharedLotteryHandlers(db, {
       }
       if (existing.exists) {
         if (existing.get("campsiteId") === campsiteId &&
-            existing.get("bookedPeriodStart").toMillis() === start &&
-            existing.get("bookedPeriodEnd").toMillis() === end &&
+            existing.get("bookedPeriodStart")?.toMillis?.() === start &&
+            existing.get("bookedPeriodEnd")?.toMillis?.() === end &&
             existing.get("cancelled") === false && checkOnly !== true &&
             (!includeConfirmation ||
               existing.get("numberOfGuests") === undefined ||
@@ -361,6 +389,12 @@ function sharedLotteryHandlers(db, {
             "Choose a participating campsite and future dates within the " +
               "lottery period.",
         );
+      }
+
+      const nights = calendarNights(start, end, bookingTimeZone);
+      if (!Number.isInteger(nights) || nights < 1) {
+        fail("invalid-argument",
+            "Check-in and checkout must start a day in the booking time zone.");
       }
 
       if (await ownerRevoked(transaction, site.get("ownerID"))) {
@@ -418,14 +452,15 @@ function sharedLotteryHandlers(db, {
         fail("invalid-argument", `Enter between 1 and ${maxGuests} guests.`);
       }
 
-      // The picker uses local midnight boundaries. Rounding gives the number
-      // of calendar nights even when a daylight-saving change shifts an hour.
-      const nights = Math.max(1, Math.round((end - start) / MILLIS_PER_DAY));
       const nightlyPrice = site.get("pricePerNight");
-      const priceCents = Math.round(nightlyPrice * 100) * nights;
-      const hasPrice = Number.isFinite(nightlyPrice) && nightlyPrice >= 0 &&
-        Number.isSafeInteger(priceCents);
-      const totalPriceCents = hasPrice ? priceCents : null;
+      if (!Number.isFinite(nightlyPrice) || nightlyPrice < 0) {
+        fail("failed-precondition",
+            "This campsite needs a valid nightly price before you can book.");
+      }
+      const totalPriceCents = Math.round(nightlyPrice * 100) * nights;
+      if (!Number.isSafeInteger(totalPriceCents)) {
+        fail("failed-precondition", "The total price is out of range.");
+      }
 
       touchLocks(transaction, locks);
       // Entrants watch this public lottery document and immediately reload
@@ -439,7 +474,7 @@ function sharedLotteryHandlers(db, {
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
         numberOfGuests, totalPriceCents,
-        bookingTimeZone: bookingTimeZone ?? null,
+        bookingTimeZone,
         rulesAcknowledgment: {
           entrantId: accountId,
           reservationId,
@@ -465,7 +500,7 @@ function sharedLotteryHandlers(db, {
       }
       return includeConfirmation ?
         {reservationId, campsiteName, start, end, numberOfGuests,
-          totalPriceCents, bookingTimeZone: bookingTimeZone ?? null,
+          totalPriceCents, bookingTimeZone,
           cancelled: false} :
         {reservationId};
     });

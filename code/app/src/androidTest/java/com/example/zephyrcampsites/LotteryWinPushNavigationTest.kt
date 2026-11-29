@@ -78,6 +78,7 @@ class LotteryWinPushNavigationTest {
             name = "Whispering Pines"
             ownerID = account.id
             maxOccupancy = 4
+            pricePerNight = 65.25
             this.rules = rules
             bookingPeriodStart = Date(now)
             bookingPeriodEnd = Date(now + 10 * day)

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
+import com.google.firebase.firestore.ListenerRegistration
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +45,8 @@ class LotteryBookingPickerUiTest {
     // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
     // See the team AI Documentation Google Doc.
     @Test
+    // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
+    // See the team AI Documentation Google Doc.
     fun entrantCanSelectCheckoutBoundaryAndConfirmReservation() {
         val availability = mutableStateOf(
             LotteryBookingAvailability(
@@ -130,5 +133,171 @@ class LotteryBookingPickerUiTest {
 
         composeTestRule.onNodeWithTag("NoAvailableReservationDates").assertIsDisplayed()
         composeTestRule.onNodeWithText("Decline").assertIsDisplayed()
+    }
+
+    // AI Citation [AI-55] (Bhav Saluja). Exercises failures in the real booking dialog.
+    // See the team AI Documentation Google Doc.
+    @Test
+    fun acknowledgmentSaveFailureKeepsTheDialogOpenForASuccessfulRetry() {
+        val gateway = BookingGateway()
+        val message = "Could not save your reservation and rules acknowledgment. Try again."
+        gateway.saveError = message
+        var receipt: ReservationConfirmation? = null
+        openDialogAndSelectStay(gateway, onConfirmed = { receipt = it })
+
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.performScrollTo().assertIsEnabled().performClick()
+        composeTestRule.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ReservationDatePicker").assertIsDisplayed()
+        confirm.assertIsEnabled()
+        composeTestRule.runOnIdle {
+            assertEquals(null, receipt)
+            assertEquals(1, gateway.saveAttempts)
+            gateway.saveError = null
+        }
+        confirm.performScrollTo().performClick()
+        composeTestRule.runOnIdle {
+            assertEquals(2, gateway.saveAttempts)
+            assertEquals("saved-reservation", receipt?.reservationId)
+        }
+    }
+
+    @Test
+    fun refreshFailureBlocksConfirmationUntilRetrySucceeds() {
+        val gateway = BookingGateway()
+        openDialogAndSelectStay(gateway, onConfirmed = { error("No booking should be submitted") })
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.assertIsEnabled()
+
+        composeTestRule.runOnIdle {
+            gateway.refreshError = "Firebase is unavailable."
+            gateway.availabilityChanged()
+        }
+        composeTestRule.onNodeWithText("Could not refresh dates and campsite rules.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        confirm.assertIsNotEnabled()
+
+        composeTestRule.runOnIdle {
+            gateway.refreshError = null
+            gateway.holdRefresh = true
+        }
+        val retry = composeTestRule.onNodeWithText("Retry availability")
+        retry.performScrollTo().performClick()
+        retry.assertIsNotEnabled()
+        confirm.assertIsNotEnabled()
+        composeTestRule.runOnIdle { gateway.finishRefresh() }
+        retry.assertDoesNotExist()
+        confirm.assertIsEnabled()
+
+        composeTestRule.runOnIdle {
+            gateway.availability = gateway.availability.copy(
+                rules = CampsiteBookingRules("No open fires.", "v2")
+            )
+            gateway.availabilityChanged()
+        }
+        composeTestRule.onNodeWithText("No open fires.").performScrollTo().assertIsDisplayed()
+        confirm.assertIsNotEnabled()
+        composeTestRule.onNodeWithText(ACKNOWLEDGMENT).performScrollTo().assertIsOff().performClick()
+        confirm.assertIsEnabled()
+    }
+
+    private fun openDialogAndSelectStay(
+        gateway: BookingGateway,
+        onConfirmed: (ReservationConfirmation) -> Unit
+    ) {
+        composeTestRule.setContent {
+            ZephyrCampsitesTheme {
+                ReservationDateSelectionDialog(
+                    lottery = Lottery("lottery"),
+                    campsite = Campsite("1"),
+                    controller = gateway,
+                    otherCampsiteNames = emptyList(),
+                    onDismiss = { error("The booking dialog was dismissed") },
+                    onConfirmed = onConfirmed
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkIn}").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkout}").performScrollTo().performClick()
+        composeTestRule.onNodeWithText(ACKNOWLEDGMENT).performScrollTo().performClick()
+    }
+
+    private class BookingGateway : ReservationBookingGateway {
+        private val nextMonth = Calendar.getInstance().apply {
+            add(Calendar.MONTH, 1)
+        }
+        private val month = ReservationBookingMonth(nextMonth.get(Calendar.YEAR), nextMonth.get(Calendar.MONTH))
+        private val zone = TimeZone.getDefault()
+        val checkIn = LotteryBookingPickerController.dayStartMillis(month, 5, zone)
+        val checkout = LotteryBookingPickerController.dayStartMillis(month, 6, zone)
+        var availability = LotteryBookingAvailability(
+            checkIn,
+            LotteryBookingPickerController.dayStartMillis(month, 8, zone),
+            emptyList(),
+            CampsiteBookingRules("No generators.", "v1")
+        )
+        var refreshError: String? = null
+        var saveError: String? = null
+        var saveAttempts = 0
+        var holdRefresh = false
+        lateinit var availabilityChanged: () -> Unit
+        private lateinit var pendingRefresh: () -> Unit
+
+        override fun getBookingAvailability(
+            lotteryId: String,
+            campsiteId: String,
+            onSuccess: (LotteryBookingAvailability) -> Unit,
+            onError: (String) -> Unit
+        ) {
+            val error = refreshError
+            if (holdRefresh) {
+                pendingRefresh = { onSuccess(availability) }
+            } else if (error != null) {
+                onError(error)
+            } else {
+                onSuccess(availability)
+            }
+        }
+
+        override fun listenForBookingAvailabilityChanges(
+            lotteryId: String,
+            onChanged: () -> Unit,
+            onError: (String) -> Unit
+        ): ListenerRegistration? {
+            availabilityChanged = onChanged
+            return null
+        }
+
+        override fun confirmBooking(
+            lotteryId: String,
+            campsiteId: String,
+            start: Long,
+            end: Long,
+            numberOfGuests: Int,
+            bookingTimeZone: String,
+            rulesVersion: String,
+            onSuccess: (ReservationConfirmation) -> Unit,
+            onError: (message: String, rulesChanged: Boolean) -> Unit
+        ) {
+            saveAttempts++
+            val error = saveError
+            if (error != null) {
+                onError(error, false)
+            } else {
+                onSuccess(ReservationConfirmation(
+                    "saved-reservation", "Whispering Pines", start, end,
+                    numberOfGuests, 6525L, bookingTimeZone, cancelled = false
+                ))
+            }
+        }
+
+        fun finishRefresh() {
+            holdRefresh = false
+            pendingRefresh()
+        }
+    }
+
+    private companion object {
+        const val ACKNOWLEDGMENT = "I have read and agree to the campsite rules and policies."
     }
 }

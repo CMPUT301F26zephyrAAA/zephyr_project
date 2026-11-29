@@ -319,18 +319,19 @@ class LotteryWinChoiceTest {
      * @param campsiteId Campsite to book.
      */
     private fun book(campsiteId: String) {
-        val availability = await(functions.getHttpsCallable("listLotteryBookingAvailability")
-            .call(mapOf("lotteryId" to lotteryId, "campsiteId" to campsiteId))).data as Map<*, *>
+        val selectedSite = mapOf("lotteryId" to lotteryId, "campsiteId" to campsiteId)
+        val availability = await(
+            functions.getHttpsCallable("listLotteryBookingAvailability").call(selectedSite)
+        ).data as Map<*, *>
         val rules = availability["rules"] as Map<*, *>
         await(
             functions.getHttpsCallable("confirmLotteryBooking").call(
-                mapOf(
-                    "lotteryId" to lotteryId,
-                    "campsiteId" to campsiteId,
+                selectedSite + mapOf(
                     "start" to bookingStart,
                     "end" to bookingStart + DAY,
+                    "bookingTimeZone" to timeZone.id,
                     "rulesAccepted" to true,
-                    "rulesVersion" to checkNotNull(rules["version"])
+                    "rulesVersion" to (rules["version"] as String)
                 )
             )
         )

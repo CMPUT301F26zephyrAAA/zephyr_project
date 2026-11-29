@@ -9,6 +9,10 @@ import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.io.Serializable
+import java.util.TimeZone
+
+private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+private const val MAX_FIRESTORE_MILLIS = 253_402_300_799_999L
 
 // AI Citation [AI-54]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Decodes the saved confirmation.
@@ -25,7 +29,7 @@ import java.io.Serializable
  * @property bookingTimeZone Time zone used by the booking calendar, if recorded.
  * @property cancelled Current cancellation state of the saved reservation.
  */
-internal data class ReservationConfirmation(
+data class ReservationConfirmation(
     val reservationId: String,
     val campsiteName: String,
     val startMillis: Long,
@@ -41,18 +45,36 @@ internal data class ReservationConfirmation(
             val data = response as? Map<*, *> ?: return null
             val id = data["reservationId"] as? String ?: return null
             val name = data["campsiteName"] as? String ?: return null
-            val start = (data["start"] as? Number)?.toLong() ?: return null
-            val end = (data["end"] as? Number)?.toLong() ?: return null
+            val start = wholeNumber(data["start"], 0L..MAX_FIRESTORE_MILLIS) ?: return null
+            val end = wholeNumber(data["end"], 0L..MAX_FIRESTORE_MILLIS) ?: return null
             if (id.isBlank() || name.isBlank() || start >= end) {
                 return null
             }
-            return ReservationConfirmation(
-                id, name, start, end,
-                (data["numberOfGuests"] as? Number)?.toInt(),
-                (data["totalPriceCents"] as? Number)?.toLong(),
-                data["bookingTimeZone"] as? String,
-                data["cancelled"] == true
-            )
+            val rawGuests = data["numberOfGuests"]
+            val guests = wholeNumber(rawGuests, 1L..Int.MAX_VALUE.toLong())
+            val rawPrice = data["totalPriceCents"]
+            val price = wholeNumber(rawPrice, 0L..MAX_SAFE_INTEGER)
+            if ((rawGuests != null && guests == null) || (rawPrice != null && price == null)) {
+                return null
+            }
+            val zone = data["bookingTimeZone"]?.let { value ->
+                val zoneId = value as? String ?: return null
+                if (zoneId != "GMT" && TimeZone.getTimeZone(zoneId).id == "GMT") {
+                    return null
+                }
+                zoneId
+            }
+            val cancelled = data["cancelled"] ?: false
+            if (cancelled !is Boolean) {
+                return null
+            }
+            return ReservationConfirmation(id, name, start, end, guests?.toInt(), price, zone, cancelled)
+        }
+
+        private fun wholeNumber(value: Any?, range: LongRange): Long? {
+            val number = value as? Number ?: return null
+            val integer = number.toLong()
+            return integer.takeIf { it in range && it.toDouble() == number.toDouble() }
         }
     }
 }
