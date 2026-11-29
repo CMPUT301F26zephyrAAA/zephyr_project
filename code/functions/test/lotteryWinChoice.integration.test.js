@@ -5,6 +5,7 @@
 // Verifies that a multi-campsite winner can book one campsite once and that
 // the booking updates availability, against confirmLotteryBooking and
 // listLotteryBookingAvailability on local emulators only.
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");

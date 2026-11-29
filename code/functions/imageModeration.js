@@ -2,6 +2,7 @@
 // Handles authorized removal and audit logging for uploaded images.
 const {createHash} = require("node:crypto");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {hasAdminAccess} = require("./adminAccess");
 const {FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
@@ -94,7 +95,7 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
     if (!auth) {
       throw new HttpsError("unauthenticated", "Sign in to continue.");
     }
-    if (auth.token.admin !== true) {
+    if (!await hasAdminAccess(db, auth)) {
       throw new HttpsError(
           "permission-denied", "Administrator access required.");
     }

@@ -6,6 +6,7 @@
 // Hiral - [AI-013] OpenAI ChatGPT. Entrant lottery list, available dates,
 // reservation notifications, and downloadable reservation CSV.
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const {createHash} = require("node:crypto");
 const {notificationsEnabled} = require("./lotteryNotifications");
 const {reservationConfirmation} = require("./reservationConfirmation");

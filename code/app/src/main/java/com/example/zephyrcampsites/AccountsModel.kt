@@ -1,4 +1,5 @@
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 // Reads accounts and coordinates authenticated profile creation and updates.
 package com.example.zephyrcampsites
 import com.google.firebase.Firebase
@@ -325,6 +326,48 @@ open class AccountsModel(
         accounts.document(deviceId).update("notificationsEnabled", enabled)
             .addOnSuccessListener { onSuccess() }
             .addOnFailureListener { onError(it) }
+    }
+
+    /**
+     * Loads the account IDs with the current Firebase Auth administrator claim.
+     *
+     * @param onSuccess Receives the administrator account IDs.
+     * @param onError Receives a callable error.
+     */
+    internal fun loadAdminAccountIds(
+        onSuccess: (Set<String>) -> Unit,
+        onError: (Exception) -> Unit,
+    ) {
+        functions.getHttpsCallable("manageAdminRoles").call()
+            .addOnSuccessListener { result ->
+                val ids = result.data as? List<*>
+                if (ids == null) {
+                    onError(IllegalStateException("Unable to read administrator roles."))
+                } else {
+                    onSuccess(ids.filterIsInstance<String>().toSet())
+                }
+            }
+            .addOnFailureListener(onError)
+    }
+
+    /**
+     * Requests a verified change to the target account's administrator role.
+     *
+     * @param accountId Target Firestore account ID.
+     * @param enabled Whether to grant the role.
+     * @param onSuccess Called after both stores have been updated.
+     * @param onError Receives a callable error.
+     */
+    internal fun setAdminRole(
+        accountId: String,
+        enabled: Boolean,
+        onSuccess: () -> Unit,
+        onError: (Exception) -> Unit,
+    ) {
+        functions.getHttpsCallable("manageAdminRoles")
+            .call(mapOf("accountId" to accountId, "enabled" to enabled))
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener(onError)
     }
 
     /**

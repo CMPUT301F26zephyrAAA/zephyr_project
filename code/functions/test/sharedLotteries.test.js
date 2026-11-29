@@ -4,6 +4,7 @@
 // reservation notifications, and downloadable reservation CSV.
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Tests production callables with an in-memory transaction fixture.
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {test} = require("node:test");
