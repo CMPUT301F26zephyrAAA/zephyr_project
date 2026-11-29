@@ -98,7 +98,8 @@ service cloud.firestore {
         validId(get(lotteryPath).data.get('campsiteId', '')) &&
         exists(campsiteRecord(get(lotteryPath).data.get('campsiteId', ''))) &&
         get(campsiteRecord(get(lotteryPath).data.get('campsiteId', '')))
-          .data.get('ownerID', '') == 'auth_' + request.auth.uid;
+          .data.get('ownerID', '') == 'auth_' + request.auth.uid &&
+        accountActive('auth_' + request.auth.uid);
     }
 
     function drawOpen(lottery) {

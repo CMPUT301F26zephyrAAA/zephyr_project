@@ -560,6 +560,20 @@ test(
           403,
       );
 
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: true,
+      });
+      assert.equal((await listWaitlist(owner, currentLotteryId)).status, 403);
+      assert.equal(
+          (await call(
+              "getOwnerLotteryWaitlist", owner, {lotteryId: currentLotteryId},
+          )).error.status,
+          "PERMISSION_DENIED",
+      );
+      await db.doc("accounts/" + owner.accountId).update({
+        deletionPending: false,
+      });
+
       await winnerRegistration.update({
         drawStatus: "WINNER",
         backupPosition: 0,
