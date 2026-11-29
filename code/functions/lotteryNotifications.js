@@ -9,6 +9,7 @@ const {onDocumentUpdated} = require("firebase-functions/v2/firestore");
 const {error: logError} = require("firebase-functions/logger");
 const {FieldValue} = require("firebase-admin/firestore");
 const {createHash} = require("node:crypto");
+const {reservationConfirmation} = require("./reservationConfirmation");
 
 const MAX_MESSAGE_LENGTH = 2000;
 const WAITLIST_CHANGED = "The waitlist changed. Reload and try again.";
@@ -22,6 +23,7 @@ const DELIVERY_FAILED = "Delivery could not be completed. Try again.";
 function lotteryNotifications(db) {
   const accounts = db.collection("accounts");
   const notifications = db.collection("lotteryNotifications");
+  const reservations = db.collection("reservation");
 
   /**
    * Verifies the caller against their Firebase Auth profile.
@@ -350,15 +352,58 @@ function lotteryNotifications(db) {
           if (!notificationsEnabled(account)) {
             return [];
           }
-          const received = await transaction.get(notifications.where(
-              "deliveredRecipientIds", "array-contains", account.id,
-          ));
-          return received.docs.map((document) => ({
-            id: document.id,
-            lotteryName: document.get("lotteryName"),
-            message: document.get("message"),
-            sentAtMillis: document.get("sentAt").toMillis(),
-          })).sort((first, second) => second.sentAtMillis - first.sentAtMillis);
+          // AI Citation [AI-54]
+          // OpenAI, Codex, US 01.05.01, 2026-11-28. Refreshes a tapped receipt.
+          // See Bhav's entry in the team AI Documentation Google Doc.
+          const notificationId = request.data.notificationId;
+          let received;
+          if (notificationId === undefined) {
+            const inbox = await transaction.get(notifications.where(
+                "deliveredRecipientIds", "array-contains", account.id,
+            ));
+            received = inbox.docs;
+          } else {
+            if (!validId(notificationId)) {
+              throw new HttpsError("invalid-argument", "Invalid notification.");
+            }
+            const notice = await transaction.get(
+                notifications.doc(notificationId),
+            );
+            const recipients = notice.get("deliveredRecipientIds");
+            if (!Array.isArray(recipients) ||
+                !recipients.includes(account.id)) {
+              return [];
+            }
+            received = [notice];
+          }
+          const isConfirmation = (document) =>
+            document.get("type") === "reservation_confirmation";
+          const reservationIds = [...new Set(received
+              .filter(isConfirmation)
+              .map((document) => document.get("reservationId"))
+              .filter(validId))];
+          const bookings = reservationIds.length ? await transaction.getAll(
+              ...reservationIds.map((id) => reservations.doc(id)),
+          ) : [];
+          const confirmations = new Map(bookings
+              .filter((booking) => booking.get("accountId") === account.id)
+              .map((booking) => [
+                booking.id, reservationConfirmation(booking),
+              ]));
+          return received.flatMap((document) => {
+            const notification = {
+              id: document.id,
+              lotteryName: document.get("lotteryName"),
+              message: document.get("message"),
+              sentAtMillis: document.get("sentAt").toMillis(),
+            };
+            if (isConfirmation(document)) {
+              const reservationId = document.get("reservationId");
+              const confirmation = confirmations.get(reservationId);
+              return confirmation ? [{...notification, confirmation}] : [];
+            }
+            return [notification];
+          }).sort((first, second) => second.sentAtMillis - first.sentAtMillis);
         }, {readOnly: true},
     ),
   );

@@ -1,10 +1,61 @@
+// Reads lottery offers and confirms winning reservations through Firebase.
 package com.example.zephyrcampsites
+
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.io.Serializable
+
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Decodes the saved confirmation.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/**
+ * Details returned by Firebase after a reservation is saved.
+ *
+ * @property reservationId Saved reservation document ID.
+ * @property campsiteName Campsite name at booking time.
+ * @property startMillis Check-in timestamp.
+ * @property endMillis Checkout timestamp.
+ * @property numberOfGuests Saved guest count, if recorded.
+ * @property totalPriceCents Saved total in Canadian cents, if a price was available.
+ * @property bookingTimeZone Time zone used by the booking calendar, if recorded.
+ * @property cancelled Current cancellation state of the saved reservation.
+ */
+internal data class ReservationConfirmation(
+    val reservationId: String,
+    val campsiteName: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val numberOfGuests: Int?,
+    val totalPriceCents: Long?,
+    val bookingTimeZone: String?,
+    val cancelled: Boolean
+) : Serializable {
+    companion object {
+        /** Reads the confirmation returned by a booking or inbox callable. */
+        fun fromResponse(response: Any?): ReservationConfirmation? {
+            val data = response as? Map<*, *> ?: return null
+            val id = data["reservationId"] as? String ?: return null
+            val name = data["campsiteName"] as? String ?: return null
+            val start = (data["start"] as? Number)?.toLong() ?: return null
+            val end = (data["end"] as? Number)?.toLong() ?: return null
+            if (id.isBlank() || name.isBlank() || start >= end) {
+                return null
+            }
+            return ReservationConfirmation(
+                id, name, start, end,
+                (data["numberOfGuests"] as? Number)?.toInt(),
+                (data["totalPriceCents"] as? Number)?.toLong(),
+                data["bookingTimeZone"] as? String,
+                data["cancelled"] == true
+            )
+        }
+    }
+}
 
 /** A confirmed campsite stay that makes its occupied dates unavailable. */
 data class BookedReservationPeriod(
@@ -12,17 +63,28 @@ data class BookedReservationPeriod(
     val endMillis: Long
 )
 
+// AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
+// See the team AI Documentation Google Doc.
+/**
+ * Policy returned for the selected campsite.
+ * @property text Rules and cancellation policy to show to the entrant.
+ * @property version Version the server checks when confirming the stay.
+ */
+data class CampsiteBookingRules(val text: String, val version: String)
+
 /**
  * The date range and occupied stays that a winning entrant may use to book.
  *
  * @property bookingStartMillis Inclusive start of the usable booking period.
  * @property bookingEndMillis Exclusive end of the usable booking period.
  * @property bookedPeriods Confirmed, non-cancelled stays at the campsite.
+ * @property rules Campsite policy that must be acknowledged to book.
  */
 data class LotteryBookingAvailability(
     val bookingStartMillis: Long,
     val bookingEndMillis: Long,
-    val bookedPeriods: List<BookedReservationPeriod>
+    val bookedPeriods: List<BookedReservationPeriod>,
+    val rules: CampsiteBookingRules? = null
 )
 // **AI Citation** [AI-23], [AI-29], [AI-33]
 // OpenAI, ChatGPT assisted with Firestore reservation
@@ -46,8 +108,8 @@ class ReservationOfferModel(
     /**
      * Loads the selected campsite's usable period and booked stays for a winner.
      *
-     * The callable verifies the winner before returning only date-range data, so
-     * other entrants' reservation details are never exposed to the client.
+     * The callable verifies the winner before returning date ranges and the
+     * selected campsite's policy. Booked ranges omit other entrants' details.
      *
      * @param lotteryId Lottery that produced the winning offer.
      * @param campsiteId Campsite whose dates are being displayed.
@@ -86,7 +148,19 @@ class ReservationOfferModel(
                                 null
                             }
                         }
-                    onSuccess(LotteryBookingAvailability(bookingStart, bookingEnd, bookedPeriods))
+                    val rules = data["rules"] as? Map<*, *>
+                    val rulesText = rules?.get("text") as? String
+                    val rulesVersion = (rules?.get("version") as? String)?.takeIf { it.isNotBlank() }
+                    if (rulesText == null || rulesVersion == null) {
+                        onError("Could not load the campsite rules. Try again.")
+                        return@addOnSuccessListener
+                    }
+                    onSuccess(
+                        LotteryBookingAvailability(
+                            bookingStart, bookingEnd, bookedPeriods,
+                            CampsiteBookingRules(rulesText, rulesVersion)
+                        )
+                    )
                 } catch (exception: Exception) {
                     onError(exception.message ?: "Could not read campsite availability.")
                 }
@@ -125,19 +199,32 @@ class ReservationOfferModel(
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
+    // AI Citation [AI-54] [AI-55] (Bhav Saluja).
+    // OpenAI, Codex, US 01.05.01, 2026-11-28. Returns the saved reservation details.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     /**
-     * Checks availability or confirms the winner's chosen campsite and stay.
+     * Confirms the winner's chosen stay and saves the acknowledgment with it.
      *
-     * @param checkOnly Whether to check the dates without reserving them.
+     * @param lotteryId Lottery that produced the winning offer.
+     * @param campsiteId Selected campsite.
+     * @param start Check-in timestamp.
+     * @param end Checkout timestamp.
+     * @param numberOfGuests Selected guest count.
+     * @param bookingTimeZone Time zone used by the date picker.
+     * @param rulesVersion Rules version displayed and accepted by the entrant.
+     * @param onSuccess Receives the saved confirmation.
+     * @param onError Receives a message and whether the rules need to be reviewed again.
      */
-    fun checkOrConfirmBooking(
+    internal fun confirmBooking(
         lotteryId: String,
         campsiteId: String,
         start: Long,
         end: Long,
-        checkOnly: Boolean,
-        onSuccess: () -> Unit,
-        onError: (String) -> Unit
+        numberOfGuests: Int,
+        bookingTimeZone: String,
+        rulesVersion: String,
+        onSuccess: (ReservationConfirmation) -> Unit,
+        onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
             .call(
@@ -146,11 +233,32 @@ class ReservationOfferModel(
                     "campsiteId" to campsiteId,
                     "start" to start,
                     "end" to end,
-                    "checkOnly" to checkOnly
+                    "numberOfGuests" to numberOfGuests,
+                    "bookingTimeZone" to bookingTimeZone,
+                    "rulesAccepted" to true,
+                    "rulesVersion" to rulesVersion
                 )
             )
-            .addOnSuccessListener { onSuccess() }
-            .addOnFailureListener { onError(it.message ?: "Could not check the booking.") }
+            .addOnSuccessListener { result ->
+                val confirmation = ReservationConfirmation.fromResponse(result.data)
+                if (confirmation == null) {
+                    onError("Could not load the confirmation. Check My Trips for your reservation.", false)
+                } else {
+                    onSuccess(confirmation)
+                }
+            }
+            .addOnFailureListener { exception ->
+                val error = exception as? FirebaseFunctionsException
+                val message = when (error?.code) {
+                    FirebaseFunctionsException.Code.ALREADY_EXISTS,
+                    FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+                    FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+                    FirebaseFunctionsException.Code.PERMISSION_DENIED,
+                    FirebaseFunctionsException.Code.UNAUTHENTICATED -> error.message
+                    else -> null
+                } ?: "Could not save your reservation and rules acknowledgment. Try again."
+                onError(message, error?.details == "rules-changed")
+            }
     }
 
     /**

@@ -9,6 +9,10 @@ package com.example.zephyrcampsites
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -60,6 +64,7 @@ class LotteryWinChoiceTest {
     private val suffix = UUID.randomUUID().toString().take(8)
     private val lotteryId = "win-choice-$suffix"
     private val names = listOf("Lakeview $suffix", "Pine Ridge $suffix", "Aspen Grove $suffix")
+    private val policies = names.map { "Quiet hours at $it start at 10 pm." }
     private val siteIds = names.map { (UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString() }
     private val timeZone = TimeZone.getDefault()
     private val seeded = mutableListOf<String>()
@@ -70,22 +75,26 @@ class LotteryWinChoiceTest {
     private lateinit var winnerId: String
     private var bookingStart = 0L
     private var bookingEnd = 0L
+    private var portOffset = 0
+    private var projectId = PROJECT_ID
 
     @Before
     fun seedWin() {
-        assumeTrue(
-            InstrumentationRegistry.getArguments().getString("winChoiceEmulator") == "true"
-        )
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue(arguments.getString("winChoiceEmulator") == "true")
+        portOffset = arguments.getString("reservationConfirmationPortOffset")?.toIntOrNull() ?: 0
+        projectId = arguments.getString("winChoiceProjectId") ?: PROJECT_ID
+        require(projectId.startsWith("demo-"))
         val options = FirebaseOptions.Builder()
-            .setProjectId(PROJECT_ID)
+            .setProjectId(projectId)
             .setApplicationId("1:123456789:android:0123456789abcdef")
             .setApiKey("AIza" + "x".repeat(35))
             .build()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         app = FirebaseApp.initializeApp(context, options, "win-choice-$suffix")
-        val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099) }
-        firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082) }
-        functions = FirebaseFunctions.getInstance(app).apply { useEmulator("127.0.0.1", 5001) }
+        val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099 + portOffset) }
+        firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082 + portOffset) }
+        functions = FirebaseFunctions.getInstance(app).apply { useEmulator("127.0.0.1", 5001 + portOffset) }
         winnerId = "auth_${checkNotNull(await(auth.signInAnonymously()).user).uid}"
         await(
             firestore.document("accounts/$winnerId").set(
@@ -113,6 +122,8 @@ class LotteryWinChoiceTest {
                     "id" to id,
                     "name" to names[index],
                     "ownerID" to "auth_owner-$suffix",
+                    "rules" to policies[index],
+                    "pricePerNight" to 65L,
                     "bookingPeriodStart" to Instant.ofEpochMilli(bookingStart - DAY),
                     "bookingPeriodEnd" to Instant.ofEpochMilli(bookingEnd + DAY)
                 )
@@ -173,7 +184,19 @@ class LotteryWinChoiceTest {
         val checkout = bookingStart + DAY
         selectDay(checkIn)
         selectDay(checkout)
-        composeTestRule.onNodeWithTag("ConfirmReservation").performScrollTo().performClick()
+        // AI Citation [AI-54] [AI-55]. Confirms the rules for the selected campsite.
+        // See Bhav's entry in the team AI Documentation Google Doc.
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.assertIsNotEnabled()
+        composeTestRule.onNodeWithText(policies[1]).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
+            .performScrollTo().performClick()
+        confirm.performScrollTo().performClick()
+        waitForText("Reservation confirmed")
+        val receipt = hasAnyAncestor(hasTestTag("ReservationConfirmation"))
+        composeTestRule.onNode(receipt and hasText(names[1])).assertIsDisplayed()
+        composeTestRule.onNode(receipt and hasText("Total price: $65.00")).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Done").performClick()
         waitForText("Reservation confirmed at ${names[1]}. View it in My Trips.")
 
         val saved = await(
@@ -183,6 +206,7 @@ class LotteryWinChoiceTest {
         assertEquals(siteIds[1], saved.single().getString("campsiteId"))
         assertEquals(checkIn, saved.single().getTimestamp("bookedPeriodStart")?.toDate()?.time)
         assertEquals(checkout, saved.single().getTimestamp("bookedPeriodEnd")?.toDate()?.time)
+        assertEquals(policies[1], saved.single().getString("rulesAcknowledgment.rulesText"))
     }
 
     @Test
@@ -295,13 +319,18 @@ class LotteryWinChoiceTest {
      * @param campsiteId Campsite to book.
      */
     private fun book(campsiteId: String) {
+        val availability = await(functions.getHttpsCallable("listLotteryBookingAvailability")
+            .call(mapOf("lotteryId" to lotteryId, "campsiteId" to campsiteId))).data as Map<*, *>
+        val rules = availability["rules"] as Map<*, *>
         await(
             functions.getHttpsCallable("confirmLotteryBooking").call(
                 mapOf(
                     "lotteryId" to lotteryId,
                     "campsiteId" to campsiteId,
                     "start" to bookingStart,
-                    "end" to bookingStart + DAY
+                    "end" to bookingStart + DAY,
+                    "rulesAccepted" to true,
+                    "rulesVersion" to checkNotNull(rules["version"])
                 )
             )
         )
@@ -357,8 +386,8 @@ class LotteryWinChoiceTest {
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null): String {
-        val root = "projects/$PROJECT_ID/databases/(default)/documents"
-        val connection = URI("http://127.0.0.1:8082/v1/$root/$path").toURL()
+        val root = "projects/$projectId/databases/(default)/documents"
+        val connection = URI("http://127.0.0.1:${8082 + portOffset}/v1/$root/$path").toURL()
             .openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method

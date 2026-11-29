@@ -1,3 +1,4 @@
+// Coordinates availability, booking confirmation, and decline actions.
 package com.example.zephyrcampsites
 
 import com.google.firebase.firestore.ListenerRegistration
@@ -39,17 +40,24 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-    /** Checks availability or confirms a winning entrant's selected stay. */
-    fun checkOrConfirmBooking(
+    // AI Citation [AI-54] [AI-55] (Bhav Saluja). Passes the accepted rules and returns the receipt.
+    // See the team AI Documentation Google Doc.
+    /** Saves the selected stay with its acknowledgment and returns the confirmation. */
+    internal fun confirmBooking(
         lotteryId: String,
         campsiteId: String,
         start: Long,
         end: Long,
-        checkOnly: Boolean,
-        onSuccess: () -> Unit,
-        onError: (String) -> Unit
+        numberOfGuests: Int,
+        bookingTimeZone: String,
+        rulesVersion: String,
+        onSuccess: (ReservationConfirmation) -> Unit,
+        onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
-        reservationOfferModel.checkOrConfirmBooking(lotteryId, campsiteId, start, end, checkOnly, onSuccess, onError)
+        reservationOfferModel.confirmBooking(
+            lotteryId, campsiteId, start, end, numberOfGuests, bookingTimeZone,
+            rulesVersion, onSuccess, onError
+        )
     }
 
     fun getEntrantDrawStatus(

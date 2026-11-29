@@ -1,3 +1,4 @@
+// Displays campsite details and role-specific actions.
 package com.example.zephyrcampsites
 // AI Citation [AI-26]
 // OpenAI, ChatGPT assisted with reservation offer
@@ -36,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -387,8 +389,20 @@ class CampsiteDetailView {
         var drawStatusError by remember(lottery?.id, accountId) { mutableStateOf("") }
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
-        var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
+        // AI Citation [AI-54]
+        // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from campsite details.
+        // See Bhav's entry in the team AI Documentation Google Doc.
+        var justConfirmed by rememberSaveable(lottery?.id, accountId) { mutableStateOf(false) }
+        var confirmation by rememberSaveable(campsite?.id, accountId) {
+            mutableStateOf<ReservationConfirmation?>(null)
+        }
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
+
+        if (showEntrantActions && accountId != null) {
+            confirmation?.let { saved ->
+                ReservationConfirmationDialog(saved, onClose = { confirmation = null })
+            }
+        }
 
         LaunchedEffect(showEntrantActions, lottery?.id, accountId, waitingListController) {
             joinError = ""
@@ -566,10 +580,7 @@ class CampsiteDetailView {
                             style = MaterialTheme.typography.titleMedium
                         )
 
-                        val policies = (listOf(campsite.rules) + campsite.rulesPolicies)
-                            .filter { policy -> policy.isNotBlank() }
-                            .distinct()
-                        Text(policies.joinToString("\n").ifBlank { "Not provided" })
+                        Text(campsite.rulesAndPoliciesText().ifBlank { "Not provided" })
                         Text("Availability (booking period): ${availabilityText(campsite)}")
                     }
 
@@ -701,7 +712,10 @@ class CampsiteDetailView {
                                                 .filter { it != campsite.id }
                                                 .map { lotteryCampsiteNames[it] ?: it }
                                                 .distinct(),
-                                            onConfirmed = { justConfirmed = true },
+                                            onConfirmed = { saved ->
+                                                justConfirmed = true
+                                                confirmation = saved
+                                            },
                                             onDecline = { showDeclineConfirmation = true }
                                         )
                                     }

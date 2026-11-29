@@ -49,6 +49,12 @@ internal fun LotteryWinReservationScreen(
     var confirmed by rememberSaveable(lottery.id) { mutableStateOf(false) }
     // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
     var confirmedSiteName by rememberSaveable(lottery.id) { mutableStateOf("") }
+    // AI Citation [AI-54]
+    // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from the win push flow.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    var confirmation by rememberSaveable(accountId, lottery.id) {
+        mutableStateOf<ReservationConfirmation?>(null)
+    }
     var message by remember(accountId, lottery.id) { mutableStateOf<String?>(null) }
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
@@ -129,6 +135,9 @@ internal fun LotteryWinReservationScreen(
     }
 
     val selectedSite = sites.singleOrNull() ?: sites.firstOrNull { it.id == selectedSiteId }
+    confirmation?.let { saved ->
+        ReservationConfirmationDialog(saved, onClose = { confirmation = null })
+    }
     if (canBook && !confirmed && selectedSite != null) {
         ReservationDateSelectionDialog(
             lottery = lottery,
@@ -143,9 +152,10 @@ internal fun LotteryWinReservationScreen(
                     selectedSiteId = null
                 }
             },
-            onConfirmed = {
-                confirmedSiteName = selectedSite.name.ifBlank { "Campsite" }
+            onConfirmed = { saved ->
+                confirmedSiteName = saved.campsiteName
                 confirmed = true
+                confirmation = saved
             }
         )
     }

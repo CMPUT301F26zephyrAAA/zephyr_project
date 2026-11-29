@@ -8,12 +8,15 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,7 +25,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
+import java.util.Calendar
 import java.util.Date
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -60,10 +65,20 @@ class LotteryWinPushNavigationTest {
         val suffix = UUID.randomUUID().toString().take(8)
         val now = System.currentTimeMillis()
         val day = TimeUnit.DAYS.toMillis(1)
+        val checkIn = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_MONTH, 2)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val checkout = (checkIn.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+        val rules = "Quiet hours start at 10 pm."
         val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
             name = "Whispering Pines"
             ownerID = account.id
             maxOccupancy = 4
+            this.rules = rules
             bookingPeriodStart = Date(now)
             bookingPeriodEnd = Date(now + 10 * day)
         }
@@ -72,7 +87,7 @@ class LotteryWinPushNavigationTest {
             campsiteId = campsite.id
             drawCompleted = true
             drawStatus = "COMPLETED"
-            bookingStart = now + day
+            bookingStart = checkIn.timeInMillis
             bookingEnd = now + 7 * day
         }
         val landing = LotteryWinDestination(account.id, lottery.id)
@@ -81,7 +96,9 @@ class LotteryWinPushNavigationTest {
         val draw = firestore.document("lottery/${lottery.id}")
         val result = firestore.document("lotteryDrawResults/${lottery.id}")
         val entry = firestore.document("waitingList/${lottery.id}_${account.id}")
-        val fixtures = listOf(profile, site, draw, result, entry)
+        val lock = firestore.document("lotteryBookingLocks/${campsite.id}")
+        val fixtures = listOf(profile, site, draw, result, entry, lock)
+        val bookings = firestore.collection("reservation").whereEqualTo("lotteryId", lottery.id)
         val pushTag = "${account.id}:${lottery.id}"
         val secondLotteryId = "second-$suffix"
         val secondPushTag = "${account.id}:$secondLotteryId"
@@ -148,11 +165,34 @@ class LotteryWinPushNavigationTest {
                 LotteryWinPush.post(context, data + ("lotteryId" to secondLotteryId))
                 compose.waitUntil(5_000) { manager.activeNotifications.any { it.tag == secondPushTag } }
                 assertTrue(manager.activeNotifications.none { it.tag == pushTag })
+
+                // AI Citation [AI-55] (Bhav Saluja). Books through campsite details.
+                // See the team AI Documentation Google Doc.
+                compose.onNodeWithText("View Available Dates").performScrollTo().performClick()
+                assertCalendar()
+                compose.onNodeWithTag("ReservationDate_${checkIn.timeInMillis}").performClick()
+                compose.onNodeWithTag("ReservationDate_${checkout.timeInMillis}").performClick()
+                val confirm = compose.onNodeWithTag("ConfirmReservation")
+                confirm.assertIsNotEnabled()
+                compose.onNode(hasAnyAncestor(hasTestTag("ReservationDatePicker")) and hasText(rules))
+                    .performScrollTo().assertExists()
+                compose.onNodeWithText("I have read and agree to the campsite rules and policies.")
+                    .performScrollTo().performClick()
+                confirm.performScrollTo().performClick()
+                waitForText("Reservation confirmed")
+                compose.onNodeWithText("Done").performClick()
+                waitForText("Reservation confirmed. View it in My Trips.")
+                val booking = await(bookings.get(Source.SERVER)).documents.single()
+                assertEquals(account.id, booking.getString("rulesAcknowledgment.entrantId"))
+                assertEquals(booking.id, booking.getString("rulesAcknowledgment.reservationId"))
+                assertEquals(rules, booking.getString("rulesAcknowledgment.rulesText"))
+                checkNotNull(booking.getTimestamp("rulesAcknowledgment.acknowledgedAt"))
             }
         } finally {
             manager.cancel(pushTag, 0)
             manager.cancel(secondPushTag, 0)
-            await(firestore.batch().apply { fixtures.forEach { delete(it) } }.commit())
+            val bookedRecords = await(bookings.get(Source.SERVER)).documents.map { it.reference }
+            await(firestore.batch().apply { (fixtures + bookedRecords).forEach { delete(it) } }.commit())
             await(user.delete())
             auth.signOut()
         }
@@ -160,7 +200,8 @@ class LotteryWinPushNavigationTest {
 
     private fun assertCalendar() {
         waitForText("Select Reservation Dates")
-        compose.onNodeWithText("Whispering Pines").assertExists()
+        compose.onNode(hasAnyAncestor(hasTestTag("ReservationDatePicker")) and hasText("Whispering Pines"))
+            .assertExists()
         waitForText("Choose a check-in date. Booked and owner-blocked dates are unavailable.")
     }
 

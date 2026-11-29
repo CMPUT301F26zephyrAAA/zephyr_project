@@ -15,27 +15,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -229,6 +237,9 @@ internal object LotteryBookingPickerController {
     }
 }
 
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Passes the saved confirmation from the picker.
+// See Bhav's entry in the team AI Documentation Google Doc.
 /** Opens the full-screen reservation-date flow from a winning entrant's campsite. */
 @Composable
 internal fun LotteryBookingPicker(
@@ -236,7 +247,7 @@ internal fun LotteryBookingPicker(
     campsite: Campsite,
     controller: ReservationOfferController,
     otherCampsiteNames: List<String> = emptyList(),
-    onConfirmed: () -> Unit,
+    onConfirmed: (ReservationConfirmation) -> Unit,
     onDecline: () -> Unit
 ) {
     var open by remember(lottery.id, campsite.id) { mutableStateOf(false) }
@@ -256,9 +267,9 @@ internal fun LotteryBookingPicker(
             controller = controller,
             otherCampsiteNames = otherCampsiteNames,
             onDismiss = { open = false },
-            onConfirmed = {
+            onConfirmed = { confirmation ->
                 open = false
-                onConfirmed()
+                onConfirmed(confirmation)
             },
             onDecline = {
                 open = false
@@ -279,7 +290,7 @@ internal fun ReservationDateSelectionDialog(
     controller: ReservationOfferController,
     otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
-    onConfirmed: () -> Unit,
+    onConfirmed: (ReservationConfirmation) -> Unit,
     onDecline: (() -> Unit)? = null
 ) {
     val timeZone = remember { TimeZone.getDefault() }
@@ -289,24 +300,31 @@ internal fun ReservationDateSelectionDialog(
     var loading by remember(lottery.id, campsite.id) { mutableStateOf(true) }
     var error by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
+    var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
+    var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
 
     fun refreshAvailability() {
+        val request = ++availabilityRequest
         controller.getBookingAvailability(
             lotteryId = lottery.id,
             campsiteId = campsite.id,
             onSuccess = { result ->
-                availability = result
-                loading = false
-                error = null
+                if (request == availabilityRequest) {
+                    availability = result
+                    loading = false
+                    error = null
+                }
             },
             onError = { message ->
-                loading = false
-                error = message
+                if (request == availabilityRequest) {
+                    loading = false
+                    error = message
+                }
             }
         )
     }
 
-    DisposableEffect(lottery.id) {
+    DisposableEffect(lottery.id, campsite.id) {
         val listener = controller.listenForBookingAvailabilityChanges(
             lotteryId = lottery.id,
             onChanged = ::refreshAvailability,
@@ -330,7 +348,11 @@ internal fun ReservationDateSelectionDialog(
     val currentAvailability = availability
 
     Dialog(
-        onDismissRequest = { if (!confirming) onDismiss() },
+        onDismissRequest = {
+            if (!confirming) {
+                onDismiss()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         // AI Citation [AI-45] Anthropic, Claude Code, opaque date dialog. See the AI Documentation.
@@ -380,26 +402,35 @@ internal fun ReservationDateSelectionDialog(
                         timeZone = timeZone,
                         otherCampsiteNames = otherCampsiteNames,
                         confirming = confirming,
-                        confirmationError = error,
-                        onConfirm = { checkInMillis, checkoutMillis ->
+                        confirmationError = confirmationError ?: error,
+                        maxGuests = campsite.maxOccupancy.coerceAtLeast(1),
+                        onConfirm = { checkInMillis, checkoutMillis, numberOfGuests, rulesVersion ->
                             confirming = true
-                            error = null
-                            controller.checkOrConfirmBooking(
+                            confirmationError = null
+                            controller.confirmBooking(
                                 lotteryId = lottery.id,
                                 campsiteId = campsite.id,
                                 start = checkInMillis,
                                 end = checkoutMillis,
-                                checkOnly = false,
+                                numberOfGuests = numberOfGuests,
+                                bookingTimeZone = timeZone.id,
+                                rulesVersion = rulesVersion,
                                 onSuccess = onConfirmed,
-                                onError = { message ->
+                                onError = { message, rulesChanged ->
                                     confirming = false
-                                    error = message
+                                    confirmationError = message
+                                    if (rulesChanged) {
+                                        availability = availability?.copy(rules = null)
+                                    }
                                     refreshAvailability()
                                 }
                             )
                         },
                         onDecline = onDecline
                     )
+                    if (currentAvailability.rules == null) {
+                        TextButton(onClick = ::refreshAvailability) { Text("Reload campsite rules") }
+                    }
                 }
             }
             if (currentAvailability != null && loading) {
@@ -409,7 +440,10 @@ internal fun ReservationDateSelectionDialog(
     }
 }
 
-/** Renders a testable calendar state once Firebase has supplied availability. */
+// AI Citation [AI-54] [AI-55] (Bhav Saluja).
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Requires the current policy and a valid guest count.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/** Renders the calendar, guest count, and policy to acknowledge. */
 @Composable
 internal fun ReservationDateSelectionContent(
     availability: LotteryBookingAvailability,
@@ -418,11 +452,21 @@ internal fun ReservationDateSelectionContent(
     confirming: Boolean = false,
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
-    onConfirm: (Long, Long) -> Unit,
+    maxGuests: Int = 1,
+    onConfirm: (Long, Long, Int, String) -> Unit,
     onDecline: (() -> Unit)?
 ) {
-    var checkInMillis by remember(availability) { mutableLongStateOf(0L) }
-    var checkoutMillis by remember(availability) { mutableLongStateOf(0L) }
+    val dates = remember(availability) { availability.copy(rules = null) }
+    var checkInMillis by remember(dates) {
+        mutableLongStateOf(0L)
+    }
+    var checkoutMillis by remember(dates) {
+        mutableLongStateOf(0L)
+    }
+    val rules = availability.rules
+    var acknowledged by remember(rules?.version) { mutableStateOf(false) }
+    var guestText by rememberSaveable { mutableStateOf("1") }
+    val numberOfGuests = guestText.toIntOrNull()?.takeIf { it in 1..maxGuests }
     var visibleMonth by remember(availability.bookingStartMillis, availability.bookingEndMillis) {
         mutableStateOf(LotteryBookingPickerController.monthFor(availability.bookingStartMillis, timeZone))
     }
@@ -513,10 +557,50 @@ internal fun ReservationDateSelectionContent(
             Text("Change check-in date")
         }
     }
+    if (isSelectionComplete) {
+        OutlinedTextField(
+            value = guestText,
+            onValueChange = { value ->
+                if (value.all { it in '0'..'9' }) {
+                    guestText = value
+                }
+            },
+            label = { Text("Number of guests") },
+            supportingText = { Text("Maximum $maxGuests") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = numberOfGuests == null,
+            enabled = !confirming,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ReservationGuestCount")
+        )
+    }
+    if (rules != null) {
+        Text("Campsite rules and policies", style = MaterialTheme.typography.titleMedium)
+        Text(rules.text.ifBlank { "The owner has not provided campsite rules or policies." })
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+                value = acknowledged,
+                enabled = !confirming,
+                role = Role.Checkbox,
+                onValueChange = { acknowledged = it }
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Checkbox(checked = acknowledged, onCheckedChange = null, enabled = !confirming)
+            Text("I have read and agree to the campsite rules and policies.")
+        }
+    }
     confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val canConfirm = isSelectionComplete && numberOfGuests != null &&
+        rules != null && acknowledged && !confirming
     Button(
-        onClick = { onConfirm(checkInMillis, checkoutMillis) },
-        enabled = isSelectionComplete && !confirming,
+        onClick = {
+            if (rules != null && numberOfGuests != null && canConfirm) {
+                onConfirm(checkInMillis, checkoutMillis, numberOfGuests, rules.version)
+            }
+        },
+        enabled = canConfirm,
         modifier = Modifier.fillMaxWidth().testTag("ConfirmReservation")
     ) {
         Text(if (confirming) "Confirming…" else "Confirm Reservation")

@@ -5,6 +5,7 @@
 package com.example.zephyrcampsites
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -235,7 +236,10 @@ internal fun NotifyLotteryEntrantsScreen(
     }
 }
 
-/** Displays messages delivered to this entrant when they open or refresh the inbox. */
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Opens the saved confirmation from the entrant inbox.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/** Displays delivered messages and opens the confirmation attached to a reservation notice. */
 @Composable
 internal fun LotteryNotificationsScreen(
     account: Account,
@@ -245,6 +249,10 @@ internal fun LotteryNotificationsScreen(
     var messages by remember(account.id) { mutableStateOf<List<ReceivedLotteryNotification>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmation by rememberSaveable(account.id) {
+        mutableStateOf<ReservationConfirmation?>(null)
+    }
+    var openingConfirmation by remember(account.id, account.notificationsEnabled) { mutableStateOf(false) }
     val timestampFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
 
     fun loadReceived() {
@@ -262,25 +270,67 @@ internal fun LotteryNotificationsScreen(
             }
     }
 
+    // AI Citation [AI-54]. Reads the cancellation state when the entrant taps a receipt.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    fun openConfirmation(notificationId: String) {
+        openingConfirmation = true
+        error = null
+        controller.loadReceived(account.id, notificationId)
+            .addOnSuccessListener { notices ->
+                openingConfirmation = false
+                val saved = notices.singleOrNull()?.confirmation
+                if (saved == null) {
+                    error = "This reservation confirmation is unavailable."
+                } else {
+                    confirmation = saved
+                }
+            }
+            .addOnFailureListener {
+                openingConfirmation = false
+                error = lotteryNotificationError(it, "Unable to load the confirmation. Try again.")
+            }
+    }
+
     LaunchedEffect(account.id, account.notificationsEnabled) {
         if (account.notificationsEnabled) {
             loadReceived()
         }
     }
+    if (account.notificationsEnabled) {
+        confirmation?.let { saved ->
+            ReservationConfirmationDialog(saved, onClose = { confirmation = null })
+        }
+    }
     LotteryListScreen(title = "Notifications", onBack = onBack) {
         if (account.notificationsEnabled) {
             item {
-                TextButton(onClick = ::loadReceived, enabled = !loading) { Text("Refresh") }
+                TextButton(onClick = ::loadReceived, enabled = !loading && !openingConfirmation) {
+                    Text("Refresh")
+                }
             }
             item {
                 when {
                     loading -> Text("Loading notifications…")
+                    openingConfirmation -> Text("Loading reservation confirmation…")
                     error != null -> NotificationStatus(checkNotNull(error), isError = true)
                     messages.isEmpty() -> Text("No notifications yet.")
                 }
             }
             items(messages, key = { it.id }) { message ->
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                val cardModifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                val saved = message.confirmation
+                Card(
+                    modifier = if (saved == null) {
+                        cardModifier
+                    } else {
+                        cardModifier.clickable(
+                            enabled = !loading && !openingConfirmation,
+                            onClickLabel = "View reservation confirmation"
+                        ) {
+                            openConfirmation(message.id)
+                        }
+                    }
+                ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
