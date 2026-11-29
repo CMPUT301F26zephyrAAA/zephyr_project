@@ -1,0 +1,262 @@
+// Registers private FCM tokens and sends pushes after a draw commits.
+// AI Citation [AI-53]
+// OpenAI, Codex, US 01.03.01, 2026-11-28.
+// See the team AI Documentation Google Doc.
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {FieldValue} = require("firebase-admin/firestore");
+const logger = require("firebase-functions/logger");
+const {usesLotteryOffer} = require("./sharedLotteries");
+
+const PUSH_TTL_MS = 24 * 60 * 60 * 1000;
+const INVALID_TOKEN_ERRORS = new Set([
+  "messaging/invalid-registration-token",
+  "messaging/registration-token-not-registered",
+]);
+
+/**
+ * Creates the handlers used by the callable and the draw-results trigger.
+ * @param {Object} db Firestore used for profiles, tokens, and results.
+ * @param {Object} messaging Sender for FCM data messages.
+ * @return {Object} Registration and delivery handlers.
+ */
+function lotteryWinnerPushHandlers(db, messaging) {
+  const accounts = db.collection("accounts");
+  const tokens = db.collection("lotteryPushTokens");
+  const reservations = db.collection("reservation");
+
+  /**
+   * Registers the installation and delivers any pending wins for its profile.
+   * @param {Object} request Callable request containing the account and token.
+   * @return {Promise<Object>} An empty success response.
+   */
+  async function registerLotteryPushToken(request) {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in to register.");
+    }
+    const accountId = "auth_" + request.auth.uid;
+    const {token, accountId: expectedAccountId} = request.data || {};
+    if (expectedAccountId !== accountId) {
+      throw new HttpsError("permission-denied", "Profile does not match.");
+    }
+    if (typeof token !== "string" || token.length > 4096 ||
+        !/^\S+$/.test(token)) {
+      throw new HttpsError("invalid-argument", "Invalid notification token.");
+    }
+
+    // AI Citation [AI-53]
+    // OpenAI, Codex, 2026-11-28. Retries pending wins after token registration.
+    // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+    const tokenRef = tokens.doc(accountId);
+    const pendingWins = await db.runTransaction(async (transaction) => {
+      const [account, existing] = await transaction.getAll(
+          accounts.doc(accountId), tokenRef,
+      );
+      if (!account.exists || account.get("deletionPending") === true) {
+        throw new HttpsError("failed-precondition", "Profile unavailable.");
+      }
+      if (account.get("notificationsEnabled") === false) {
+        return [];
+      }
+      if (existing.get("token") !== token) {
+        transaction.set(tokenRef, {token}, {merge: true});
+      }
+      return existing.get("pendingWins") ?? [];
+    });
+    const deliveries = await Promise.allSettled(pendingWins.map(async (win) => {
+      const offer = await loadOffer(win);
+      await sendToWinner(accountId, win, offer);
+    }));
+    const failed = deliveries.find(({status}) => status === "rejected");
+    if (failed) {
+      throw failed.reason;
+    }
+    return {};
+  }
+
+  /**
+   * Sends only to current, opted-in draw winners with a registered device.
+   * @param {Object} event Firestore event for the committed draw result.
+   * @return {Promise<void>} Resolves after attempted delivery.
+   */
+  async function sendLotteryWinnerPush(event) {
+    if (!event.data?.get("winnerIds")?.length) {
+      return;
+    }
+    const win = {
+      lotteryId: event.params.lotteryId,
+      completedAt: event.data.get("completedAt"),
+    };
+    const offer = await loadOffer(win);
+    if (!offer) {
+      return;
+    }
+    let shouldRetry = false;
+    for (const accountId of event.data.get("winnerIds")) {
+      if (typeof accountId !== "string" || !accountId.startsWith("auth_")) {
+        continue;
+      }
+      try {
+        await sendToWinner(accountId, win, offer);
+      } catch (error) {
+        logger.warn("Lottery winner push could not be delivered.", {
+          lotteryId: win.lotteryId, code: error.code,
+        });
+        shouldRetry = true;
+      }
+    }
+    if (shouldRetry) {
+      throw new Error("Lottery winner push delivery will retry.");
+    }
+  }
+
+  /**
+   * Loads the message and cutoff for the saved draw.
+   * @param {Object} win Lottery ID and completion time from the original draw.
+   * @return {Promise<Object|null>} The current offer or null if unavailable.
+   */
+  async function loadOffer({lotteryId, completedAt}) {
+    const resultRef = db.collection("lotteryDrawResults").doc(lotteryId);
+    const [result, lotteryDoc] = await db.getAll(
+        resultRef, db.collection("lottery").doc(lotteryId),
+    );
+    const lottery = lotteryDoc.data();
+    if (!lottery?.drawCompleted || !Number.isFinite(completedAt) ||
+        completedAt !== result.get("completedAt") ||
+        !Number.isFinite(lottery.bookingEnd)) {
+      return null;
+    }
+    const expiresAt = Math.min(completedAt + PUSH_TTL_MS, lottery.bookingEnd);
+    if (expiresAt <= Date.now()) {
+      return null;
+    }
+    const siteIds = lottery.campsiteIds?.length ?
+      lottery.campsiteIds : [lottery.campsiteId];
+    const siteRefs = siteIds.filter((id) => typeof id === "string" && id)
+        .map((id) => db.collection("campsite").doc(id));
+    const sites = siteRefs.length ? await db.getAll(...siteRefs) : [];
+    const names = sites.map((site) => site.get("name"))
+        .filter((name) => typeof name === "string" && name.trim())
+        .map((name) => name.trim());
+    const uniqueNames = [...new Set(names)];
+    const namedSites = uniqueNames.slice(0, 3)
+        .map((name) => name.slice(0, 75)).join(", ");
+    const more = uniqueNames.length > 3 ?
+      ` and ${uniqueNames.length - 3} more` : "";
+    const siteName = namedSites + more ||
+      lottery.lotteryName || "your campsite";
+    return {
+      resultRef,
+      lottery,
+      expiresAt,
+      body: "You won a reservation opportunity at " +
+        siteName.slice(0, 250) + ".",
+    };
+  }
+
+  /**
+   * Keeps an unsent win while its reservation offer is still available.
+   * @param {string} accountId Winning profile ID.
+   * @param {Object} win Lottery ID and completion time from the original draw.
+   * @param {Object|null} offer Current offer and message.
+   * @return {Promise<void>} Resolves after delivery, queuing, or a skip.
+   */
+  async function sendToWinner(accountId, win, offer) {
+    const {lotteryId, completedAt} = win;
+    const tokenRef = tokens.doc(accountId);
+    const receiptRef = db.collection("lotteryWinPushReceipts").doc(lotteryId);
+    const removePending = {pendingWins: FieldValue.arrayRemove(win)};
+    if (!offer) {
+      await tokenRef.update(removePending);
+      return;
+    }
+    const {resultRef, lottery, expiresAt, body} = offer;
+    const token = await db.runTransaction(async (transaction) => {
+      const [account, registration, result, receipt] = await transaction.getAll(
+          accounts.doc(accountId), tokenRef, resultRef, receiptRef,
+      );
+      const pending = (registration.get("pendingWins") ?? []).some((entry) =>
+        entry.lotteryId === lotteryId && entry.completedAt === completedAt,
+      );
+      const currentToken = registration.get("token");
+      let offerAvailable = account.exists &&
+        account.get("deletionPending") !== true &&
+        account.get("notificationsEnabled") !== false &&
+        result.get("completedAt") === completedAt &&
+        result.get("winnerIds")?.includes(accountId) === true &&
+        !result.get("declinedIds")?.includes(accountId) &&
+        !receipt.get("sentTo")?.includes(accountId) &&
+        expiresAt > Date.now();
+      // AI Citation [AI-53]
+      // OpenAI, Codex, 2026-11-28. Skips offers consumed before delivery.
+      // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+      if (offerAvailable && currentToken) {
+        const bookings = await transaction.get(
+            reservations.where("accountId", "==", accountId),
+        );
+        offerAvailable = !bookings.docs.some((booking) =>
+          usesLotteryOffer(booking, lotteryId, lottery),
+        );
+      }
+      if (!offerAvailable) {
+        if (pending) {
+          transaction.update(tokenRef, removePending);
+        }
+        return null;
+      }
+      if (!pending) {
+        // Use the same document as registration so neither path misses the win.
+        transaction.set(tokenRef, {
+          pendingWins: FieldValue.arrayUnion(win),
+        }, {merge: true});
+      }
+      return currentToken;
+    });
+    const ttl = expiresAt - Date.now();
+    if (!token || ttl <= 0) {
+      return;
+    }
+    try {
+      // Android uses the same delivery identity on every FCM handoff attempt.
+      // https://firebase.google.com/docs/cloud-messaging/android/receive-messages
+      await messaging.send({
+        token,
+        data: {
+          type: "lottery_win", accountId, lotteryId, body,
+          deliveryId: String(completedAt), expiresAt: String(expiresAt),
+        },
+        android: {priority: "high", ttl},
+      });
+    } catch (error) {
+      if (!INVALID_TOKEN_ERRORS.has(error.code)) {
+        throw error;
+      }
+      await db.runTransaction(async (transaction) => {
+        if ((await transaction.get(tokenRef)).get("token") === token) {
+          transaction.update(tokenRef, {token: FieldValue.delete()});
+        }
+      });
+      return;
+    }
+    await db.batch()
+        .set(receiptRef, {sentTo: FieldValue.arrayUnion(accountId)},
+            {merge: true})
+        .update(tokenRef, removePending)
+        .commit();
+  }
+
+  return {registerLotteryPushToken, sendLotteryWinnerPush};
+}
+
+module.exports = (db, messaging) => {
+  const handlers = lotteryWinnerPushHandlers(db, messaging);
+  return {
+    registerLotteryPushToken: onCall(handlers.registerLotteryPushToken),
+    sendLotteryWinnerPush: onDocumentCreated({
+      document: "lotteryDrawResults/{lotteryId}",
+      retry: true,
+      concurrency: 1,
+    }, handlers.sendLotteryWinnerPush),
+  };
+};
+module.exports.lotteryWinnerPushHandlers = lotteryWinnerPushHandlers;

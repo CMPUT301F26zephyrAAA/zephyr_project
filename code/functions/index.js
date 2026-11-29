@@ -19,6 +19,7 @@ Object.assign(exports, require("./lotteryNotifications")(db));
 Object.assign(exports, require("./accountActions")(db));
 Object.assign(exports, require("./sharedLotteries")(db));
 Object.assign(exports, require("./lotteryActions")(db));
+Object.assign(exports, require("./lotteryWinnerPush")(db, admin.messaging()));
 
 /**
  * Returns canonical, unique waiting-list registrations for a lottery.

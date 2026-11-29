@@ -550,6 +550,10 @@ module.exports = (db) => {
         transaction.update(booking.ref, fields);
       }
       const imagePath = profile.get("imagePath");
+      // AI Citation [AI-53]
+      // OpenAI, Codex, US 01.03.01, 2026-11-28. Removes the push token.
+      // See the team AI Documentation Google Doc.
+      transaction.delete(db.collection("lotteryPushTokens").doc(accountId));
       transaction.delete(profile.ref);
       return typeof imagePath === "string" ? imagePath : null;
     });

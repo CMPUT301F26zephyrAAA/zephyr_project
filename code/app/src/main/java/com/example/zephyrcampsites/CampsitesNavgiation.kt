@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -50,7 +51,10 @@ internal fun CampsitesNavigation(
     profileDeletionInProgress: MutableState<Boolean>,
     adminRefreshInProgress: State<Boolean>,
     onRetryAccount: () -> Unit,
-    onFinishActivity: () -> Unit
+    onFinishActivity: () -> Unit,
+    lotteryWinDestination: LotteryWinDestination? = null,
+    onLotteryWinHandled: () -> Unit = {},
+    onEntrantHome: (Account) -> Unit = {}
 ) {
     val navHostController = rememberNavController()
     val onBack: () -> Unit = { navHostController.popBackStack() }
@@ -157,6 +161,11 @@ internal fun CampsitesNavigation(
             account = settingsAccount,
             accountsController = accountsController,
             onSaved = { updated ->
+                // AI Citation [AI-53]
+                // OpenAI, Codex, US 01.03.01, 2026-11-28. Syncs the saved push preference.
+                // See the team AI Documentation Google Doc.
+                LotteryWinPush.updatePreference(activityContext, updated)
+                LotteryWinPush.register(activityContext, updated.id)
                 currentAccount.value = currentAccount.value?.copy(
                     notificationsEnabled = updated.notificationsEnabled
                 )
@@ -417,7 +426,12 @@ internal fun CampsitesNavigation(
 
                 navigation(route = "mode/$role", startDestination = menuRoute) {
                     composable(menuRoute) {
-                        AccountContent {
+                        AccountContent { roleAccount ->
+                            if (role == ENTRANT) {
+                                LaunchedEffect(roleAccount.id, roleAccount.notificationsEnabled) {
+                                    onEntrantHome(roleAccount)
+                                }
+                            }
                             RoleHomeMenu(
                                 role = role,
                                 isAdmin = isAdmin,
@@ -798,6 +812,33 @@ internal fun CampsitesNavigation(
                             }
                         }
                     } else {
+                        // AI Citation [AI-53]
+                        // OpenAI, Codex, US 01.03.01, 2026-11-28. Opens the tapped lottery's booking flow.
+                        // See the team AI Documentation Google Doc.
+                        composable(
+                            route = "$ENTRANT/winningReservation/{lotteryId}",
+                            arguments = listOf(navArgument("lotteryId") { type = NavType.StringType })
+                        ) { entry ->
+                            val lotteryId = entry.arguments?.getString("lotteryId")
+                                ?: return@composable
+                            AccountContent { entrant ->
+                                val lottery = lotteryController.getLotteryById(lotteryId)
+                                when {
+                                    lotteryModel.isLoading || campsiteModel.isLoading ->
+                                        FeaturePage("Loading reservation…", onBack)
+                                    lottery == null ->
+                                        FeaturePage("This lottery is unavailable.", onBack)
+                                    else -> LotteryWinReservationScreen(
+                                        accountId = entrant.id,
+                                        lottery = lottery,
+                                        campsites = campsiteModel.campsites,
+                                        controller = reservationOfferController,
+                                        onBack = onBack
+                                    )
+                                }
+                            }
+                        }
+
                         // AI Citation [AI-39]
                         // OpenAI, Codex, US 02.10.01 entrant navigation, 2026-11-27. See the team AI Documentation Google Doc.
                         composable(GeneralScreen.LotteryNotifications.route) {
@@ -1089,5 +1130,25 @@ internal fun CampsitesNavigation(
                 }
             }
         }
+    }
+
+    LaunchedEffect(lotteryWinDestination, account?.id, isLoading) {
+        val destination = lotteryWinDestination ?: return@LaunchedEffect
+        if (isLoading || account == null) {
+            return@LaunchedEffect
+        }
+        if (destination.accountId == account.id) {
+            val isEntrant = navHostController.currentDestination?.hierarchy
+                ?.any { it.route == "mode/$ENTRANT" } == true
+            if (!isEntrant) {
+                openRoleGraph(ENTRANT)
+            }
+            navHostController.navigate(
+                "$ENTRANT/winningReservation/${Uri.encode(destination.lotteryId)}"
+            ) {
+                launchSingleTop = true
+            }
+        }
+        onLotteryWinHandled()
     }
 }
