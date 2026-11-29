@@ -16,14 +16,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
@@ -74,8 +72,7 @@ fun CampsiteFormView(
         mutableStateOf(campsite?.pricePerNight?.toString().orEmpty())
     }
     var tags by remember(campsite?.id) { mutableStateOf(campsite?.tags?.joinToString(", ") ?: "") }
-    var rules by remember(campsite?.id) { mutableStateOf(campsite?.rules ?:"") }
-    var toggle by remember(campsite?.id) { mutableStateOf(campsite?.toggle ?: true) }
+    var rules by remember(campsite?.id) { mutableStateOf(campsite?.rulesAndPoliciesText().orEmpty()) }
     var errors by remember { mutableStateOf(CampsiteFormErrors()) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var registered by remember { mutableStateOf(false) }
@@ -159,17 +156,12 @@ fun CampsiteFormView(
                     { rules = it },
                     singleLine = false
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "Entrants must accept rules before reserving",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(checked = toggle, onCheckedChange = { toggle = it })
-                }
+                // AI Citation [AI-55] (Bhav Saluja). Acknowledgment is required for every new booking.
+                // See the team AI Documentation Google Doc.
+                Text(
+                    "Entrants must accept the rules before reserving.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 if (feedback != null) {
                     Text(
                         text = feedback ?: "",
@@ -191,8 +183,7 @@ fun CampsiteFormView(
                                 maxOccupancy,
                                 pricePerNight,
                                 tags,
-                                rules,
-                                toggle
+                                rules
                             )
                             errors = controller.validate(input)
                             feedback = null
@@ -234,8 +225,7 @@ fun CampsiteFormView(
                     maxOccupancy,
                     pricePerNight,
                     tags,
-                    rules,
-                    toggle
+                    rules
                 )
                 feedback = null
 

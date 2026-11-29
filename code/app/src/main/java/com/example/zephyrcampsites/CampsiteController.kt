@@ -1,3 +1,4 @@
+// Validates campsite edits and coordinates publishing and loading.
 package com.example.zephyrcampsites
 
 import android.location.Location
@@ -86,7 +87,6 @@ class CampsiteController(val model: CampsiteModel) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() },
             rules = input.rules.trim(),
-            toggle = input.toggle,
             geolocation = geolocation,
             startDate = startDate,
             endDate = endDate,

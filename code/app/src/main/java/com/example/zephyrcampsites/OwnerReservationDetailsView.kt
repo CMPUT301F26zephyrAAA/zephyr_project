@@ -120,6 +120,12 @@ internal fun OwnerReservationDetailsView(
             value = if (duration == 1) "1 night" else "$duration nights"
         )
         ReservationDetailItem(label = "Reservation status", value = status)
+        // AI Citation [AI-55] (Bhav Saluja). Displays the saved rules acknowledgment.
+        // See the team AI Documentation Google Doc.
+        ReservationDetailItem(
+            label = "Rules acknowledgment",
+            value = if (reservation.rulesAcknowledged) "Acknowledged" else "No acknowledgment recorded"
+        )
 
         HorizontalDivider()
         ReservationDetailItem(label = "Reservation ID", value = reservation.id)

@@ -2,6 +2,7 @@
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
 // Tests production callables with an in-memory transaction fixture.
 const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
 const {test} = require("node:test");
 const {sharedLotteryHandlers} = require("../sharedLotteries");
 const accountActions = require("../accountActions");
@@ -11,10 +12,12 @@ class TestHttpsError extends Error {
   /** Creates an error with a callable status code.
    * @param {string} code Callable status.
    * @param {string} message Error message.
+   * @param {*} details Structured error details from the handler.
    */
-  constructor(code, message) {
+  constructor(code, message, details) {
     super(message);
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -104,7 +107,12 @@ const settings = {
   bookingEnd: 60,
   numberOfWinners: 2,
 };
-const stay = {lotteryId: "shared", campsiteId: "2", start: 30, end: 45};
+const blankRulesVersion = (siteId) => createHash("sha256")
+    .update(JSON.stringify([siteId, ""])).digest("hex");
+const stay = {
+  lotteryId: "shared", campsiteId: "2", start: 30, end: 45,
+  rulesAccepted: true, rulesVersion: blankRulesVersion("2"),
+};
 
 /** Seeds a completed draw with winners and a backup.
  * @param {Object} f Booking fixture.
@@ -258,6 +266,7 @@ test("availability returns only active booked ranges within the " +
     bookingStart: 35,
     bookingEnd: 55,
     bookedPeriods: [{start: 40, end: 45}],
+    rules: {text: "", version: blankRulesVersion("2")},
   });
   await assert.rejects(
       f.listLotteryBookingAvailability(
@@ -291,7 +300,51 @@ test("one reservation per offer and no overlaps on the same site", async () => {
       ),
       {code: "already-exists"});
   await f.confirmLotteryBooking(request("b", {...stay, start: 45, end: 60}));
-  await f.confirmLotteryBooking(request("c", {...stay, campsiteId: "1"}));
+  await f.confirmLotteryBooking(request("c", {
+    ...stay, campsiteId: "1", rulesVersion: blankRulesVersion("1"),
+  }));
+});
+
+// AI Citation [AI-55] (Bhav Saluja). Exercises stale or missing acceptance.
+// See the team AI Documentation Google Doc.
+test("booking records its policy and keeps it across retries", async () => {
+  const f = fixture();
+  await draw(f);
+  const site = f.rows["campsite/2"];
+  site.rules = "No loud music.";
+  site.rulesPolicies = ["", "Quiet after 10 pm.", "No loud music.", 42];
+  const loadAvailability = () =>
+    f.listLotteryBookingAvailability(request("a", stay));
+  const original = (await loadAvailability()).rules;
+  assert.equal(original.text, "No loud music.\nQuiet after 10 pm.");
+
+  site.rules = "No generators.";
+  const {rules} = await loadAvailability();
+  const chosen = {...stay, rulesVersion: rules.version};
+  await assert.rejects(
+      f.confirmLotteryBooking(request("a", {
+        ...chosen, rulesAccepted: false,
+      })),
+      {code: "failed-precondition"},
+  );
+  await assert.rejects(f.confirmLotteryBooking(request("a", {
+    ...chosen, rulesVersion: original.version,
+  })), {code: "failed-precondition", details: "rules-changed"});
+  assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, undefined);
+  assert.ok(!Object.keys(f.rows).some((key) => key.startsWith("reservation/")));
+
+  const {reservationId} = await f.confirmLotteryBooking(request("a", chosen));
+  const recorded = f.rows["reservation/" + reservationId].rulesAcknowledgment;
+  assert.deepEqual(recorded, {
+    entrantId: "auth_a", reservationId, acknowledgedAt: 1,
+    rulesVersion: rules.version, rulesText: rules.text,
+  });
+
+  site.rules = "No campfires.";
+  const retry = await f.confirmLotteryBooking(request("a", chosen));
+  assert.deepEqual(retry, {reservationId});
+  assert.equal(f.rows["reservation/" + reservationId].rulesAcknowledgment,
+      recorded);
 });
 
 test("confirmation rechecks availability and ignores cancels", async () => {
@@ -343,7 +396,9 @@ test("past legacy reservations leave new offers valid", async () => {
     cancelled: false,
   };
 
-  await f.confirmLotteryBooking(request("a", {...stay, campsiteId: "1"}));
+  await f.confirmLotteryBooking(request("a", {
+    ...stay, campsiteId: "1", rulesVersion: blankRulesVersion("1"),
+  }));
 });
 
 test("linked legacy stays consume the offer when they overlap", async () => {

@@ -112,6 +112,24 @@ async function call(endpoint, user, data) {
   return response.json();
 }
 
+// AI Citation [AI-55] (Bhav Saluja). Includes the chosen campsite's rules.
+// See the team AI Documentation Google Doc.
+/**
+ * Loads the selected campsite's rules and prepares a confirmation request.
+ * @param {Object} user Winning entrant.
+ * @param {Object} stay Chosen lottery, campsite, and dates.
+ * @return {Promise<Object>} Booking request with the acknowledged version.
+ */
+async function acknowledgedStay(user, stay) {
+  const {lotteryId, campsiteId} = stay;
+  const availability = await call("listLotteryBookingAvailability", user, {
+    lotteryId, campsiteId,
+  });
+  assert.ok(availability.result?.rules?.version, JSON.stringify(availability));
+  return {...stay, rulesAccepted: true,
+    rulesVersion: availability.result.rules.version};
+}
+
 /**
  * Lists a user's reservations for a lottery.
  * @param {Object} user Auth emulator user.
@@ -130,11 +148,11 @@ test("a winner books one campsite and cannot book a second", async () => {
   const stay = {lotteryId, start: bookingStart, end: bookingStart + day};
 
   const first = await call("confirmLotteryBooking", users.winner,
-      {...stay, campsiteId: siteIds[1]});
+      await acknowledgedStay(users.winner, {...stay, campsiteId: siteIds[1]}));
   assert.ok(first.result, JSON.stringify(first));
 
   const second = await call("confirmLotteryBooking", users.winner,
-      {...stay, campsiteId: siteIds[2]});
+      await acknowledgedStay(users.winner, {...stay, campsiteId: siteIds[2]}));
   assert.equal(second.error?.status, "ALREADY_EXISTS");
 
   const saved = await reservationsFor(users.winner, lotteryId);
@@ -149,19 +167,12 @@ test("two confirmations sent at once for different campsites save one",
       const {lotteryId, siteIds, bookingStart} = await seedWin([users.winner]);
       // Calls the handler in this process so both transactions really overlap.
       const {confirmLotteryBooking} = sharedLotteryHandlers(db);
-      const confirm = (campsiteId) => confirmLotteryBooking({
-        auth: {uid: users.winner.localId},
-        data: {
-          lotteryId,
-          campsiteId,
-          start: bookingStart,
-          end: bookingStart + day,
-        },
-      });
-
-      const outcomes = await Promise.allSettled(
-          [confirm(siteIds[0]), confirm(siteIds[2])],
-      );
+      const stays = await Promise.all([siteIds[0], siteIds[2]]
+          .map((campsiteId) => acknowledgedStay(users.winner, {
+            lotteryId, campsiteId, start: bookingStart, end: bookingStart + day,
+          })));
+      const outcomes = await Promise.allSettled(stays.map((data) =>
+        confirmLotteryBooking({auth: {uid: users.winner.localId}, data})));
 
       assert.equal(
           outcomes.filter((outcome) => outcome.status === "fulfilled").length,
@@ -179,7 +190,9 @@ test("a confirmed stay shows as booked to the lottery's other winners",
       const night = {lotteryId, start: bookingStart, end: bookingStart + day};
 
       const booked = await call("confirmLotteryBooking", users.winner,
-          {...night, campsiteId: siteIds[0]});
+          await acknowledgedStay(users.winner, {
+            ...night, campsiteId: siteIds[0],
+          }));
       assert.ok(booked.result, JSON.stringify(booked));
       const lottery = await db.doc(`lottery/${lotteryId}`).get();
       assert.ok(lottery.get("availabilityUpdatedAt"));
@@ -193,9 +206,11 @@ test("a confirmed stay shows as booked to the lottery's other winners",
       assert.deepEqual(otherSite.result.bookedPeriods, []);
 
       const sameNight = await call("confirmLotteryBooking", users.otherWinner,
-          {...night, campsiteId: siteIds[0]});
+          {...night, campsiteId: siteIds[0], rulesAccepted: true,
+            rulesVersion: availability.result.rules.version});
       assert.equal(sameNight.error?.status, "ALREADY_EXISTS");
       const otherCampsite = await call("confirmLotteryBooking",
-          users.otherWinner, {...night, campsiteId: siteIds[1]});
+          users.otherWinner, {...night, campsiteId: siteIds[1],
+            rulesAccepted: true, rulesVersion: otherSite.result.rules.version});
       assert.ok(otherCampsite.result, JSON.stringify(otherCampsite));
     });

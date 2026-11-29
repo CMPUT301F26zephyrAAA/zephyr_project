@@ -4,7 +4,7 @@
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
-const {FieldValue} = require("firebase-admin/firestore");
+const {FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
@@ -300,6 +300,11 @@ module.exports = (db) => {
                   ) {
                     return [];
                   }
+                  // AI Citation [AI-55] (Bhav Saluja). Covers profile deletion.
+                  // See the team AI Documentation Google Doc.
+                  // Deleting a profile removes accountId and keeps the receipt.
+                  const entrantId = booking.get("accountId");
+                  const acknowledgment = booking.get("rulesAcknowledgment");
                   return [
                     {
                       id: booking.id,
@@ -308,7 +313,15 @@ module.exports = (db) => {
                       startMillis,
                       endMillis,
                       cancelled,
-                      entrantId: booking.get("accountId") ?? "",
+                      entrantId,
+                      rulesAcknowledged: !!acknowledgment &&
+                        typeof acknowledgment.entrantId === "string" &&
+                        acknowledgment.entrantId.length > 0 &&
+                        (entrantId === undefined ||
+                          acknowledgment.entrantId === entrantId) &&
+                        acknowledgment.reservationId === booking.id &&
+                        typeof acknowledgment.rulesVersion === "string" &&
+                        acknowledgment.acknowledgedAt instanceof Timestamp,
                     },
                   ];
                 });

@@ -9,6 +9,7 @@ package com.example.zephyrcampsites
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -173,7 +174,13 @@ class LotteryWinChoiceTest {
         val checkout = bookingStart + DAY
         selectDay(checkIn)
         selectDay(checkout)
-        composeTestRule.onNodeWithTag("ConfirmReservation").performScrollTo().performClick()
+        // AI Citation [AI-55] (Bhav Saluja). Acknowledges the chosen campsite's rules.
+        // See the team AI Documentation Google Doc.
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
+            .performScrollTo().performClick()
+        confirm.performScrollTo().performClick()
         waitForText("Reservation confirmed at ${names[1]}. View it in My Trips.")
 
         val saved = await(
@@ -295,13 +302,18 @@ class LotteryWinChoiceTest {
      * @param campsiteId Campsite to book.
      */
     private fun book(campsiteId: String) {
+        val selectedSite = mapOf("lotteryId" to lotteryId, "campsiteId" to campsiteId)
+        val availability = await(
+            functions.getHttpsCallable("listLotteryBookingAvailability").call(selectedSite)
+        ).data as Map<*, *>
+        val rules = availability["rules"] as Map<*, *>
         await(
             functions.getHttpsCallable("confirmLotteryBooking").call(
-                mapOf(
-                    "lotteryId" to lotteryId,
-                    "campsiteId" to campsiteId,
+                selectedSite + mapOf(
                     "start" to bookingStart,
-                    "end" to bookingStart + DAY
+                    "end" to bookingStart + DAY,
+                    "rulesAccepted" to true,
+                    "rulesVersion" to (rules["version"] as String)
                 )
             )
         )
