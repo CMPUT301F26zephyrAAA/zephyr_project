@@ -440,10 +440,10 @@ class LotteryWinChoiceTest {
     private fun selectDay(dayStart: Long) {
         val tag = "ReservationDate_$dayStart"
         composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-            composeTestRule.onAllNodesWithText("›").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithText(">").fetchSemanticsNodes().isNotEmpty()
         }
         if (composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
-            composeTestRule.onNodeWithText("›").performClick()
+            composeTestRule.onNodeWithText(">").performScrollTo().performClick()
         }
         composeTestRule.onNodeWithTag(tag).performScrollTo().performClick()
     }
