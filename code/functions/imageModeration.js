@@ -86,9 +86,10 @@ function selection(record, {type, digest, compressed}) {
 /**
  * Builds the callable for administrator image removal.
  * @param {FirebaseFirestore.Firestore} db Firestore instance.
+ * @param {Function} storageBucket Resolves the app's image bucket.
  * @return {Object} Exports for the Functions entry point.
  */
-module.exports = (db) => ({
+module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
   moderateUploadedImage: onCall(async ({auth, data}) => {
     if (!auth) {
       throw new HttpsError("unauthenticated", "Sign in to continue.");
@@ -111,8 +112,10 @@ module.exports = (db) => ({
     const adminId = auth.uid;
     const imageId = hash(JSON.stringify([type, ownerId, compressed, digest]));
     const audit = db.collection("imageModeration").doc(imageId);
-    const bucket = compressed ? null : getStorage().bucket();
+    const bucket = compressed ? null : storageBucket();
     const target = {type, digest, compressed};
+    // Keep the first Storage generation even if Firestore retries the callback.
+    let selectedGeneration;
     const operation = await db.runTransaction(async (transaction) => {
       const [doc, previous] = await transaction.getAll(parent, audit);
       const {value, fields} = selection(doc.data() ?? {}, target);
@@ -125,34 +128,58 @@ module.exports = (db) => ({
           ownerId,
       ) : null;
       if (previous.get("status") === "PENDING") {
-        return {path, attempt: previous.get("attempt")};
+        const generation = previous.get("generation");
+        if (typeof generation !== "string" ||
+            !/^[1-9][0-9]*$/.test(generation)) {
+          throw new HttpsError("failed-precondition",
+              "This pending removal has no saved image version.");
+        }
+        if (selectedGeneration && generation !== selectedGeneration) {
+          throw new HttpsError("failed-precondition",
+              "Another removal selected a different image version.");
+        }
+        return {path, generation, attempt: previous.get("attempt")};
+      }
+      if (bucket && !selectedGeneration) {
+        const file = bucket.file(path);
+        const [metadata] = await file.getMetadata().catch((error) => {
+          if (Number(error.code) !== 404) throw error;
+          throw new HttpsError(
+              "not-found", "This image is no longer available.");
+        });
+        const generation = metadata.generation;
+        if (typeof generation !== "string" ||
+            !/^[1-9][0-9]*$/.test(generation)) {
+          throw new HttpsError("failed-precondition",
+              "The image version could not be determined.");
+        }
+        selectedGeneration = generation;
       }
       const attempt = audit.collection("attempts").doc();
       const record = {
         imageId, adminId, ownerId, type, attempt: attempt.id,
         status: bucket ? "PENDING" : "REMOVED",
+        ...(bucket ? {generation: selectedGeneration} : {}),
         requestedAt: FieldValue.serverTimestamp(),
         removedAt: bucket ? null : FieldValue.serverTimestamp(),
       };
       transaction.set(audit, record);
       transaction.set(attempt, record);
       if (!bucket) transaction.update(parent, fields);
-      return bucket ? {path, attempt: attempt.id} : null;
+      return bucket ?
+        {path, generation: selectedGeneration, attempt: attempt.id} : null;
     });
     if (!operation) return {};
     try {
-      const file = bucket.file(operation.path);
-      const [metadata] = await file.getMetadata().catch((error) => {
-        if (Number(error.code) !== 404) throw error;
-        return [null];
+      await bucket.file(operation.path).delete({
+        ifGenerationMatch: operation.generation,
+        ignoreNotFound: true,
       });
-      if (metadata) {
-        await file.delete({
-          ifGenerationMatch: metadata.generation,
-          ignoreNotFound: true,
-        });
-      }
     } catch (error) {
+      if (Number(error.code) === 412) {
+        throw new HttpsError("failed-precondition",
+            "The image was replaced. The replacement was kept.");
+      }
       logger.error("Image removal could not delete Storage object.", {
         imageId, error,
       });
