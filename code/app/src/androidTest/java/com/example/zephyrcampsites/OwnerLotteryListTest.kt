@@ -1,5 +1,6 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery listing edits
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Exercises the owner lottery list actions without Firebase.
 package com.example.zephyrcampsites
 
@@ -34,6 +35,41 @@ class OwnerLotteryListTest {
         compose.runOnIdle {
             assertEquals(1, created)
             assertEquals(1, backed)
+        }
+    }
+
+    @Test
+    fun ownerCreationMenuOpensAndDispatchesEachChoice() {
+        var own = 0
+        var shared = 0
+        compose.setContent {
+            OwnerLotteriesView(
+                accountId = "owner",
+                lotteries = emptyList(),
+                canCreateLottery = true,
+                onBack = {},
+                onCreateLottery = { own++ },
+                onCreateSharedLottery = { shared++ },
+                onOpenLottery = {}
+            )
+        }
+
+        compose.onNodeWithText("Own Lottery").assertDoesNotExist()
+        compose.onNodeWithText("Shared Lottery").assertDoesNotExist()
+        compose.onNodeWithText("Create Lottery").performClick()
+        compose.onNodeWithText("Own Lottery").performClick()
+        compose.onNodeWithText("Shared Lottery").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, own)
+            assertEquals(0, shared)
+        }
+
+        compose.onNodeWithText("Create Lottery").performClick()
+        compose.onNodeWithText("Shared Lottery").performClick()
+        compose.onNodeWithText("Own Lottery").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, own)
+            assertEquals(1, shared)
         }
     }
 

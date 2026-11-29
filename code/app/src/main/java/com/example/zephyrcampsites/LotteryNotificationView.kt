@@ -2,6 +2,7 @@
 // AI Citation [AI-39]
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27. Generated the Compose notification screens.
 // See Bhav Saluja's entry in the team AI Documentation Google Doc.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 package com.example.zephyrcampsites
 
 import androidx.activity.compose.BackHandler
@@ -304,9 +305,11 @@ internal fun LotteryNotificationsScreen(
     LotteryListScreen(title = "Notifications", onBack = onBack) {
         if (account.notificationsEnabled) {
             item {
-                TextButton(onClick = ::loadReceived, enabled = !loading && !openingConfirmation) {
-                    Text("Refresh")
-                }
+                LotteryListAction(
+                    "Refresh",
+                    ::loadReceived,
+                    enabled = !loading && !openingConfirmation
+                )
             }
             item {
                 when {

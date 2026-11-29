@@ -1,4 +1,5 @@
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Persists lottery settings and observes lottery records in Firestore.
 package com.example.zephyrcampsites
 
@@ -52,7 +53,8 @@ class LotteryModel(
         numberOfWinners: Int = 1,
         waitlistCapacity: Int?,
         onSuccess: (String) -> Unit,
-        onFailure: (Exception) -> Unit
+        onFailure: (Exception) -> Unit,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String {
         require(campsiteIds.isNotEmpty()) { "Select at least one campsite." }
 
@@ -95,6 +97,7 @@ class LotteryModel(
             .call(
                 mapOf(
                     "create" to true,
+                    "invitedCampsiteIds" to invitedCampsiteIds,
                     "lotteryId" to lotteryId,
                     "campsiteIds" to campsiteIds,
                     "lotteryName" to lotteryName,
@@ -146,6 +149,51 @@ class LotteryModel(
             .addOnFailureListener { onFailure(it) }
     }
 
+    // OpenAI Codex, US 02.04.08 Firebase invitation calls, 2026-11-29.
+    /** Loads invitations scoped to the current Firebase account. */
+    fun listSharedLotteryInvitations(
+        onSuccess: (List<SharedLotteryInvitation>) -> Unit,
+        onFailure: (Exception) -> Unit
+    ) {
+        functions.getHttpsCallable("listSharedLotteryInvitations").call()
+            .addOnSuccessListener { result ->
+                val invitations = (result.data as? List<*>)?.mapNotNull { record ->
+                    val fields = record as? Map<*, *> ?: return@mapNotNull null
+                    SharedLotteryInvitation(
+                        id = fields["invitationId"] as? String ?: return@mapNotNull null,
+                        campsiteId = fields["campsiteId"] as? String ?: return@mapNotNull null,
+                        lotteryName = fields["lotteryName"] as? String ?: return@mapNotNull null,
+                        bookingStart = (fields["bookingStart"] as? Number)?.toLong()
+                            ?: return@mapNotNull null,
+                        bookingEnd = (fields["bookingEnd"] as? Number)?.toLong()
+                            ?: return@mapNotNull null,
+                        registrationStart = (fields["registrationStart"] as? Number)?.toLong()
+                            ?: return@mapNotNull null,
+                        status = fields["status"] as? String ?: return@mapNotNull null
+                    )
+                }
+                if (invitations == null) {
+                    onFailure(IllegalStateException("Unable to read invitations."))
+                } else {
+                    onSuccess(invitations)
+                }
+            }
+            .addOnFailureListener { onFailure(it) }
+    }
+
+    /** Submits the invitee's decision using the server's current availability. */
+    fun respondToSharedLotteryInvitation(
+        invitationId: String,
+        accept: Boolean,
+        onSuccess: () -> Unit,
+        onFailure: (Exception) -> Unit
+    ) {
+        functions.getHttpsCallable("respondToSharedLotteryInvitation")
+            .call(mapOf("invitationId" to invitationId, "accept" to accept))
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener { onFailure(it) }
+    }
+
     /**
      * Stops the lottery snapshot listener.
      */
@@ -179,3 +227,15 @@ class LotteryModel(
         )
     }
 }
+
+// Saved invitation details exposed only to the invited owner.
+/** An invitation to add one campsite to an existing shared lottery. */
+data class SharedLotteryInvitation(
+    val id: String,
+    val campsiteId: String,
+    val lotteryName: String,
+    val bookingStart: Long,
+    val bookingEnd: Long,
+    val registrationStart: Long,
+    val status: String
+)

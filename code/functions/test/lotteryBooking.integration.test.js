@@ -51,14 +51,15 @@ before(async () => {
 });
 
 /**
- * Creates a campsite owned by the test owner.
+ * Creates a campsite for a test owner.
+ * @param {Object} owner Account that owns the campsite.
  * @return {Promise<string>} Campsite ID.
  */
-async function campsite() {
+async function campsite(owner = users.owner) {
   const id = `site-${randomUUID()}`;
   await db.doc(`campsite/${id}`).set({
     id,
-    ownerID: users.owner.accountId,
+    ownerID: owner.accountId,
     pricePerNight: 65.25,
     maxOccupancy: 4,
     bookingPeriodStart: new Date(Date.now() - day),
@@ -246,6 +247,68 @@ test("an older lottery with only campsiteId blocks an overlap", async () => {
   const values = settings();
   await seed({campsiteId: site, ...values});
   assert.ok((await create([site], values)).error);
+});
+
+// AI Citation [AI-54]. Verifies a saved receipt at an invited campsite.
+// See Bhav's entry in the team AI Documentation Google Doc.
+test("a winner can book a campsite accepted by its owner", async () => {
+  const {owner, outsider: coOwner, winner} = users;
+  const primary = await campsite(owner);
+  const invited = await campsite(coOwner);
+  const invitedRef = db.doc(`campsite/${invited}`);
+  const rulesText = "Keep the trail clear.";
+  await invitedRef.update({pricePerNight: 51.25, rules: rulesText});
+  const bookingStart = nextUtcMidnight() + 3 * day;
+  const created = await create([primary], {
+    bookingStart, bookingEnd: bookingStart + 3 * day,
+    invitedCampsiteIds: [invited],
+  });
+  assert.ok(created.result, JSON.stringify(created));
+  const {lotteryId} = created.result;
+  const listInvitations = (user) =>
+    call("listSharedLotteryInvitations", user, {});
+  const invitations = await listInvitations(coOwner);
+  const pending = invitations.result?.find(
+      (item) => item.campsiteId === invited,
+  );
+  assert.ok(pending, JSON.stringify(invitations));
+  assert.equal(pending.status, "PENDING");
+  assert.deepEqual((await listInvitations(owner)).result, []);
+  const accept = (user) => call("respondToSharedLotteryInvitation", user, {
+    invitationId: pending.invitationId, accept: true,
+  });
+  assert.equal((await accept(owner)).error?.status, "PERMISSION_DENIED");
+  assert.deepEqual((await accept(coOwner)).result, {status: "ACCEPTED"});
+  const lottery = db.doc(`lottery/${lotteryId}`);
+  const shared = await lottery.get();
+  assert.deepEqual(shared.get("campsiteIds"), [primary, invited]);
+  await db.batch()
+      .update(lottery, {drawCompleted: true, drawStatus: "COMPLETED"})
+      .set(db.doc(`lotteryDrawResults/${lotteryId}`), {
+        winnerIds: [winner.accountId],
+      })
+      .set(db.doc(`waitingList/${lotteryId}_${winner.accountId}`), {
+        lotteryId, accountId: winner.accountId, drawStatus: "WINNER",
+      })
+      .commit();
+  const selection = {lotteryId, campsiteId: invited};
+  const availability = await call("listLotteryBookingAvailability", winner,
+      selection);
+  assert.equal(availability.result?.rules.text, rulesText);
+  const booking = await call("confirmLotteryBooking", winner, {
+    ...selection, start: bookingStart, end: bookingStart + day,
+    numberOfGuests: 2, bookingTimeZone: "UTC",
+    rulesAccepted: true, rulesVersion: availability.result.rules.version,
+  });
+  assert.ok(booking.result, JSON.stringify(booking));
+  const savedRef = db.doc(`reservation/${booking.result.reservationId}`);
+  const saved = await savedRef.get();
+  assert.equal(saved.get("campsiteId"), invited);
+  assert.equal(saved.get("numberOfGuests"), 2);
+  assert.equal(saved.get("bookedNightlyPrice"), 51.25);
+  assert.equal(saved.get("totalPriceCents"), 5125);
+  assert.equal(saved.get("bookingTimeZone"), "UTC");
+  assert.equal(saved.get("rulesAcknowledgment.rulesText"), rulesText);
 });
 
 test("allows only one of two overlapping creates sent at once", async () => {
@@ -484,6 +547,31 @@ test("confirms every booking and only notifies opted-in winners", async () => {
     });
   const expectedMessage = "Your reservation at Whispering Pines is confirmed.";
   try {
+    const oldBooking = {lotteryId, campsiteId: site,
+      start: stay.start, end: stay.end};
+    for (const payload of [
+      oldBooking,
+      {...oldBooking, rulesAccepted: true, rulesVersion: rules.version},
+      {...oldBooking, rulesAccepted: true, rulesVersion: rules.version,
+        numberOfGuests: 3},
+      {...stay, numberOfGuests: undefined},
+    ]) {
+      const legacy = await call("confirmLotteryBooking", winner, payload);
+      assert.deepEqual(legacy.error, {
+        status: "FAILED_PRECONDITION",
+        message: "Update the Zephyr app to confirm this reservation.",
+      });
+    }
+    const invalidGuests = await reserve(winner, {...stay, numberOfGuests: 0});
+    assert.deepEqual(invalidGuests.error, {
+      status: "INVALID_ARGUMENT",
+      message: "Enter a valid number of guests.",
+    });
+    assert.ok((await db.collection("reservation")
+        .where("lotteryId", "==", lotteryId).get()).empty);
+    assert.equal((await db.doc(`lottery/${lotteryId}`).get())
+        .get("availabilityUpdatedAt"), undefined);
+
     const tooMany = await reserve(winner, {...stay, numberOfGuests: 5});
     assert.equal(tooMany.error.status, "INVALID_ARGUMENT");
     const available = await reserve(winner, {...stay, checkOnly: true});
@@ -575,7 +663,7 @@ test("rejects invalid prices and dates before committing a new reservation",
         call("confirmLotteryBooking", winner, {...stay, ...overrides});
 
       for (const change of [{start: start + 1}, {end: end + hour},
-        {bookingTimeZone: "America/Edmonton"}, {bookingTimeZone: undefined},
+        {bookingTimeZone: "America/Edmonton"}, {bookingTimeZone: null},
         {bookingTimeZone: "Invalid/Zone"}]) {
         assert.equal((await reserve(change)).error?.status, "INVALID_ARGUMENT");
       }
