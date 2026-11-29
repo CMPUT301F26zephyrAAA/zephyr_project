@@ -708,6 +708,30 @@ test("owner rejection uses callable; entrants cancel", async () => {
       rejectedSaved.cancellationReason,
       "The access road is closed.",
   );
+  const cancellationRows = (
+    await call("listOwnerReservations", owner, {})
+  ).result.reservations;
+  const entrantCancelled = cancellationRows.find(
+      (row) => row.id === entrantBooking.id,
+  );
+  const ownerCancelled = cancellationRows.find(
+      (row) => row.id === rejected.id,
+  );
+  assert.equal(entrantCancelled.cancelledBy, reviewer.accountId);
+  assert.equal(
+      entrantCancelled.cancelledAtMillis,
+      saved.cancelledAt.toMillis(),
+  );
+  assert.equal(entrantCancelled.cancellationReason, null);
+  assert.equal(ownerCancelled.cancelledBy, owner.accountId);
+  assert.equal(
+      ownerCancelled.cancelledAtMillis,
+      rejectedSaved.cancelledAt.toMillis(),
+  );
+  assert.equal(
+      ownerCancelled.cancellationReason,
+      "The access road is closed.",
+  );
   assert.ok((await legacyLottery.get()).get("availabilityUpdatedAt"));
   assert.ok((await sharedLottery.get()).get("availabilityUpdatedAt"));
 });

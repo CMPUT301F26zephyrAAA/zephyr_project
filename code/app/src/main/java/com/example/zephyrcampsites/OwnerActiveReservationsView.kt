@@ -40,6 +40,7 @@ import java.util.Locale
 internal fun OwnerReservationsListView(
     reservations: List<OwnerReservation>,
     currentTimeMillis: Long,
+    ownerId: String,
     selectedTab: OwnerReservationTab,
     isLoading: Boolean,
     isRefreshing: Boolean,
@@ -90,6 +91,11 @@ internal fun OwnerReservationsListView(
                 selected = selectedTab == OwnerReservationTab.PAST,
                 onClick = { onSelectTab(OwnerReservationTab.PAST) },
                 text = { Text("Past") }
+            )
+            Tab(
+                selected = selectedTab == OwnerReservationTab.CANCELLED,
+                onClick = { onSelectTab(OwnerReservationTab.CANCELLED) },
+                text = { Text("Cancelled") }
             )
         }
 
@@ -146,10 +152,10 @@ internal fun OwnerReservationsListView(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (selectedTab == OwnerReservationTab.ACTIVE) {
-                            "No active reservations."
-                        } else {
-                            "No past reservations."
+                        when (selectedTab) {
+                            OwnerReservationTab.ACTIVE -> "No active reservations."
+                            OwnerReservationTab.PAST -> "No past reservations."
+                            OwnerReservationTab.CANCELLED -> "No cancelled reservations."
                         }
                     )
                 }
@@ -159,8 +165,10 @@ internal fun OwnerReservationsListView(
                 Text(
                     text = if (selectedTab == OwnerReservationTab.ACTIVE) {
                         "${reservations.size} active reservations"
-                    } else {
+                    } else if (selectedTab == OwnerReservationTab.PAST) {
                         "${reservations.size} past reservations"
+                    } else {
+                        "${reservations.size} cancelled reservations"
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -175,6 +183,7 @@ internal fun OwnerReservationsListView(
                         OwnerReservationCard(
                             reservation = reservation,
                             currentTimeMillis = currentTimeMillis,
+                            ownerId = ownerId,
                             onClick = { onViewDetails(reservation) }
                         )
                     }
@@ -189,6 +198,7 @@ internal fun OwnerReservationsListView(
 private fun OwnerReservationCard(
     reservation: OwnerReservation,
     currentTimeMillis: Long,
+    ownerId: String,
     onClick: () -> Unit
 ) {
     val dateFormat = remember {
@@ -231,6 +241,12 @@ private fun OwnerReservationCard(
                     },
                     fontWeight = FontWeight.Medium
                 )
+                if (reservation.isCancelled()) {
+                    Text("Cancelled by: ${reservation.cancellationActorLabel(ownerId)}")
+                    reservation.cancelledAtMillis?.let { cancelledAtMillis ->
+                        Text("Cancellation date: ${dateFormat.format(Date(cancelledAtMillis))}")
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))

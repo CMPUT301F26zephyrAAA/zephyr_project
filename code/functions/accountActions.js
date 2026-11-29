@@ -330,6 +330,17 @@ module.exports = (db) => {
                       .get("bookedPeriodEnd")
                       ?.toMillis?.();
                   const cancelled = booking.get("cancelled");
+                  const cancelledAtMillis = booking
+                      .get("cancelledAt")
+                      ?.toMillis?.();
+                  const cancelledBy = booking.get("cancelledBy");
+                  const cancellationReason = booking.get("cancellationReason");
+                  const cancellationMillis =
+                    Number.isSafeInteger(cancelledAtMillis) ?
+                      cancelledAtMillis : null;
+                  const savedCancellationReason =
+                    typeof cancellationReason === "string" ?
+                      cancellationReason : null;
                   if (
                     !(startMillis < endMillis) ||
                 typeof cancelled !== "boolean"
@@ -349,6 +360,10 @@ module.exports = (db) => {
                       startMillis,
                       endMillis,
                       cancelled,
+                      cancelledAtMillis: cancellationMillis,
+                      cancelledBy: typeof cancelledBy === "string" ?
+                        cancelledBy : null,
+                      cancellationReason: savedCancellationReason,
                       status: reservationStatus(
                           booking.get("status"), cancelled,
                       ),

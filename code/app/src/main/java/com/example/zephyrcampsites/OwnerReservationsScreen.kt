@@ -29,7 +29,8 @@ private const val OWNER_RESERVATION_CLOCK_TICK_MS = 60_000L
 
 internal enum class OwnerReservationTab {
     ACTIVE,
-    PAST
+    PAST,
+    CANCELLED
 }
 
 // AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, generated owner reservation confirmation.
@@ -46,6 +47,7 @@ internal fun OwnerReservationsScreen(
     val chatModel = remember { ReservationChatModel() }
     val activeListState = rememberLazyListState()
     val pastListState = rememberLazyListState()
+    val cancelledListState = rememberLazyListState()
     var bookings by remember(owner.id) { mutableStateOf<OwnerReservationList?>(null) }
     var loadedAt by remember(owner.id) { mutableLongStateOf(0L) }
     var serverNowMillis by remember(owner.id) { mutableLongStateOf(0L) }
@@ -112,11 +114,14 @@ internal fun OwnerReservationsScreen(
         reservations = bookings?.reservations.orEmpty(),
         currentTimeMillis = serverNowMillis
     )
+    val cancelledReservations = controller.filterCancelledOwnerReservations(
+        reservations = bookings?.reservations.orEmpty()
+    )
     val isPast = selectedTab == OwnerReservationTab.PAST
-    val displayedReservations = if (isPast) {
-        pastReservations
-    } else {
-        activeReservations
+    val displayedReservations = when (selectedTab) {
+        OwnerReservationTab.ACTIVE -> activeReservations
+        OwnerReservationTab.PAST -> pastReservations
+        OwnerReservationTab.CANCELLED -> cancelledReservations
     }
 
     val reservation = displayedReservations.firstOrNull { it.id == selectedReservationId }
@@ -150,6 +155,7 @@ internal fun OwnerReservationsScreen(
         OwnerReservationsListView(
             reservations = displayedReservations,
             currentTimeMillis = serverNowMillis,
+            ownerId = owner.id,
             selectedTab = selectedTab,
             isLoading = isLoading,
             isRefreshing = isRefreshing,
@@ -163,13 +169,22 @@ internal fun OwnerReservationsScreen(
             },
             onViewDetails = { selectedReservationId = it.id },
             onBack = onBack,
-            listState = if (isPast) pastListState else activeListState
+            listState = when (selectedTab) {
+                OwnerReservationTab.ACTIVE -> activeListState
+                OwnerReservationTab.PAST -> pastListState
+                OwnerReservationTab.CANCELLED -> cancelledListState
+            }
         )
     } else {
         OwnerReservationDetailsView(
             reservation = reservation,
             currentTimeMillis = serverNowMillis,
             isPast = isPast,
+            cancelledByLabel = if (reservation.isCancelled()) {
+                reservation.cancellationActorLabel(owner.id)
+            } else {
+                null
+            },
             errorMessage = errorMessage,
             onMessageEntrant = if (chatReservation != null) { { showChat = true } } else { null },
             onReject = if (reservation.canBeRejected(serverNowMillis)) {

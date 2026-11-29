@@ -311,7 +311,7 @@ class OwnerReservationsControllerTest {
     }
 
     @Test
-    fun pastReservationsKeepCancelledBookingsInReverseCheckoutOrder() {
+    fun pastReservationsExcludeCancelledBookings() {
         val recent = OwnerReservation(
             id = "recent",
             campsiteName = "Pine Ridge Campground",
@@ -330,7 +330,7 @@ class OwnerReservationsControllerTest {
             currentTimeMillis = currentTime.time
         )
 
-        assertEquals(listOf(cancelled, recent, older), result)
+        assertEquals(listOf(recent, older), result)
     }
 
     @Test
@@ -375,7 +375,7 @@ class OwnerReservationsControllerTest {
     }
 
     @Test
-    fun cancelledAndRejectedReservationsStayInPastHistory() {
+    fun cancelledAndRejectedReservationsAppearInCancelledHistory() {
         val cancelled = OwnerReservation(
             id = "cancelled",
             campsiteName = "Pine Ridge Campground",
@@ -383,19 +383,51 @@ class OwnerReservationsControllerTest {
             startMillis = 200_000L,
             endMillis = 300_000L,
             cancelled = true,
-            status = "cancelled"
+            status = "cancelled",
+            cancelledAtMillis = 110_000L
         )
-        val rejected = cancelled.copy(id = "rejected", status = "rejected")
-
-        val past = controller.filterPastOwnerReservations(
-            reservations = listOf(cancelled, rejected),
-            currentTimeMillis = currentTime.time
+        val rejected = cancelled.copy(
+            id = "rejected",
+            status = "rejected",
+            cancelledAtMillis = 120_000L
         )
 
-        assertEquals(listOf(cancelled, rejected), past)
+        val cancelledHistory = controller.filterCancelledOwnerReservations(
+            reservations = listOf(cancelled, rejected)
+        )
+
+        assertEquals(listOf(rejected, cancelled), cancelledHistory)
         assertFalse(cancelled.canBeRejected(currentTime.time))
         assertEquals("Cancelled", cancelled.displayStatus(currentTime.time))
         assertEquals("Rejected", rejected.displayStatus(currentTime.time))
+    }
+
+    @Test
+    fun cancelledReservationsAreSortedByCancellationDateNewestFirst() {
+        val oldest = OwnerReservation(
+            id = "oldest",
+            campsiteName = "Pine Ridge Campground",
+            entrantName = "Taylor",
+            startMillis = 200_000L,
+            endMillis = 300_000L,
+            cancelled = true,
+            cancelledAtMillis = 110_000L
+        )
+        val newest = oldest.copy(id = "newest", cancelledAtMillis = 130_000L)
+        val middle = oldest.copy(id = "middle", cancelledAtMillis = 120_000L)
+        val legacy = oldest.copy(id = "legacy", cancelledAtMillis = null)
+        val completed = oldest.copy(
+            id = "completed",
+            cancelled = false,
+            cancelledAtMillis = null,
+            endMillis = 90_000L
+        )
+
+        val result = controller.filterCancelledOwnerReservations(
+            reservations = listOf(oldest, newest, completed, middle, legacy)
+        )
+
+        assertEquals(listOf(newest, middle, oldest, legacy), result)
     }
 
     @Test
