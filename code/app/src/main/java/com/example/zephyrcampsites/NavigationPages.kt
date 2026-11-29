@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 
 @Composable
 internal fun TripsScreen(
@@ -113,7 +114,7 @@ internal fun LotteryListAction(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF2E7D32),
+            containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
             contentColor = Color.White
         )
     ) {

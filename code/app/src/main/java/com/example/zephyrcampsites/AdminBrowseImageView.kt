@@ -32,6 +32,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -306,11 +308,33 @@ private fun AdminImageTabs(selected: AdminImageTab, onSelect: (AdminImageTab) ->
             }
             Box(
                 Modifier.weight(1f).fillMaxHeight()
-                    .background(if (tab == selected) Color.White else Color(0xFFDEDEDE))
+                    .background(
+                        if (tab == selected) {
+                            accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
+                        } else {
+                            accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    )
                     .selectable(selected = tab == selected, role = Role.Tab, onClick = { onSelect(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(tab.label, color = Color.Black, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = tab.label,
+                    color = accessibilityColor(
+                        Color.Black,
+                        if (tab == selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    ),
+                    fontWeight = if (tab == selected) {
+                        FontWeight.Bold
+                    } else {
+                        FontWeight.Normal
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }

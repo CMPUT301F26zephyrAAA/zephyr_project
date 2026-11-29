@@ -48,6 +48,7 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 import kotlin.coroutines.resume
 
 @Composable
@@ -63,7 +64,8 @@ internal fun CampsitesNavigation(
     onFinishActivity: () -> Unit,
     lotteryWinDestination: LotteryWinDestination? = null,
     onLotteryWinHandled: () -> Unit = {},
-    onEntrantHome: (Account) -> Unit = {}
+    onEntrantHome: (Account) -> Unit = {},
+    onAccessibilityModeChanged: (Boolean) -> Unit
 ) {
     val navHostController = rememberNavController()
     val onBack: () -> Unit = { navHostController.popBackStack() }
@@ -201,6 +203,7 @@ internal fun CampsitesNavigation(
     fun AccountSettings(settingsAccount: Account) {
         SettingsView().SettingsScreen(
             account = settingsAccount,
+            onAccessibilityModeChanged = onAccessibilityModeChanged,
             accountsController = accountsController,
             onSaved = { updated ->
                 // AI Citation [AI-53]
@@ -284,7 +287,7 @@ internal fun CampsitesNavigation(
                     modifier = Modifier.padding(8.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2E7D32),
+                        containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                         contentColor = Color.White
                     )
                 ) {
@@ -1070,7 +1073,7 @@ internal fun CampsitesNavigation(
                                         modifier = Modifier.padding(8.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF2E7D32),
+                                            containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                                             contentColor = Color.White
                                         )
                                     ) {
@@ -1244,6 +1247,13 @@ internal fun CampsitesNavigation(
                     AdminContent {
                         account?.let { ProfileOverview(ADMIN, it) }
                     }
+                }
+
+                // AI Citation [AI-58]
+                // OpenAI, Codex, US WF.01.01, 2026-11-29. Connects the admin profile to shared settings.
+                // See Bhav's entry in the team AI Documentation Google Doc.
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent { account?.let { AccountSettings(it) } }
                 }
 
                 composable(roleRoute(ADMIN, GeneralScreen.PersonalInformation.route)) {

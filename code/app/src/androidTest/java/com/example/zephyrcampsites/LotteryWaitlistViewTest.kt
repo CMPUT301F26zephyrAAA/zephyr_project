@@ -1,10 +1,13 @@
 // Exercises the owner waitlist UI with a controllable live-data source.
 package com.example.zephyrcampsites
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.firebase.firestore.ListenerRegistration
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -14,16 +17,21 @@ class LotteryWaitlistViewTest {
     @get:Rule
     val compose = createComposeRule()
 
+    // AI Citation [AI-58] OpenAI, Codex, US WF.01.01, 2026-11-29.
+    // Verifies that lottery result labels remain readable in Accessibility Mode.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     @Test
     fun rendersEntrantsTotalsDatesStatusesAndBackNavigation() {
         val source = FakeWaitlistSource()
         var backs = 0
         compose.setContent {
-            OwnerLotteryWaitlistScreen(
-                lottery = lottery(drawCompleted = true),
-                onBack = { backs++ },
-                model = source
-            )
+            ZephyrCampsitesTheme(accessibilityMode = true) {
+                OwnerLotteryWaitlistScreen(
+                    lottery = lottery(drawCompleted = true),
+                    onBack = { backs++ },
+                    model = source
+                )
+            }
         }
 
         source.succeed(
@@ -40,7 +48,7 @@ class LotteryWaitlistViewTest {
         compose.onNodeWithText("Alex Winner").assertExists()
         compose.onNodeWithText("Blair Backup").assertExists()
         compose.onNodeWithText("Casey Declined").assertExists()
-        compose.onNodeWithText("Joined:", substring = true).assertExists()
+        compose.onAllNodesWithText("Joined:", substring = true).assertCountEquals(3)
         compose.onNodeWithText("Winner").assertExists()
         compose.onNodeWithText("Backup #2").assertExists()
         compose.onNodeWithText("Declined").assertExists()

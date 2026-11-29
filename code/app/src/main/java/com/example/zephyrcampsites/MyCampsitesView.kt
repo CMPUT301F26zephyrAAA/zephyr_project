@@ -1,3 +1,4 @@
+// Displays the owner campsite list and booking availability.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.Image
@@ -13,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +34,7 @@ import java.util.Date
 import java.util.Locale
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
 class MyCampsitesView {
 
@@ -213,7 +216,7 @@ class MyCampsitesView {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = "Rating",
-                            tint = Color(0xFFFFB300),
+                            tint = accessibilityColor(Color(0xFFFFB300), MaterialTheme.colorScheme.tertiary),
                             modifier = Modifier.size(16.dp)
                         )
 
@@ -351,28 +354,35 @@ class MyCampsitesView {
             !currentDate.before(campsite.bookingPeriodStart) &&
                     !currentDate.after(campsite.bookingPeriodEnd)
 
-        val statusColor = if (isAvailable) {
-            Color(0xFF08BE50)
+        val colors = MaterialTheme.colorScheme
+        val (backgroundColor, textColor) = if (isAvailable) {
+            val green = Color(0xFF08BE50)
+            accessibilityColor(green.copy(alpha = 0.15f), colors.primaryContainer) to
+                accessibilityColor(green, colors.onPrimaryContainer)
         } else {
-            Color(0xFFF87171)
+            val red = Color(0xFFF87171)
+            accessibilityColor(red.copy(alpha = 0.15f), colors.surfaceVariant) to
+                accessibilityColor(red, colors.onSurfaceVariant)
         }
 
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(statusColor.copy(alpha = 0.15f))
+                .background(backgroundColor)
                 .padding(
                     horizontal = 12.dp,
                     vertical = 4.dp
                 )
         ) {
             Text(
-                text = if (isAvailable) {
-                    "Available"
-                } else {
-                    "Unavailable"
-                },
-                color = statusColor,
+                text = stringResource(
+                    if (isAvailable) {
+                        R.string.status_available
+                    } else {
+                        R.string.status_unavailable
+                    }
+                ),
+                color = textColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )

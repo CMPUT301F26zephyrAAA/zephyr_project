@@ -17,6 +17,12 @@ import com.google.android.gms.location.LocationServices
 
 class MainActivity : ComponentActivity() {
     private val accountsController = AccountsController()
+    // AI Citation [AI-58]
+    // OpenAI, Codex, US WF.01.01, 2026-11-29. Applies the device preference at the app root.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    private val accessibilityPreferences by lazy {
+        AccessibilityPreferences(getPreferences(MODE_PRIVATE))
+    }
     private val currentAccount = mutableStateOf<Account?>(null)
     private val accountLoading = mutableStateOf(true)
     private val profileDeletionInProgress = mutableStateOf(false)
@@ -52,7 +58,7 @@ class MainActivity : ComponentActivity() {
         initializeUser()
 
         setContent {
-            ZephyrCampsitesTheme {
+            ZephyrCampsitesTheme(accessibilityMode = accessibilityPreferences.enabled) {
                 CampsitesNavigation(
                     activityContext = this@MainActivity,
                     locationClient = locationClient,
@@ -65,7 +71,8 @@ class MainActivity : ComponentActivity() {
                     onFinishActivity = { finish() },
                     lotteryWinDestination = lotteryWinDestination.value,
                     onLotteryWinHandled = { lotteryWinDestination.value = null },
-                    onEntrantHome = ::requestLotteryNotificationPermission
+                    onEntrantHome = ::requestLotteryNotificationPermission,
+                    onAccessibilityModeChanged = accessibilityPreferences::setAccessibilityMode
                 )
             }
         }
