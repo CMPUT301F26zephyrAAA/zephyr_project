@@ -30,6 +30,7 @@ import java.net.URI
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -38,7 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 // AI Citation [AI-52] (Bhav Saluja)
-// OpenAI, Codex, November 28, 2026. Exercised the real admin route and filter UI.
+// OpenAI, Codex, November 28, 2026. Exercised the admin route and added fixture cleanup.
 // See Bhav's entry in the team's AI Documentation Google Doc.
 /** Requires adminMessageLogsEmulator=true and local Auth, Firestore, and Functions emulators. */
 @RunWith(AndroidJUnit4::class)
@@ -60,80 +61,100 @@ class AdminMessageLogsNavigationTest {
 
         auth.signOut()
         val user = checkNotNull(Tasks.await(auth.signInAnonymously(), 15, TimeUnit.SECONDS).user)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) {
-                compose.onAllNodes(hasText("Owner") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Admin").assertDoesNotExist()
-        }
-
-        val authEndpoint = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1"
-        request(
-            "$authEndpoint/projects/$projectId/accounts:update",
-            "POST",
-            JSONObject().put("localId", user.uid)
-                .put("customAttributes", JSONObject().put("admin", true).toString())
-        )
-
         val site = UUID.randomUUID().toString().take(8)
         val campsiteName = "Whispering Pines $site"
         val reservationId = "whispering-pines-$site"
         val ownerId = "auth_casey-$site"
         val entrantId = "auth_taylor-$site"
         val message = "The north gate opens at eight. Your site is across from the trailhead."
-        val firestore = "http://127.0.0.1:8082/v1/projects/$projectId/databases/(default)/documents"
-
-        fixture("$firestore/accounts/$ownerId", "name" to "Casey Morgan")
-        fixture("$firestore/accounts/$entrantId", "name" to "Taylor North")
-        fixture("$firestore/campsite/$site", "name" to campsiteName, "ownerID" to ownerId)
-        val chat = "$firestore/reservationChat/$reservationId"
-        fixture(chat, "ownerAccountId" to ownerId, "entrantAccountId" to entrantId, "campsiteId" to site)
-        fixture(
-            "$chat/messages/arrival",
-            "senderAccountId" to ownerId,
-            "recipientAccountId" to entrantId,
-            "reservationId" to reservationId,
-            "text" to message,
-            "sentAt" to Instant.now()
+        val documents = "projects/$projectId/databases/(default)/documents"
+        val firestore = "http://127.0.0.1:8082/v1/$documents"
+        val authEndpoint = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/$projectId"
+        val chat = "reservationChat/$reservationId"
+        val arrival = "$chat/messages/arrival"
+        val fixturePaths = listOf(
+            arrival, chat, "campsite/$site", "accounts/$ownerId",
+            "accounts/$entrantId", "accounts/auth_${user.uid}"
         )
 
-        ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("Admin")
-            compose.onNodeWithText("Admin").performClick()
-            compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message Logs"))
-            compose.onNodeWithText("Message Logs").performClick()
-
-            waitFor(campsiteName)
-            editFilters("casey", "taylor", site, reservationId)
-            waitFor(campsiteName)
-            compose.onNodeWithText(campsiteName).performClick()
-            waitFor("Message details")
-            compose.onNodeWithText("Sender: Casey Morgan ($ownerId)").assertIsDisplayed()
-            compose.onNodeWithText("Recipient: Taylor North ($entrantId)").assertIsDisplayed()
-            compose.onNodeWithText("Reservation: $reservationId").assertIsDisplayed()
-            compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertIsDisplayed()
-
-            pressBack()
-            waitFor("Clear filters")
-            compose.onNodeWithText(campsiteName).assertIsDisplayed()
-            editFilters("no matching owner", "", "", "")
-            for (attempt in 1..10) {
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
                 compose.waitUntil(20_000) {
-                    hasNode("Search older messages") || hasNode("No matching message logs.")
+                    compose.onAllNodes(hasText("Owner") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
                 }
-                if (hasNode("No matching message logs.")) {
-                    break
-                }
-                compose.onNodeWithText("Search older messages").performClick()
+                compose.onNodeWithText("Admin").assertDoesNotExist()
             }
-            compose.onNodeWithText("No matching message logs.").assertIsDisplayed()
-            compose.onNodeWithText("Clear filters").performClick()
-            waitFor(campsiteName)
-            compose.onNodeWithText("Back").performClick()
-            compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message Logs"))
-            compose.onNodeWithText("Message Logs").assertIsDisplayed()
+
+            request(
+                "$authEndpoint/accounts:update",
+                "POST",
+                JSONObject().put("localId", user.uid)
+                    .put("customAttributes", JSONObject().put("admin", true).toString())
+            )
+
+            fixture("$firestore/accounts/$ownerId", "name" to "Casey Morgan")
+            fixture("$firestore/accounts/$entrantId", "name" to "Taylor North")
+            fixture("$firestore/campsite/$site", "name" to campsiteName, "ownerID" to ownerId)
+            fixture(
+                "$firestore/$chat",
+                "ownerAccountId" to ownerId,
+                "entrantAccountId" to entrantId,
+                "campsiteId" to site
+            )
+            fixture(
+                "$firestore/$arrival",
+                "senderAccountId" to ownerId,
+                "recipientAccountId" to entrantId,
+                "reservationId" to reservationId,
+                "text" to message,
+                "sentAt" to Instant.now()
+            )
+
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitFor("Admin")
+                compose.onNodeWithText("Admin").performClick()
+                compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message Logs"))
+                compose.onNodeWithText("Message Logs").performClick()
+
+                waitFor(campsiteName)
+                editFilters("casey", "taylor", site, reservationId)
+                waitFor(campsiteName)
+                compose.onNodeWithText(campsiteName).performClick()
+                waitFor("Message details")
+                compose.onNodeWithText("Sender: Casey Morgan ($ownerId)").assertIsDisplayed()
+                compose.onNodeWithText("Recipient: Taylor North ($entrantId)").assertIsDisplayed()
+                compose.onNodeWithText("Reservation: $reservationId").assertIsDisplayed()
+                compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+
+                pressBack()
+                waitFor("Clear filters")
+                compose.onNodeWithText(campsiteName).assertIsDisplayed()
+                editFilters("no matching owner", "", "", "")
+                for (attempt in 1..10) {
+                    compose.waitUntil(20_000) {
+                        hasNode("Search older messages") || hasNode("No matching message logs.")
+                    }
+                    if (hasNode("No matching message logs.")) {
+                        break
+                    }
+                    compose.onNodeWithText("Search older messages").performClick()
+                }
+                compose.onNodeWithText("No matching message logs.").assertIsDisplayed()
+                compose.onNodeWithText("Clear filters").performClick()
+                waitFor(campsiteName)
+                compose.onNodeWithText("Back").performClick()
+                compose.onNode(hasScrollAction()).performScrollToNode(hasText("Message Logs"))
+                compose.onNodeWithText("Message Logs").assertIsDisplayed()
+            }
+        } finally {
+            try {
+                val writes = JSONArray(fixturePaths.map { JSONObject().put("delete", "$documents/$it") })
+                request("$firestore:commit", "POST", JSONObject().put("writes", writes))
+            } finally {
+                auth.signOut()
+                request("$authEndpoint/accounts:delete", "POST", JSONObject().put("localId", user.uid))
+            }
         }
-        auth.signOut()
     }
 
     private fun editFilters(sender: String, recipient: String, campsite: String, reservation: String) {

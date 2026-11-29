@@ -1,6 +1,6 @@
 // Verifies the admin message log against local Auth, Firestore, and Functions.
 // AI Citation [AI-52] (Bhav Saluja)
-// OpenAI, Codex, November 28, 2026. Tested access, log scope, and pagination.
+// OpenAI, Codex, November 28, 2026. Tested access and historical logs.
 // See Bhav's entry in the team's AI Documentation Google Doc.
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
@@ -217,4 +217,64 @@ test("the cursor retains messages sharing the same timestamp", async () => {
   assert.equal(page2.nextCursor, null);
   assert.equal(new Set([...page1.logs, ...page2.logs].map((log) => log.path))
       .size, 101);
+});
+
+test("retains message IDs after the related records are deleted", async (t) => {
+  const db = getFirestore();
+  const reservationId = `retained-${TAG}`;
+  const campsiteId = `retained-site-${TAG}`;
+  const ownerId = `auth_retained-owner-${TAG}`;
+  const entrantId = `auth_retained-entrant-${TAG}`;
+  const booking = db.doc("reservation/" + reservationId);
+  const campsite = db.doc("campsite/" + campsiteId);
+  const owner = db.doc("accounts/" + ownerId);
+  const entrant = db.doc("accounts/" + entrantId);
+  const chat = db.doc("reservationChat/" + reservationId);
+  const message = chat.collection("messages").doc("arrival");
+  const text = "The gate code is in your booking notes.";
+  const related = [booking, campsite, owner, entrant];
+
+  t.after(async () => {
+    await Promise.all([message, chat, ...related].map((doc) => doc.delete()));
+  });
+
+  const fixtures = db.batch();
+  fixtures.set(booking, {accountId: entrantId, campsiteId, cancelled: false});
+  fixtures.set(campsite, {name: "Golden Lake", ownerID: ownerId});
+  fixtures.set(owner, {name: "Casey Morgan"});
+  fixtures.set(entrant, {name: "Taylor North"});
+  fixtures.set(chat, {
+    ownerAccountId: ownerId, entrantAccountId: entrantId, campsiteId,
+  });
+  fixtures.set(message, {
+    senderAccountId: ownerId,
+    recipientAccountId: entrantId,
+    reservationId,
+    text,
+    sentAt: Timestamp.fromMillis(SENT_AT),
+  });
+  await fixtures.commit();
+
+  const removal = db.batch();
+  for (const doc of related) {
+    removal.delete(doc);
+  }
+  await removal.commit();
+
+  const {result} = await list(users.admin, {
+    sender: ownerId, recipient: entrantId, campsite: campsiteId,
+    reservation: reservationId,
+  });
+  assert.deepEqual(result.logs, [{
+    path: message.path,
+    senderId: ownerId,
+    senderName: "",
+    recipientId: entrantId,
+    recipientName: "",
+    campsiteId,
+    campsiteName: "",
+    reservationId,
+    text,
+    sentAtMillis: SENT_AT,
+  }]);
 });
