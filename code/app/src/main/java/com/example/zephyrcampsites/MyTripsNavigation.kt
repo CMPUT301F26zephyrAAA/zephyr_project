@@ -1,3 +1,4 @@
+// Coordinates Trips tabs, reservation details, chat, and cancellation.
 package com.example.zephyrcampsites
 
 import androidx.activity.compose.BackHandler
@@ -5,8 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -16,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,17 +31,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
+
 private const val MY_TRIPS_LOTTERIES_TAB = 0
 private const val MY_TRIPS_PAST_TAB = 2
-
+private const val TRIPS_CLOCK_REFRESH_MS = 60_000L
+private const val RESERVATIONS_LOAD_TIMEOUT_MS = 10_000L
 
 private enum class ReservationPage {
     DETAILS,
-    MESSAGE_OWNER,
-    CANCELLATION
+    MESSAGE_OWNER
 }
 
 @Composable
@@ -64,6 +71,8 @@ fun MyTripsNavigation(
         mutableStateOf(ReservationPage.DETAILS)
     }
     var showCancelDialog by remember(accountId) { mutableStateOf(false) }
+    var cancellationInProgress by remember(accountId) { mutableStateOf(false) }
+    var cancellationError by remember(accountId) { mutableStateOf<String?>(null) }
     var reservations by remember(accountId) {
         mutableStateOf<List<ReservedUser>?>(null)
     }
@@ -75,10 +84,13 @@ fun MyTripsNavigation(
         reservations = null
         error = null
 
-        reservationsController.getReservations(
+        val listener = reservationsController.observeReservations(
             accountId = accountId,
             onSuccess = { result ->
-                if (requestActive) reservations = result
+                if (requestActive) {
+                    reservations = result
+                    error = null
+                }
             },
             onError = { exception ->
                 if (requestActive) {
@@ -87,7 +99,17 @@ fun MyTripsNavigation(
             }
         )
 
-        onDispose { requestActive = false }
+        onDispose {
+            requestActive = false
+            listener?.remove()
+        }
+    }
+
+    LaunchedEffect(accountId, retry) {
+        delay(RESERVATIONS_LOAD_TIMEOUT_MS)
+        if (reservations == null && error == null) {
+            error = "Unable to connect to load reservations."
+        }
     }
 
     fun goBack() {
@@ -106,6 +128,21 @@ fun MyTripsNavigation(
     }
 
     val selected = reservations?.firstOrNull { it.id == selectedReservationId }
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(reservations) {
+        while (true) {
+            val currentTime = System.currentTimeMillis()
+            now = Date(currentTime)
+            val nextBoundary = reservations.orEmpty().asSequence()
+                .filterNot { it.isClosed() }
+                .flatMap { sequenceOf(it.bookedPeriodStart?.time, it.bookedPeriodEnd?.time) }
+                .filterNotNull()
+                .filter { it > currentTime }
+                .minOrNull()
+            delay(nextBoundary?.minus(currentTime)?.coerceAtMost(TRIPS_CLOCK_REFRESH_MS)
+                ?: TRIPS_CLOCK_REFRESH_MS)
+        }
+    }
 
     when (page) {
         ReservationPage.MESSAGE_OWNER -> {
@@ -131,72 +168,68 @@ fun MyTripsNavigation(
             return
         }
 
-        ReservationPage.CANCELLATION -> {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TextButton(onClick = { goBack() }) { Text("Back") }
-                Text(
-                    "Cancellation confirmation",
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                Text("Preview only. Your reservation is still active.")
-                Button(onClick = {}, enabled = false) { Text("Download") }
-
-                Button(onClick = {
-                    selectedReservationId = null
-                    selectedTab = MY_TRIPS_PAST_TAB
-                    page = ReservationPage.DETAILS
-                }) {
-                    Text("Done")
-                }
-            }
-            return
-        }
-
         ReservationPage.DETAILS -> Unit
     }
 
-    val now = Date()
-
     if (selected != null) {
+        val campsite = campsiteForId(selected.campsiteId)
+        val canCancel = canCancelReservation(selected, now)
         ReservationDetailsView(
             reservation = selected,
-            campsite = campsiteForId(selected.campsiteId),
-            isPast = selectedTab == MY_TRIPS_PAST_TAB || selected.cancelled ||
+            campsite = campsite,
+            isPast = selectedTab == MY_TRIPS_PAST_TAB || selected.isClosed() ||
                     selected.bookedPeriodEnd?.after(now) == false,
             imageContent = imageContent,
             onViewMap = {
                 selected.campsiteId.toIntOrNull()?.let(onOpenCampsite)
             },
             onMessageOwner = { page = ReservationPage.MESSAGE_OWNER },
-            onCancelReservation = { showCancelDialog = true },
+            onCancelReservation = {
+                cancellationError = null
+                showCancelDialog = true
+            },
             onRateCampsite = { onRateCampsite(selected.campsiteId) },
             onBack = { goBack() },
             numberOfGuests = selected.numberOfGuests,
             totalPaid = selected.totalPaid?.let {
                 NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
-            }
+            },
+            currentTime = now
         )
 
         if (showCancelDialog) {
-            AlertDialog(
-                onDismissRequest = { showCancelDialog = false },
-                title = { Text("Cancel reservation?") },
-                text = { Text("Continue to the cancellation preview?") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showCancelDialog = false
-                        page = ReservationPage.CANCELLATION
-                    }) {
-                        Text("Yes")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCancelDialog = false }) {
-                        Text("No")
-                    }
+            // AI Citation [AI-56] (Bhav Saluja).
+            // OpenAI, Codex, US 01.07.01, 2026-11-29. Wires the confirmation to Firebase.
+            // See the team AI Documentation Google Doc.
+            CancelReservationDialog(
+                policy = selected.cancellationPolicyText(campsite),
+                canCancel = canCancel,
+                saving = cancellationInProgress,
+                error = cancellationError,
+                onDismiss = { showCancelDialog = false },
+                onConfirm = {
+                    cancellationInProgress = true
+                    cancellationError = null
+                    reservationsController.cancelEntrantReservation(
+                        reservation = selected,
+                        accountId = accountId,
+                        onSuccess = { cancelled ->
+                            reservations = reservations.orEmpty().map { booking ->
+                                if (booking.id == cancelled.id && !booking.isClosed()) {
+                                    cancelled
+                                } else {
+                                    booking
+                                }
+                            }
+                            cancellationInProgress = false
+                            showCancelDialog = false
+                            selectedTab = MY_TRIPS_PAST_TAB
+                        },
+                        onError = { exception ->
+                            cancellationInProgress = false
+                            cancellationError = exception.message ?: "Unable to cancel the reservation."
+                        }
+                    )
                 }
             )
         }
@@ -257,9 +290,66 @@ fun MyTripsNavigation(
                 unreadIndicator = { booking, ownerId ->
                     ReservationUnreadBadge(booking, ownerId, chatModel)
                 },
-                imageContent = imageContent
+                imageContent = imageContent,
+                currentTime = now
             )
         }
     }
 }
 
+/** Asks the entrant to confirm after reviewing the policy for the reservation. */
+@Composable
+private fun CancelReservationDialog(
+    policy: String,
+    canCancel: Boolean,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {
+            if (!saving) {
+                onDismiss()
+            }
+        },
+        title = { Text("Cancel reservation?") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                } else if (!canCancel && !saving) {
+                    Text("This reservation can no longer be cancelled.")
+                }
+                Text("Cancellation policy", style = MaterialTheme.typography.titleSmall)
+                Text(policy)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = canCancel && !saving,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text(if (saving) "Cancelling…" else "Cancel reservation")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !saving,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
+                Text("Keep reservation")
+            }
+        }
+    )
+}
