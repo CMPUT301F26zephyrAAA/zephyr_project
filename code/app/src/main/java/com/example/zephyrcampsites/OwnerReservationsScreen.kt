@@ -260,7 +260,7 @@ internal fun OwnerReservationsScreen(
                                     isRejecting = false
                                     rejectionTarget = null
                                     selectedReservationId = null
-                                    selectedTab = OwnerReservationTab.PAST
+                                    selectedTab = OwnerReservationTab.CANCELLED
                                     successMessage = if (result.entrantNotified) {
                                         "Reservation rejected. The entrant has been notified."
                                     } else {

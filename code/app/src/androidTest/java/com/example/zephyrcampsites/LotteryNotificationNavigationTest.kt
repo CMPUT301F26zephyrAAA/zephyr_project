@@ -6,7 +6,10 @@ package com.example.zephyrcampsites
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -28,9 +31,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import java.io.File
-import java.time.Instant
 import java.net.HttpURLConnection
 import java.net.URI
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -223,13 +228,26 @@ class LotteryNotificationNavigationTest {
                 .performTextInput("The access road will be closed.")
             compose.onNodeWithTag("confirmReservationRejection").performClick()
             waitFor("Reservation rejected. The entrant has been notified.")
-            waitFor("Cancelled")
+            compose.onNodeWithText("Cancelled").assertIsSelected()
+            compose.onNodeWithText("Refresh").performClick()
+            waitFor("1 cancelled reservations")
+            compose.onNodeWithText("Whispering Pines").assertIsDisplayed()
+            compose.onNodeWithTag("ownerReservationStatus_owner-cancel-$suffix")
+                .assertTextEquals("Cancelled")
             val saved = Tasks.await(firestore.document(reservationPath).get(Source.SERVER), 15, TimeUnit.SECONDS)
             assertEquals(true, saved.getBoolean("cancelled"))
             assertEquals("cancelled", saved.getString("status"))
             assertEquals("auth_" + checkNotNull(auth.currentUser).uid, saved.getString("cancelledBy"))
             assertEquals("owner", saved.getString("cancelledByRole"))
             assertEquals("The access road will be closed.", saved.getString("cancellationReason"))
+            val cancelledAt = checkNotNull(saved.getTimestamp("cancelledAt"))
+            val cancellationDate = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                .format(cancelledAt.toDate())
+            compose.onNodeWithText("Cancellation date: $cancellationDate").assertIsDisplayed()
+            compose.onNodeWithText("Active").performClick()
+            compose.onNodeWithText("Whispering Pines").assertDoesNotExist()
+            compose.onNodeWithText("Cancelled").performClick()
+            waitFor("Whispering Pines")
         }
         signIn(auth, entrantEmail)
         val rejectionInbox = Tasks.await(

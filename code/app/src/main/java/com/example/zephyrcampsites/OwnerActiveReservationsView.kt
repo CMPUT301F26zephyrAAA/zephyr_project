@@ -1,4 +1,4 @@
-// Renders the active and past reservations returned by the authenticated owner-booking callable.
+// Renders the selected owner-reservation history returned by the authenticated booking callable.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.clickable
@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
@@ -231,6 +232,7 @@ private fun OwnerReservationCard(
                 HorizontalDivider()
                 Text(
                     text = status,
+                    modifier = Modifier.testTag("ownerReservationStatus_${reservation.id}"),
                     color = if (status == "Cancelled" || status == "Rejected") {
                         MaterialTheme.colorScheme.error
                     } else {
