@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +61,16 @@ internal fun LotteryWinReservationScreen(
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
     var attempt by remember(accountId, lottery.id) { mutableStateOf(0) }
+    // AI Citation [AI-45] Anthropic, Claude Code, declining from the campsite choice. See the AI Documentation.
+    // A winner can decline here as on the campsite page, without going back to it.
+    var declined by rememberSaveable(lottery.id) { mutableStateOf(false) }
+    var showDeclineConfirmation by remember(lottery.id) { mutableStateOf(false) }
+    var declining by remember(lottery.id) { mutableStateOf(false) }
+    var declineError by remember(lottery.id) { mutableStateOf<String?>(null) }
+    // AI Citation [AI-45] Anthropic, Claude Code, live lottery cancellation. See the AI Documentation.
+    // Read on every lottery update, so a cancellation closes the offer while this screen is open.
+    // Removing the owner cancels the lottery and its offers.
+    val cancelled = lottery.drawStatus == "CANCELLED"
 
     LaunchedEffect(accountId, lottery.id, attempt) {
         message = null
@@ -72,9 +84,6 @@ internal fun LotteryWinReservationScreen(
                         accountId = accountId,
                         onSuccess = { existing ->
                             message = when {
-                                // Removing the owner cancels the lottery and its offers.
-                                lottery.drawStatus == "CANCELLED" ->
-                                    "This lottery was cancelled, so its reservation offer is closed."
                                 existing.any { it.usesLotteryOffer(lottery) } ->
                                     "This lottery offer has already been used. See My Trips."
                                 System.currentTimeMillis() >= lottery.bookingEnd ->
@@ -109,9 +118,13 @@ internal fun LotteryWinReservationScreen(
             Text(lottery.lotteryName, style = MaterialTheme.typography.titleMedium)
         }
         when {
+            cancelled -> item {
+                Text("This lottery was cancelled, so its reservation offer is closed.")
+            }
             confirmed -> item {
                 Text("Reservation confirmed at $confirmedSiteName. View it in My Trips.")
             }
+            declined -> item { Text("You have declined this reservation opportunity.") }
             message != null -> item {
                 Text(message.orEmpty())
                 if (loadFailed) {
@@ -130,6 +143,14 @@ internal fun LotteryWinReservationScreen(
                         Text(site.name.ifBlank { "Campsite" })
                     }
                 }
+                item {
+                    OutlinedButton(
+                        onClick = { showDeclineConfirmation = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Decline Reservation")
+                    }
+                }
             }
         }
     }
@@ -138,7 +159,7 @@ internal fun LotteryWinReservationScreen(
     confirmation?.let { saved ->
         ReservationConfirmationDialog(saved, onClose = { confirmation = null })
     }
-    if (canBook && !confirmed && selectedSite != null) {
+    if (canBook && !cancelled && !confirmed && !declined && selectedSite != null) {
         ReservationDateSelectionDialog(
             lottery = lottery,
             campsite = selectedSite,
@@ -156,6 +177,59 @@ internal fun LotteryWinReservationScreen(
                 confirmedSiteName = saved.campsiteName
                 confirmed = true
                 confirmation = saved
+            },
+            onDecline = { showDeclineConfirmation = true }
+        )
+    }
+
+    if (showDeclineConfirmation && !cancelled) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!declining) {
+                    showDeclineConfirmation = false
+                    declineError = null
+                }
+            },
+            title = { Text("Decline reservation?") },
+            text = {
+                // The error stays in this dialog so it shows above the date picker too.
+                Text(
+                    declineError
+                        ?: "You will not be able to reclaim this reservation opportunity."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !declining,
+                    onClick = {
+                        declining = true
+                        declineError = null
+                        controller.declineReservationOffer(
+                            lotteryId = lottery.id,
+                            accountId = accountId,
+                            onSuccess = {
+                                declining = false
+                                showDeclineConfirmation = false
+                                declined = true
+                            },
+                            onError = { error ->
+                                declining = false
+                                declineError = error
+                            }
+                        )
+                    }
+                ) {
+                    Text(if (declining) "Declining..." else "Yes, Decline")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeclineConfirmation = false
+                        declineError = null
+                    },
+                    enabled = !declining
+                ) { Text("Cancel") }
             }
         )
     }
