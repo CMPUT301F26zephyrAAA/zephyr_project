@@ -755,7 +755,10 @@ private fun ReservationCalendar(
                             dayStart > checkInMillis && dayStart < checkoutMillis)
                     val status = when {
                         isSelected -> CalendarDateStatus.SELECTED
-                        isCheckoutDay || isCheckInDay -> CalendarDateStatus.AVAILABLE
+                        // AI Citation [AI-58]
+                        // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Uses current-step availability.
+                        // See Bhav's entry in the team AI Documentation Google Doc.
+                        isSelectable -> CalendarDateStatus.AVAILABLE
                         isBooked -> CalendarDateStatus.BOOKED
                         else -> CalendarDateStatus.UNAVAILABLE
                     }

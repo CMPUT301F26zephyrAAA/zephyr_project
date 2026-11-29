@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,23 +38,7 @@ class BookingCalendarAccessibilityTest {
 
     @Test
     fun entrantCalendarAnnouncesAvailabilityAndSelectionInTheDefaultPalette() {
-        compose.setContent {
-            ZephyrCampsitesTheme {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ReservationDateSelectionContent(
-                        availability = LotteryBookingAvailability(
-                            bookingStartMillis = day(10),
-                            bookingEndMillis = day(18),
-                            bookedPeriods = listOf(BookedReservationPeriod(day(12), day(14)))
-                        ),
-                        timeZone = timeZone,
-                        nowMillis = day(1),
-                        onConfirm = { _, _, _, _ -> },
-                        onDecline = null
-                    )
-                }
-            }
-        }
+        showEntrantCalendar()
 
         assertDayStatus("ReservationDate", 9, "Unavailable")
         assertDayStatus("ReservationDate", 10, "Available")
@@ -61,6 +47,33 @@ class BookingCalendarAccessibilityTest {
         assertDayStatus("ReservationDate", 10, "Selected")
         compose.onNodeWithTag("ReservationDate_${day(10)}").assertIsSelected()
         compose.onNodeWithText("Selected").performScrollTo().assertIsDisplayed()
+    }
+
+    // AI Citation [AI-58]
+    // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Verifies checkout cues across a booked period.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    @Test
+    fun entrantCalendarShowsAvailabilityForTheCurrentStep() {
+        showEntrantCalendar()
+
+        val checkIn = compose.onNodeWithTag("ReservationDate_${day(10)}")
+        val bookedBoundary = compose.onNodeWithTag("ReservationDate_${day(12)}")
+        val afterBooking = compose.onNodeWithTag("ReservationDate_${day(14)}")
+
+        afterBooking.assertIsEnabled()
+        assertDayStatus("ReservationDate", 14, "Available")
+        checkIn.performScrollTo().performClick()
+
+        assertDayStatus("ReservationDate", 10, "Selected")
+        checkIn.assertIsSelected()
+        bookedBoundary.assertIsEnabled()
+        assertDayStatus("ReservationDate", 12, "Available")
+        afterBooking.assertIsNotEnabled()
+        assertDayStatus("ReservationDate", 14, "Unavailable")
+
+        bookedBoundary.performScrollTo().performClick()
+        bookedBoundary.assertIsSelected()
+        assertDayStatus("ReservationDate", 12, "Selected")
     }
 
     @Test
@@ -92,6 +105,26 @@ class BookingCalendarAccessibilityTest {
         assertDayStatus("BookingCalendarDay", 12, "Booked")
         compose.onNodeWithTag("BookingCalendarDay_${day(12)}").assertIsSelected()
         compose.onNodeWithText("Booked").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun showEntrantCalendar() {
+        compose.setContent {
+            ZephyrCampsitesTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ReservationDateSelectionContent(
+                        availability = LotteryBookingAvailability(
+                            bookingStartMillis = day(10),
+                            bookingEndMillis = day(18),
+                            bookedPeriods = listOf(BookedReservationPeriod(day(12), day(14)))
+                        ),
+                        timeZone = timeZone,
+                        nowMillis = day(1),
+                        onConfirm = { _, _, _, _ -> },
+                        onDecline = null
+                    )
+                }
+            }
+        }
     }
 
     private fun day(dayOfMonth: Int): Long =
