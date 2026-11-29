@@ -1,3 +1,4 @@
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 // Handles authorized removal and audit logging for uploaded images.
 const {createHash} = require("node:crypto");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");

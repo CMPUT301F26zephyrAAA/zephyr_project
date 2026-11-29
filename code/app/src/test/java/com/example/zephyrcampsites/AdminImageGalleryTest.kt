@@ -1,3 +1,4 @@
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 // Checks image category filtering and the image identity sent to moderation.
 package com.example.zephyrcampsites
 

@@ -1,3 +1,4 @@
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 // Defines uploaded image references and gallery categories.
 package com.example.zephyrcampsites
 

@@ -1,3 +1,4 @@
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 // Renders the uploaded image gallery and removal confirmation.
 package com.example.zephyrcampsites
 

@@ -207,6 +207,7 @@ class CampsiteModel(
 
                     val fieldsToUpdate = updatedFields.toMutableMap()
 
+                    // [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
                     if (newCompressedImages.isNotEmpty()) {
                         fieldsToUpdate["compressedImages"] = updatedImages
                         newCompressedImages.forEach { image ->

@@ -1,3 +1,4 @@
+// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 // Defines image gallery categories and sends removal requests to Firebase.
 package com.example.zephyrcampsites
 

@@ -9,7 +9,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
 /** Checks image selection, confirmation, failure feedback, and access using local fixtures. */
 @RunWith(AndroidJUnit4::class)
 class AdminImageViewTest {
@@ -130,6 +129,7 @@ class AdminImageViewTest {
         compose.onNodeWithText("Uploaded Images").assertIsDisplayed()
     }
 
+    // [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
     @Test
     fun tabsShowTheSelectedImageCategory() {
         val campsite = AdminImage(
