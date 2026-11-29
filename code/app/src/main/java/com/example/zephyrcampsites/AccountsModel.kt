@@ -24,27 +24,49 @@ import kotlinx.coroutines.CancellationException
 /**
  * Model class for accounts. Reads/Writes the "accounts" Firestore collection.
  *
+ * Device identification (US 01.09.01) uses a persistent anonymous Firebase Auth sign-in for
+ * the app installation, not a hardware identifier such as ANDROID_ID. The profile ID is
+ * auth_<uid>. The sign-in survives app restarts and updates, so the entrant is recognized
+ * without a login. Uninstalling the app or clearing its data starts a new installation with a
+ * new, separate profile. An earlier profile can be relinked by an operator, as described in
+ * FIREBASE-ROLLOUT.md.
+ *
  * @param database Optional database used by local emulator tests.
  * @param storage Optional Storage instance used by local emulator tests.
+ * @param auth Optional Firebase Auth instance used by local emulator tests.
  * **/
 
-open class AccountsModel(private val database: FirebaseFirestore? = null, private val storage: FirebaseStorage? = null) {
+open class AccountsModel(
+    private val database: FirebaseFirestore? = null,
+    private val storage: FirebaseStorage? = null,
+    // AI Citation [AI-46] Anthropic, Claude Code, injectable Auth for device profile tests. See the AI Documentation.
+    private val auth: FirebaseAuth? = null
+) {
     private val firestore by lazy { database ?: Firebase.firestore }
     private val functions by lazy { FirebaseFunctions.getInstance() }
     private val accounts by lazy { firestore.collection("accounts") } // connecting to firestore
 
     private companion object {
         private var startupSignIn: Task<FirebaseUser>? = null
+        private var startupAuth: FirebaseAuth? = null
 
-        /** Shares an in-flight sign-in when the activity is recreated during startup. */
+        /**
+         * Shares an in-flight sign-in when the activity is recreated during startup.
+         *
+         * @param auth Firebase Auth instance to sign in with.
+         * @return The saved user, or a new anonymous user on first launch.
+         */
         @Synchronized
-        fun authenticate(): Task<FirebaseUser> {
-            val auth = FirebaseAuth.getInstance()
+        fun authenticate(auth: FirebaseAuth): Task<FirebaseUser> {
             auth.currentUser?.let { return Tasks.forResult(it) }
-            startupSignIn?.takeUnless { it.isComplete }?.let { return it }
+            // Only share a sign-in started with the same Auth instance.
+            startupSignIn?.takeUnless { it.isComplete || startupAuth !== auth }?.let { return it }
             return auth.signInAnonymously()
                 .onSuccessTask { Tasks.forResult(checkNotNull(it.user)) }
-                .also { startupSignIn = it }
+                .also {
+                    startupSignIn = it
+                    startupAuth = auth
+                }
         }
     }
 
@@ -89,7 +111,7 @@ open class AccountsModel(private val database: FirebaseFirestore? = null, privat
      * @param onError Called if sign-in or profile initialization fails.
      */
     fun getOrCreateAccount(onResult: (Account) -> Unit, onError: (Exception) -> Unit) {
-        authenticate()
+        authenticate(auth ?: FirebaseAuth.getInstance())
             .onSuccessTask { user ->
                 user.getIdToken(true).onSuccessTask { token ->
                     loadOrCreateProfile("auth_" + user.uid, token.claims["admin"] == true)

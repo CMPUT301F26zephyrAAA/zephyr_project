@@ -44,6 +44,7 @@ internal fun OwnerReservationsListView(
     isLoading: Boolean,
     isRefreshing: Boolean,
     errorMessage: String?,
+    successMessage: String?,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onSelectTab: (OwnerReservationTab) -> Unit,
@@ -99,6 +100,13 @@ internal fun OwnerReservationsListView(
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
+        if (successMessage != null && !isLoading) {
+            Text(
+                text = successMessage,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         when {
             isLoading -> {
@@ -150,7 +158,7 @@ internal fun OwnerReservationsListView(
                     text = if (selectedTab == OwnerReservationTab.ACTIVE) {
                         "${reservations.size} active reservations"
                     } else {
-                        "${reservations.size} completed reservations"
+                        "${reservations.size} past reservations"
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -165,7 +173,6 @@ internal fun OwnerReservationsListView(
                         OwnerReservationCard(
                             reservation = reservation,
                             currentTimeMillis = currentTimeMillis,
-                            isPast = selectedTab == OwnerReservationTab.PAST,
                             onClick = { onViewDetails(reservation) }
                         )
                     }
@@ -180,19 +187,12 @@ internal fun OwnerReservationsListView(
 private fun OwnerReservationCard(
     reservation: OwnerReservation,
     currentTimeMillis: Long,
-    isPast: Boolean,
     onClick: () -> Unit
 ) {
     val dateFormat = remember {
         SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
     }
-    val status = if (isPast) {
-        "Completed"
-    } else if (reservation.startMillis > currentTimeMillis) {
-        "Confirmed · Upcoming"
-    } else {
-        "Confirmed · Current stay"
-    }
+    val status = reservation.displayStatus(currentTimeMillis)
 
     Card(
         modifier = Modifier
@@ -213,19 +213,22 @@ private fun OwnerReservationCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = reservation.campsiteName.ifBlank { "Campsite" },
+                    text = reservation.entrantName.ifBlank { "Entrant name unavailable" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
+                Text(reservation.campsiteName.ifBlank { "Campsite" })
+                Text("${dateFormat.format(Date(reservation.startMillis))} – ${dateFormat.format(Date(reservation.endMillis))}")
+                HorizontalDivider()
                 Text(
                     text = status,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (status == "Cancelled" || status == "Rejected") {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                     fontWeight = FontWeight.Medium
                 )
-                HorizontalDivider()
-                Text("Entrant: ${reservation.entrantName.ifBlank { "Entrant name unavailable" }}")
-                Text("Check-in: ${dateFormat.format(Date(reservation.startMillis))}")
-                Text("Check-out: ${dateFormat.format(Date(reservation.endMillis))}")
             }
 
             Spacer(modifier = Modifier.width(12.dp))

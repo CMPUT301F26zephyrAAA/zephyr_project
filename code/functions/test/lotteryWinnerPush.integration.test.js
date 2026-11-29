@@ -206,7 +206,9 @@ test("late registration skips offers already used by the winner", async (t) => {
   const booked = await createOffer(doc, profile, "booked");
   const owner = doc("accounts", "auth_owner");
   await owner.set({id: owner.id, userType: ["owner"]});
-  await booked.site.update({ownerID: owner.id, pricePerNight: 65.25});
+  await booked.site.update({
+    ownerID: owner.id, maxOccupancy: 4, pricePerNight: 65.25,
+  });
   const legacy = await createOffer(doc, profile, "legacy");
   const unused = await createOffer(doc, profile, "unused");
   const day = 24 * 60 * 60 * 1000;
@@ -242,7 +244,7 @@ test("late registration skips offers already used by the winner", async (t) => {
   const {reservationId} = await confirmLotteryBooking({
     auth,
     data: {
-      ...booking, start, end, bookingTimeZone: "UTC",
+      ...booking, start, end, numberOfGuests: 1, bookingTimeZone: "UTC",
       rulesAccepted: true, rulesVersion: rules.version,
     },
   });

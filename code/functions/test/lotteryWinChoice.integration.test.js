@@ -69,6 +69,7 @@ async function seedWin(winners) {
       rules: `Quiet hours at Site ${i} start at 10 pm.`,
       pricePerNight: 65.25,
       ownerID: users.owner.accountId,
+      maxOccupancy: 4,
       bookingPeriodStart: new Date(now),
       bookingPeriodEnd: new Date(now + 30 * day),
     });
@@ -147,8 +148,8 @@ async function acknowledgedSite(user, lotteryId, campsiteId) {
   const {result} = await call("listLotteryBookingAvailability", user, {
     lotteryId, campsiteId,
   });
-  return {campsiteId, bookingTimeZone: "UTC", rulesAccepted: true,
-    rulesVersion: result.rules.version};
+  return {campsiteId, bookingTimeZone: "UTC", numberOfGuests: 1,
+    rulesAccepted: true, rulesVersion: result.rules.version};
 }
 
 test("a winner books one campsite and cannot book a second", async () => {

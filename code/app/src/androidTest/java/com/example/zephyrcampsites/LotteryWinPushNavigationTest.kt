@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -171,17 +172,18 @@ class LotteryWinPushNavigationTest {
                 // See the team AI Documentation Google Doc.
                 compose.onNodeWithText("View Available Dates").performScrollTo().performClick()
                 assertCalendar()
-                compose.onNodeWithTag("ReservationDate_${checkIn.timeInMillis}").performClick()
-                compose.onNodeWithTag("ReservationDate_${checkout.timeInMillis}").performClick()
+                compose.onNodeWithTag("ReservationDate_${checkIn.timeInMillis}").performScrollTo().performClick()
+                compose.onNodeWithTag("ReservationDate_${checkout.timeInMillis}").performScrollTo().performClick()
                 val confirm = compose.onNodeWithTag("ConfirmReservation")
-                confirm.assertIsNotEnabled()
+                confirm.performScrollTo().assertIsNotEnabled()
                 compose.onNode(hasAnyAncestor(hasTestTag("ReservationDatePicker")) and hasText(rules))
                     .performScrollTo().assertExists()
                 compose.onNodeWithText("I have read and agree to the campsite rules and policies.")
                     .performScrollTo().performClick()
+                compose.onNodeWithTag("ReservationGuestCount").performScrollTo().performTextInput("2")
                 confirm.performScrollTo().performClick()
                 waitForText("Reservation confirmed")
-                compose.onNodeWithText("Done").performClick()
+                compose.onNodeWithText("Done").performScrollTo().performClick()
                 waitForText("Reservation confirmed. View it in My Trips.")
                 val booking = await(bookings.get(Source.SERVER)).documents.single()
                 assertEquals(account.id, booking.getString("rulesAcknowledgment.entrantId"))

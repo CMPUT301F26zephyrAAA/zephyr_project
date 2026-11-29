@@ -24,6 +24,7 @@ function reservationConfirmation(reservation, fallbackName = "Campsite") {
     end,
     numberOfGuests: reservation.get("numberOfGuests") ?? null,
     totalPriceCents: reservation.get("totalPriceCents") ?? null,
+    bookedNightlyPrice: reservation.get("bookedNightlyPrice") ?? null,
     bookingTimeZone: reservation.get("bookingTimeZone") ?? null,
     cancelled: reservation.get("cancelled") === true,
   };

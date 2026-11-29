@@ -1,5 +1,7 @@
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Hiral - [AI-013] OpenAI ChatGPT. Entrant lottery list, available dates,
+// reservation notifications, and downloadable reservation CSV.
 // Tests production callables with an in-memory transaction fixture.
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
@@ -126,7 +128,7 @@ const blankRulesVersion = (siteId) => createHash("sha256")
     .update(JSON.stringify([siteId, ""])).digest("hex");
 const stay = {
   lotteryId: "shared", campsiteId: "2", start: day(30), end: day(45),
-  bookingTimeZone: "UTC",
+  bookingTimeZone: "UTC", numberOfGuests: 1,
   rulesAccepted: true, rulesVersion: blankRulesVersion("2"),
 };
 
@@ -303,7 +305,8 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   assert.equal(saved.bookedPeriodStart.toMillis(), day(30));
   assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, 1);
   assert.deepEqual(
-      await f.confirmLotteryBooking(request("a", stay)), {reservationId},
+      (await f.confirmLotteryBooking(request("a", stay))).reservationId,
+      reservationId,
   );
   await assert.rejects(
       f.confirmLotteryBooking(
@@ -468,7 +471,7 @@ test("booking records its policy and keeps it across retries", async () => {
 
   site.rules = "No campfires.";
   const retry = await f.confirmLotteryBooking(request("a", chosen));
-  assert.deepEqual(retry, {reservationId});
+  assert.equal(retry.reservationId, reservationId);
   assert.equal(f.rows["reservation/" + reservationId].rulesAcknowledgment,
       recorded);
 });
@@ -636,6 +639,46 @@ test("both edit callables enforce the registration cutoff", async () => {
   assert.equal(f.rows["lottery/shared"].registrationEnd, base + 10000);
 });
 
+// Receipt data is saved with the confirmation and returned on a duplicate call.
+test("confirmation snapshots party size and nightly price", async () => {
+  const f = fixture();
+  await draw(f);
+  Object.assign(f.rows["campsite/2"], {maxOccupancy: 4, pricePerNight: 51.25});
+  const booking = request("a", {...stay, numberOfGuests: 3, totalPaid: 1,
+    bookedNightlyPrice: 1});
+  const result = await f.confirmLotteryBooking(booking);
+  const saved = f.rows["reservation/" + result.reservationId];
+  assert.equal(saved.numberOfGuests, 3);
+  assert.equal(saved.bookedNightlyPrice, 51.25);
+  assert.equal(saved.totalPaid, undefined);
+  f.rows["campsite/2"].pricePerNight = 92;
+  assert.deepEqual(await f.confirmLotteryBooking(booking), result);
+  assert.equal(result.numberOfGuests, 3);
+  assert.equal(result.bookedNightlyPrice, 51.25);
+});
+
+test("invalid or oversized parties do not create reservations", async () => {
+  const f = fixture();
+  await draw(f);
+  f.rows["campsite/2"].maxOccupancy = 4;
+  for (const numberOfGuests of [undefined, 0, null, "2", 1.5, 5]) {
+    await assert.rejects(f.confirmLotteryBooking(request("a", {
+      ...stay, numberOfGuests,
+    })), {code: "invalid-argument"});
+  }
+  assert.ok(!Object.keys(f.rows).some((key) => key.startsWith("reservation/")));
+});
+
+test("availability checks never save receipt fields", async () => {
+  const f = fixture();
+  await draw(f);
+  f.rows["campsite/2"].maxOccupancy = 2;
+  assert.deepEqual(await f.confirmLotteryBooking(request("a", {
+    ...stay, numberOfGuests: 2, checkOnly: true,
+  })), {available: true});
+  assert.ok(!Object.keys(f.rows).some((key) => key.startsWith("reservation/")));
+});
+
 test("revocation prevents bookings and preserves history", async () => {
   const f = fixture();
   await draw(f);
@@ -660,7 +703,7 @@ test("revocation prevents bookings and preserves history", async () => {
       {code: "permission-denied"},
   );
   const retry = await f.confirmLotteryBooking(request("a", stay));
-  assert.deepEqual(retry, {reservationId});
+  assert.equal(retry.reservationId, reservationId);
   assert.deepEqual(f.rows["reservation/" + reservationId], saved);
   const reservations = Object.keys(f.rows).filter((key) =>
     key.startsWith("reservation/"),

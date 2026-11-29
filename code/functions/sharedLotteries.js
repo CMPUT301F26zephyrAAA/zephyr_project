@@ -3,6 +3,8 @@
 // Saves lottery periods and winning reservations in server transactions.
 // OpenAI, Codex, US 02.04.02 lottery and booking transactions, 2026-11-27.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
+// Hiral - [AI-013] OpenAI ChatGPT. Entrant lottery list, available dates,
+// reservation notifications, and downloadable reservation CSV.
 const {createHash} = require("node:crypto");
 const {notificationsEnabled} = require("./lotteryNotifications");
 const {reservationConfirmation} = require("./reservationConfirmation");
@@ -356,10 +358,13 @@ function sharedLotteryHandlers(db, {
    * @return {Promise<Object>} Availability or the saved confirmation details.
    */
   async function confirmLotteryBooking(request) {
-    const data = request.data || {};
     const {lotteryId, campsiteId, start, end, bookingTimeZone,
-      numberOfGuests = 1, checkOnly, rulesAccepted, rulesVersion} = data;
-    const includeConfirmation = data.numberOfGuests !== undefined;
+      numberOfGuests, checkOnly, rulesAccepted, rulesVersion,
+    } = request.data || {};
+    if ((checkOnly !== true || numberOfGuests !== undefined) &&
+        (!Number.isSafeInteger(numberOfGuests) || numberOfGuests < 1)) {
+      fail("invalid-argument", "Enter a valid number of guests.");
+    }
     if (!validId(lotteryId) || !validId(campsiteId) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
         start < 0 || start >= end || end > MAX_FIRESTORE_MILLIS) {
@@ -402,11 +407,9 @@ function sharedLotteryHandlers(db, {
             existing.get("bookedPeriodStart")?.toMillis?.() === start &&
             existing.get("bookedPeriodEnd")?.toMillis?.() === end &&
             existing.get("cancelled") === false && checkOnly !== true &&
-            (!includeConfirmation ||
-              existing.get("numberOfGuests") === undefined ||
+            (existing.get("numberOfGuests") == null ||
               existing.get("numberOfGuests") === numberOfGuests)) {
-          return includeConfirmation ?
-            reservationConfirmation(existing, campsiteName) : {reservationId};
+          return reservationConfirmation(existing, campsiteName);
         }
         fail("already-exists", "This winning offer has already been used.");
       }
@@ -433,6 +436,12 @@ function sharedLotteryHandlers(db, {
         );
       }
 
+      const maxOccupancy = site.get("maxOccupancy");
+      const maxGuests = Number.isSafeInteger(maxOccupancy) && maxOccupancy > 0 ?
+        maxOccupancy : 1;
+      if (numberOfGuests !== undefined && numberOfGuests > maxGuests) {
+        fail("invalid-argument", "The party size exceeds campsite capacity.");
+      }
       const siteStart = site.get("bookingPeriodStart")?.toMillis?.();
       const siteEnd = site.get("bookingPeriodEnd")?.toMillis?.();
       if (siteStart > 1 && siteEnd > siteStart &&
@@ -473,14 +482,6 @@ function sharedLotteryHandlers(db, {
             "Campsite rules changed. Review and acknowledge the updated rules.",
             "rules-changed");
       }
-      const capacity = site.get("maxOccupancy");
-      const maxGuests = Number.isInteger(capacity) && capacity > 0 ?
-        capacity : 1;
-      if (!Number.isInteger(numberOfGuests) ||
-          numberOfGuests < 1 || numberOfGuests > maxGuests) {
-        fail("invalid-argument", `Enter between 1 and ${maxGuests} guests.`);
-      }
-
       const nightlyPrice = site.get("pricePerNight");
       if (!Number.isFinite(nightlyPrice) || nightlyPrice < 0) {
         fail("failed-precondition",
@@ -502,7 +503,7 @@ function sharedLotteryHandlers(db, {
         bookedPeriodStart: Timestamp.fromMillis(start),
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
-        numberOfGuests, totalPriceCents,
+        numberOfGuests, totalPriceCents, bookedNightlyPrice: nightlyPrice,
         bookingTimeZone,
         rulesAcknowledgment: {
           entrantId: accountId,
@@ -527,11 +528,9 @@ function sharedLotteryHandlers(db, {
           sentAt: FieldValue.serverTimestamp(),
         });
       }
-      return includeConfirmation ?
-        {reservationId, campsiteName, start, end, numberOfGuests,
-          totalPriceCents, bookingTimeZone,
-          cancelled: false} :
-        {reservationId};
+      return {reservationId, campsiteName, start, end, numberOfGuests,
+        totalPriceCents, bookedNightlyPrice: nightlyPrice, bookingTimeZone,
+        cancelled: false};
     });
   }
 

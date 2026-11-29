@@ -28,6 +28,7 @@ private const val MAX_FIRESTORE_MILLIS = 253_402_300_799_999L
  * @property totalPriceCents Saved total in Canadian cents, if a price was available.
  * @property bookingTimeZone Time zone used by the booking calendar, if recorded.
  * @property cancelled Current cancellation state of the saved reservation.
+ * @property bookedNightlyPrice Saved nightly rate in CAD, if recorded.
  */
 data class ReservationConfirmation(
     val reservationId: String,
@@ -37,7 +38,8 @@ data class ReservationConfirmation(
     val numberOfGuests: Int?,
     val totalPriceCents: Long?,
     val bookingTimeZone: String?,
-    val cancelled: Boolean
+    val cancelled: Boolean,
+    val bookedNightlyPrice: Double? = null
 ) : Serializable {
     companion object {
         /** Reads the confirmation returned by a booking or inbox callable. */
@@ -68,7 +70,14 @@ data class ReservationConfirmation(
             if (cancelled !is Boolean) {
                 return null
             }
-            return ReservationConfirmation(id, name, start, end, guests?.toInt(), price, zone, cancelled)
+            val rawRate = data["bookedNightlyPrice"]
+            val rate = (rawRate as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+            if (rawRate != null && rate == null) {
+                return null
+            }
+            return ReservationConfirmation(
+                id, name, start, end, guests?.toInt(), price, zone, cancelled, rate
+            )
         }
 
         private fun wholeNumber(value: Any?, range: LongRange): Long? {
@@ -87,6 +96,7 @@ data class BookedReservationPeriod(
 
 // AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
 // See the team AI Documentation Google Doc.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 /**
  * Policy returned for the selected campsite.
  * @property text Rules and cancellation policy to show to the entrant.

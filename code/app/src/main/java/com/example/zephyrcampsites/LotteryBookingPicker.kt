@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,11 +60,11 @@ import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
 private const val MILLIS_PER_DAY = 86_400_000L
-private val AvailableReservationDateColor = Color(0xFFE8F2E6)
-private val CheckoutReservationDateColor = Color(0xFFCDE9D2)
-private val BookedReservationDateColor = Color(0xFFF9DEDC)
-private val BlockedReservationDateColor = Color(0xFFE2E2E2)
-private val SelectedReservationDateColor = Color(0xFF2F6841)
+private val AvailableReservationDateColor = ReservationActionGreen
+private val CheckoutReservationDateColor = ReservationActionGreen
+private val BookedReservationDateColor = Color(0xFFEA4040)
+private val BlockedReservationDateColor = Color.White
+private val SelectedReservationDateColor = Color(0xFFF18A00)
 
 /** Identifies the month currently shown in the winning entrant's calendar. */
 internal data class ReservationBookingMonth(val year: Int, val monthIndex: Int) {
@@ -269,11 +272,18 @@ internal fun LotteryBookingPicker(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
-    otherCampsiteNames: List<String> = emptyList(),
-    onConfirmed: (ReservationConfirmation) -> Unit,
+    lotteryCampsites: List<Campsite> = emptyList(),
+    onConfirmed: (ReservationConfirmation, Campsite) -> Unit,
     onDecline: () -> Unit
 ) {
-    var open by remember(lottery.id, campsite.id) { mutableStateOf(false) }
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+    var open by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(false) }
+    var selectedId by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(campsite.id) }
+    val campsiteIds = lottery.participatingCampsiteIds()
+    val options = (listOf(campsite) + lotteryCampsites)
+        .filter { it.id == campsite.id || it.id in campsiteIds }
+        .distinctBy { it.id }
+    val selected = options.firstOrNull { it.id == selectedId } ?: campsite
 
     Button(
         onClick = { open = true },
@@ -283,22 +293,27 @@ internal fun LotteryBookingPicker(
         Text("View Available Dates")
     }
 
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     if (open) {
-        ReservationDateSelectionDialog(
-            lottery = lottery,
-            campsite = campsite,
-            controller = controller,
-            otherCampsiteNames = otherCampsiteNames,
-            onDismiss = { open = false },
-            onConfirmed = { confirmation ->
-                open = false
-                onConfirmed(confirmation)
-            },
-            onDecline = {
-                open = false
-                onDecline()
-            }
-        )
+        key(selected.id) {
+            ReservationDateSelectionDialog(
+                lottery = lottery,
+                campsite = selected,
+                campsiteOptions = options,
+                otherCampsiteNames = options.filter { it.id != selected.id }.map { it.name },
+                onSelectCampsite = { selectedId = it },
+                controller = controller,
+                onDismiss = { open = false },
+                onConfirmed = {
+                    open = false
+                    onConfirmed(it, selected)
+                },
+                onDecline = {
+                    open = false
+                    onDecline()
+                }
+            )
+        }
     }
 }
 
@@ -311,7 +326,9 @@ internal fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationBookingGateway,
-    otherCampsiteNames: List<String>,
+    otherCampsiteNames: List<String> = emptyList(),
+    campsiteOptions: List<Campsite> = emptyList(),
+    onSelectCampsite: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onConfirmed: (ReservationConfirmation) -> Unit,
     onDecline: (() -> Unit)? = null
@@ -398,8 +415,26 @@ internal fun ReservationDateSelectionDialog(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            Text(campsite.name.ifBlank { "Campsite" }, style = MaterialTheme.typography.titleMedium)
-
+            // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+            if (campsiteOptions.isEmpty()) {
+                Text(campsite.name.ifBlank { "Campsite" }, style = MaterialTheme.typography.titleMedium)
+            } else {
+                Text("Choose a campsite:")
+                campsiteOptions.forEach { option ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().selectable(
+                            selected = option.id == campsite.id,
+                            enabled = !confirming,
+                            role = Role.RadioButton,
+                            onClick = { onSelectCampsite(option.id) }
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = option.id == campsite.id, onClick = null)
+                        Text(option.name.ifBlank { "Campsite ${option.id}" })
+                    }
+                }
+            }
             when {
                 loading && currentAvailability == null -> {
                     Box(
@@ -423,6 +458,7 @@ internal fun ReservationDateSelectionDialog(
                             if (!loading && refreshError == null && !confirming &&
                                 availability?.rules?.version == rulesVersion
                             ) {
+                                // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
                                 confirming = true
                                 confirmationError = null
                                 controller.confirmBooking(
@@ -491,7 +527,7 @@ internal fun ReservationDateSelectionContent(
     }
     val rules = availability.rules
     var acknowledged by remember(rules?.version) { mutableStateOf(false) }
-    var guestText by rememberSaveable { mutableStateOf("1") }
+    var guestText by rememberSaveable { mutableStateOf("") }
     val numberOfGuests = guestText.toIntOrNull()?.takeIf { it in 1..maxGuests }
     var visibleMonth by remember(availability.bookingStartMillis, availability.bookingEndMillis) {
         mutableStateOf(LotteryBookingPickerController.monthFor(availability.bookingStartMillis, timeZone))
@@ -656,9 +692,9 @@ private fun ReservationMonthHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = onPreviousMonth) { Text("‹") }
+        TextButton(onClick = onPreviousMonth) { Text("<") }
         Text(formatter.format(firstDay), fontWeight = FontWeight.Bold)
-        TextButton(onClick = onNextMonth) { Text("›") }
+        TextButton(onClick = onNextMonth) { Text(">") }
     }
 }
 
@@ -730,7 +766,7 @@ private fun ReservationCalendar(
                     ) {
                         Text(
                             text = dayOfMonth.toString(),
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected || isSelectable || isBooked || isCheckInDay) Color.White else Color.Black,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -747,13 +783,11 @@ private fun ReservationLegend() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ReservationLegendItem("Check-in", AvailableReservationDateColor)
-        Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Check-out", CheckoutReservationDateColor)
+        ReservationLegendItem("Available", AvailableReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
         ReservationLegendItem("Booked", BookedReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Blocked", BlockedReservationDateColor)
+        ReservationLegendItem("Selected", SelectedReservationDateColor)
     }
 }
 

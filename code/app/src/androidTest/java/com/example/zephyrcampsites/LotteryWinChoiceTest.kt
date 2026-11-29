@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
@@ -126,7 +127,8 @@ class LotteryWinChoiceTest {
                     "name" to names[index],
                     "ownerID" to "auth_owner-$suffix",
                     "rules" to policies[index],
-                    "pricePerNight" to 65L,
+                    "maxOccupancy" to 4,
+                    "pricePerNight" to 51.25,
                     "bookingPeriodStart" to Instant.ofEpochMilli(bookingStart - DAY),
                     "bookingPeriodEnd" to Instant.ofEpochMilli(bookingEnd + DAY)
                 )
@@ -194,12 +196,17 @@ class LotteryWinChoiceTest {
         composeTestRule.onNodeWithText(policies[1]).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
             .performScrollTo().performClick()
+        confirm.performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("ReservationGuestCount").performScrollTo().performTextInput("2")
         confirm.performScrollTo().performClick()
         waitForText("Reservation confirmed")
         val receipt = hasAnyAncestor(hasTestTag("ReservationConfirmation"))
         composeTestRule.onNode(receipt and hasText(names[1])).assertIsDisplayed()
-        composeTestRule.onNode(receipt and hasText("Total price: $65.00")).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Done").performClick()
+        composeTestRule.onNode(receipt and hasText("Total price: $51.25")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("downloadReservationCsv").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Check your notifications for a copy of this confirmation.")
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText("Done").performScrollTo().performClick()
         waitForText("Reservation confirmed at ${names[1]}. View it in My Trips.")
 
         val saved = await(
@@ -207,6 +214,8 @@ class LotteryWinChoiceTest {
         ).documents
         assertEquals(1, saved.size)
         assertEquals(siteIds[1], saved.single().getString("campsiteId"))
+        assertEquals(2L, saved.single().getLong("numberOfGuests"))
+        assertEquals(51.25, saved.single().getDouble("bookedNightlyPrice"))
         assertEquals(checkIn, saved.single().getTimestamp("bookedPeriodStart")?.toDate()?.time)
         assertEquals(checkout, saved.single().getTimestamp("bookedPeriodEnd")?.toDate()?.time)
         assertEquals(policies[1], saved.single().getString("rulesAcknowledgment.rulesText"))
@@ -368,9 +377,14 @@ class LotteryWinChoiceTest {
             ZephyrCampsitesTheme {
                 LotteryWinReservationScreen(
                     accountId = winnerId,
+                    notificationsEnabled = false,
                     lottery = lotteries.first(),
                     campsites = siteIds.mapIndexed { index, id ->
-                        Campsite(id).apply { name = names[index] }
+                        Campsite(id).apply {
+                            name = names[index]
+                            maxOccupancy = 4
+                            pricePerNight = 51.25
+                        }
                     },
                     controller = offerController(),
                     onBack = {},
@@ -409,7 +423,7 @@ class LotteryWinChoiceTest {
                 selectedSite + mapOf(
                     "start" to bookingStart,
                     "end" to bookingStart + DAY,
-                    "numberOfGuests" to 1,
+                    "numberOfGuests" to 2,
                     "bookingTimeZone" to timeZone.id,
                     "rulesAccepted" to true,
                     "rulesVersion" to (rules["version"] as String)
@@ -458,7 +472,8 @@ class LotteryWinChoiceTest {
     private fun firestoreValue(value: Any): JSONObject = when (value) {
         is String -> JSONObject().put("stringValue", value)
         is Boolean -> JSONObject().put("booleanValue", value)
-        is Long -> JSONObject().put("integerValue", value.toString())
+        is Int, is Long -> JSONObject().put("integerValue", value.toString())
+        is Double -> JSONObject().put("doubleValue", value)
         is Instant -> JSONObject().put("timestampValue", value.toString())
         is List<*> -> JSONObject().put(
             "arrayValue",

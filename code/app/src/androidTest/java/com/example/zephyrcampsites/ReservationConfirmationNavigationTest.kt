@@ -164,7 +164,7 @@ class ReservationConfirmationNavigationTest {
                     assertEquals(campsite.rules, saved.getString("rulesAcknowledgment.rulesText"))
                     assertTrue(saved.getString("rulesAcknowledgment.rulesVersion").orEmpty().isNotBlank())
                     checkNotNull(saved.getTimestamp("rulesAcknowledgment.acknowledgedAt"))
-                    compose.onNodeWithText("Done").performClick()
+                    compose.onNodeWithText("Done").performScrollTo().performClick()
                     compose.onNodeWithTag("ReservationConfirmation").assertDoesNotExist()
 
                     if (enabled) {
@@ -174,9 +174,9 @@ class ReservationConfirmationNavigationTest {
                         val notice = "Your reservation at ${campsite.name} is confirmed."
                         waitForText(notice)
                         val cancellation = TaskCompletionSource<Unit>()
-                        ReservationsModel(firestore).cancelOwnerReservation(
+                        ReservationsModel(firestore).rejectOwnerReservation(
                             saved.id,
-                            campsite.ownerID,
+                            "Fixture cancellation",
                             onSuccess = { cancellation.setResult(Unit) },
                             onError = { cancellation.setException(it) }
                         )

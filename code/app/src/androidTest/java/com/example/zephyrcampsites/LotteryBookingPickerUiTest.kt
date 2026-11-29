@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.firebase.firestore.ListenerRegistration
@@ -135,6 +136,30 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithText("Decline").assertIsDisplayed()
     }
 
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+    @Test
+    fun rulesDialogRequiresAcknowledgmentBeforeConfirming() {
+        val campsite = Campsite("1").apply { rules = "Quiet hours begin at 10 PM." }
+        var confirmationCount = 0
+        composeTestRule.setContent {
+            ReservationRulesDialog(
+                campsite = campsite,
+                confirming = false,
+                error = null,
+                onDismiss = {},
+                onConfirm = { confirmationCount++ }
+            )
+        }
+
+        composeTestRule.onNodeWithText("Quiet hours begin at 10 PM.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("CONFIRM").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
+            .performClick()
+        composeTestRule.onNodeWithText("CONFIRM").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, confirmationCount) }
+    }
+
+
     // AI Citation [AI-55] (Bhav Saluja). Exercises failures in the real booking dialog.
     // See the team AI Documentation Google Doc.
     @Test
@@ -209,7 +234,7 @@ class LotteryBookingPickerUiTest {
             ZephyrCampsitesTheme {
                 ReservationDateSelectionDialog(
                     lottery = Lottery("lottery"),
-                    campsite = Campsite("1"),
+                    campsite = Campsite("1").apply { maxOccupancy = 4 },
                     controller = gateway,
                     otherCampsiteNames = emptyList(),
                     onDismiss = { error("The booking dialog was dismissed") },
@@ -220,6 +245,10 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkIn}").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("ReservationDate_${gateway.checkout}").performScrollTo().performClick()
         composeTestRule.onNodeWithText(ACKNOWLEDGMENT).performScrollTo().performClick()
+        val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
+        confirm.performScrollTo().assertIsNotEnabled()
+        val guests = composeTestRule.onNodeWithTag("ReservationGuestCount")
+        guests.performScrollTo().performTextInput("2")
     }
 
     private class BookingGateway : ReservationBookingGateway {

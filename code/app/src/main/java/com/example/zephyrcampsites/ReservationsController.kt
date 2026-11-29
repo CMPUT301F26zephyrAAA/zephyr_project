@@ -36,16 +36,27 @@ class ReservationsController(
         onSuccess: (OwnerReservationList) -> Unit, onError: (Exception) -> Unit
     ) = model.getOwnerReservations(onSuccess, onError)
 
-    internal fun cancelOwnerReservation(
-        reservation: OwnerReservation, owner: Account, onSuccess: () -> Unit, onError: (Exception) -> Unit
-    ) = model.cancelOwnerReservation(reservation.id, owner.id, onSuccess, onError)
+    /** Validates the active role before Firebase rechecks ownership and rejects the booking. */
+    internal fun rejectOwnerReservation(
+        reservation: OwnerReservation,
+        owner: Account,
+        reason: String,
+        onSuccess: (OwnerReservationRejectionResult) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        if (OWNER !in owner.userType || owner.id.isBlank()) {
+            onError(IllegalArgumentException("Only the campsite owner can reject this reservation."))
+            return
+        }
+        model.rejectOwnerReservation(reservation.id, reason, onSuccess, onError)
+    }
 
     /**
      * Filters the owner-scoped reservations returned by the callable to active stays.
      *
      * @param reservations Reservations already scoped to the signed-in owner's campsites.
      * @param currentTimeMillis Server-aligned current time in milliseconds.
-     * @return Confirmed, non-cancelled reservations whose checkout has not passed.
+     * @return Pending or confirmed reservations whose checkout has not passed.
      */
     internal fun filterActiveOwnerReservations(
         reservations: List<OwnerReservation>,
@@ -54,6 +65,8 @@ class ReservationsController(
         return reservations
             .filter { reservation ->
                 !reservation.cancelled &&
+                    reservation.status != "cancelled" &&
+                    reservation.status != "rejected" &&
                     reservation.startMillis < reservation.endMillis &&
                     reservation.endMillis > currentTimeMillis
             }
@@ -65,7 +78,7 @@ class ReservationsController(
      *
      * @param reservations Reservations already scoped to the signed-in owner's campsites.
      * @param currentTimeMillis Server-aligned current time in milliseconds.
-     * @return Non-cancelled reservations whose checkout has passed, newest first.
+     * @return Completed, cancelled, and rejected reservations, newest first.
      */
     internal fun filterPastOwnerReservations(
         reservations: List<OwnerReservation>,
@@ -73,9 +86,9 @@ class ReservationsController(
     ): List<OwnerReservation> {
         return reservations
             .filter { reservation ->
-                !reservation.cancelled &&
-                    reservation.startMillis < reservation.endMillis &&
-                    reservation.endMillis <= currentTimeMillis
+                reservation.startMillis < reservation.endMillis &&
+                    (reservation.cancelled || reservation.status == "cancelled" ||
+                        reservation.status == "rejected" || reservation.endMillis <= currentTimeMillis)
             }
             .sortedByDescending { it.endMillis }
     }

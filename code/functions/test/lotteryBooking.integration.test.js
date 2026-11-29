@@ -60,6 +60,7 @@ async function campsite() {
     id,
     ownerID: users.owner.accountId,
     pricePerNight: 65.25,
+    maxOccupancy: 4,
     bookingPeriodStart: new Date(Date.now() - day),
     bookingPeriodEnd: new Date(Date.now() + 30 * day),
   });
@@ -372,7 +373,8 @@ test("winner booking requires current rules and valid dates", async () => {
   assert.notEqual(rules.version, original.version);
   const reserve = (start, end, acknowledgment = {}) =>
     call("confirmLotteryBooking", winner, {
-      ...offer, start, end, bookingTimeZone: "UTC", ...acknowledgment,
+      ...offer, start, end, numberOfGuests: 1,
+      bookingTimeZone: "UTC", ...acknowledgment,
     });
   const acknowledgment = {rulesAccepted: true, rulesVersion: rules.version};
   const before = await reserve(values.bookingStart - day,
@@ -494,7 +496,7 @@ test("confirms every booking and only notifies opted-in winners", async () => {
     assert.deepEqual(confirmed.result, {
       reservationId: confirmed.result?.reservationId,
       campsiteName: "Whispering Pines", start: stay.start, end: stay.end,
-      numberOfGuests: 3, totalPriceCents: 13050,
+      numberOfGuests: 3, totalPriceCents: 13050, bookedNightlyPrice: 65.25,
       bookingTimeZone: "UTC", cancelled: false,
     });
     const savedPath = `reservation/${confirmed.result.reservationId}`;

@@ -6,6 +6,7 @@ package com.example.zephyrcampsites
 // AI usage and citation documented in the GitHub Wiki.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 
 import android.content.Intent
 import androidx.compose.foundation.Image
@@ -103,7 +104,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
         onRemoved: () -> Unit = onBack,
@@ -191,7 +192,7 @@ class CampsiteDetailView {
             lottery = lottery,
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
-            lotteryCampsiteNames = lotteryCampsiteNames,
+            lotteryCampsites = lotteryCampsites,
             ratingController = ratingController,
             onRateCampsite = onRateCampsite,
             removing = removing,
@@ -262,7 +263,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         previewOwnerMode: Boolean = false,
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
@@ -396,11 +397,24 @@ class CampsiteDetailView {
         var confirmation by rememberSaveable(campsite?.id, accountId) {
             mutableStateOf<ReservationConfirmation?>(null)
         }
+        var confirmationSiteId by rememberSaveable(lottery?.id, accountId) {
+            mutableStateOf<String?>(null)
+        }
+        val notifyReservation = rememberReservationConfirmationNotifier(
+            accountId.orEmpty(), account?.notificationsEnabled == true
+        )
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
 
         if (showEntrantActions && accountId != null) {
             confirmation?.let { saved ->
-                ReservationConfirmationDialog(saved, onClose = { confirmation = null })
+                val bookedSite = (lotteryCampsites + listOfNotNull(campsite))
+                    .firstOrNull { it.id == confirmationSiteId }
+                ReservationConfirmationDialog(
+                    confirmation = saved,
+                    receipt = saved.toReceipt(bookedSite),
+                    notificationsEnabled = account?.notificationsEnabled == true,
+                    onClose = { confirmation = null }
+                )
             }
         }
 
@@ -708,13 +722,12 @@ class CampsiteDetailView {
                                             lottery = lottery,
                                             campsite = campsite,
                                             controller = reservationOfferController,
-                                            otherCampsiteNames = lottery.participatingCampsiteIds()
-                                                .filter { it != campsite.id }
-                                                .map { lotteryCampsiteNames[it] ?: it }
-                                                .distinct(),
-                                            onConfirmed = { saved ->
-                                                justConfirmed = true
+                                            lotteryCampsites = lotteryCampsites,
+                                            onConfirmed = { saved, bookedSite ->
                                                 confirmation = saved
+                                                confirmationSiteId = bookedSite.id
+                                                justConfirmed = true
+                                                notifyReservation(saved.toReceipt(bookedSite))
                                             },
                                             onDecline = { showDeclineConfirmation = true }
                                         )

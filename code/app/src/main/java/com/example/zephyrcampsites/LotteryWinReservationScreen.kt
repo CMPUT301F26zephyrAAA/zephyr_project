@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
  * Verifies the winning offer and opens its date picker or campsite selection.
  *
  * @param accountId Signed-in entrant's account ID.
+ * @param notificationsEnabled Whether the entrant opted in to reservation notifications.
  * @param lottery Lottery the entrant won.
  * @param campsites Campsites the entrant may see. Others in the lottery are left out.
  * @param controller Loads the draw result and availability and confirms the stay.
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun LotteryWinReservationScreen(
     accountId: String,
+    notificationsEnabled: Boolean,
     lottery: Lottery,
     campsites: List<Campsite>,
     controller: ReservationOfferController,
@@ -48,15 +50,16 @@ internal fun LotteryWinReservationScreen(
         campsites.firstOrNull { it.id == id }
     }.distinctBy { it.id }
     var selectedSiteId by rememberSaveable(lottery.id) { mutableStateOf<String?>(null) }
-    var confirmed by rememberSaveable(lottery.id) { mutableStateOf(false) }
+    var confirmed by rememberSaveable(accountId, lottery.id) { mutableStateOf(false) }
     // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
-    var confirmedSiteName by rememberSaveable(lottery.id) { mutableStateOf("") }
+    var confirmedSiteName by rememberSaveable(accountId, lottery.id) { mutableStateOf("") }
     // AI Citation [AI-54]
     // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from the win push flow.
     // See Bhav's entry in the team AI Documentation Google Doc.
     var confirmation by rememberSaveable(accountId, lottery.id) {
         mutableStateOf<ReservationConfirmation?>(null)
     }
+    val notifyReservation = rememberReservationConfirmationNotifier(accountId, notificationsEnabled)
     var message by remember(accountId, lottery.id) { mutableStateOf<String?>(null) }
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
@@ -157,7 +160,12 @@ internal fun LotteryWinReservationScreen(
 
     val selectedSite = sites.singleOrNull() ?: sites.firstOrNull { it.id == selectedSiteId }
     confirmation?.let { saved ->
-        ReservationConfirmationDialog(saved, onClose = { confirmation = null })
+        ReservationConfirmationDialog(
+            confirmation = saved,
+            receipt = saved.toReceipt(selectedSite),
+            notificationsEnabled = notificationsEnabled,
+            onClose = { confirmation = null }
+        )
     }
     if (canBook && !cancelled && !confirmed && !declined && selectedSite != null) {
         ReservationDateSelectionDialog(
@@ -177,6 +185,7 @@ internal fun LotteryWinReservationScreen(
                 confirmedSiteName = saved.campsiteName
                 confirmed = true
                 confirmation = saved
+                notifyReservation(saved.toReceipt(selectedSite))
             },
             onDecline = { showDeclineConfirmation = true }
         )

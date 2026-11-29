@@ -590,11 +590,16 @@ test(
     },
 );
 
-test("owner booking scope and server-time cancellation", async () => {
+test("owner rejection uses callable; entrants cancel", async () => {
   const {owner, outsider, reviewer} = accounts;
+  await db.doc("accounts/" + reviewer.accountId).update({
+    notificationsEnabled: true,
+  });
   const secondSite = "other-site-" + suffix;
   await db.doc("campsite/" + secondSite).set({ownerID: outsider.accountId});
   const future = db.doc("reservation/future-owner-" + suffix);
+  const entrantBooking = db.doc("reservation/entrant-owner-" + suffix);
+  const rejected = db.doc("reservation/rejected-owner-" + suffix);
   const checkedIn = db.doc("reservation/checked-in-" + suffix);
   const other = db.doc("reservation/other-owner-" + suffix);
   const soon = Timestamp.fromMillis(Date.now() + 60000);
@@ -608,6 +613,8 @@ test("owner booking scope and server-time cancellation", async () => {
   };
   await Promise.all([
     future.set(next),
+    entrantBooking.set(next),
+    rejected.set(next),
     checkedIn.set({...next, bookedPeriodStart: Timestamp.now()}),
     other.set({...next, campsiteId: secondSite}),
   ]);
@@ -622,7 +629,7 @@ test("owner booking scope and server-time cancellation", async () => {
   ).result;
   assert.deepEqual(
       new Set(list.reservations.map((row) => row.id)),
-      new Set([future.id, checkedIn.id]),
+      new Set([future.id, entrantBooking.id, rejected.id, checkedIn.id]),
   );
   assert.equal(list.reservations[0].entrantName, "reviewer");
   assert.ok(list.serverMillis > 0);
@@ -640,7 +647,7 @@ test("owner booking scope and server-time cancellation", async () => {
   ).result.reservations;
   assert.deepEqual(
       new Set(scopedList.map((row) => row.id)),
-      new Set([future.id, checkedIn.id]),
+      new Set([future.id, entrantBooking.id, rejected.id, checkedIn.id]),
   );
   assert.ok(scopedList.every(
       (row) => row.entrantAccountId === reviewer.accountId,
@@ -666,13 +673,66 @@ test("owner booking scope and server-time cancellation", async () => {
   assert.equal((await cancel(outsider, future)).status, 403);
   assert.equal((await cancel(owner, other)).status, 403);
   assert.equal((await cancel(owner, checkedIn)).status, 403);
-  assert.equal((await cancel(owner, future)).status, 200);
-  const saved = (await future.get()).data();
+  assert.equal((await cancel(owner, future)).status, 403);
+  assert.equal((await future.get()).get("cancelled"), false);
+
+  assert.equal((await cancel(reviewer, entrantBooking)).status, 200);
+  const saved = (await entrantBooking.get()).data();
   assert.equal(saved.cancelled, true);
-  assert.equal(saved.cancelledBy, owner.accountId);
+  assert.equal(saved.cancelledBy, reviewer.accountId);
   assert.equal(saved.bookedPeriodStart.isEqual(soon), true);
   assert.equal(saved.cancelledAt.toMillis() < soon.toMillis(), true);
-  assert.equal((await cancel(owner, future)).status, 403);
+  assert.equal((await cancel(reviewer, entrantBooking)).status, 403);
+
+  const legacyLottery = db.doc("lottery/legacy-rejection-" + suffix);
+  const sharedLottery = db.doc("lottery/shared-rejection-" + suffix);
+  await Promise.all([
+    legacyLottery.set({campsiteId}),
+    sharedLottery.set({
+      campsiteId: secondSite,
+      campsiteIds: [secondSite, campsiteId],
+    }),
+  ]);
+  const response = await call("rejectOwnerReservation", owner, {
+    reservationId: rejected.id,
+    reason: "The access road is closed.",
+  });
+  assert.deepEqual(response.result, {status: "cancelled", delivered: 1});
+  const rejectedSaved = (await rejected.get()).data();
+  assert.equal(rejectedSaved.cancelled, true);
+  assert.equal(rejectedSaved.cancelledBy, owner.accountId);
+  assert.equal(rejectedSaved.status, "cancelled");
+  assert.equal(
+      rejectedSaved.cancellationReason,
+      "The access road is closed.",
+  );
+  assert.ok((await legacyLottery.get()).get("availabilityUpdatedAt"));
+  assert.ok((await sharedLottery.get()).get("availabilityUpdatedAt"));
+});
+
+test("owner rejection denies a deletion-pending account", async () => {
+  const site = "pending-owner-" + suffix;
+  const reservation = db.doc("reservation/pending-owner-" + suffix);
+  await db.doc("campsite/" + site).set({ownerID: accounts.owner.accountId});
+  await reservation.set({
+    accountId: accounts.reviewer.accountId,
+    campsiteId: site,
+    cancelled: false,
+    status: "confirmed",
+    bookedPeriodStart: Timestamp.fromMillis(Date.now() + 60000),
+    bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 120000),
+  });
+  const ownerProfile = db.doc("accounts/" + accounts.owner.accountId);
+  await ownerProfile.update({deletionPending: true});
+  try {
+    const response = await call("rejectOwnerReservation", accounts.owner, {
+      reservationId: reservation.id,
+    });
+    assert.equal(response.error.status, "PERMISSION_DENIED");
+    assert.equal((await reservation.get()).get("cancelled"), false);
+  } finally {
+    await ownerProfile.update({deletionPending: false});
+  }
 });
 
 test("moderation preserves reviews and updates the average", async () => {

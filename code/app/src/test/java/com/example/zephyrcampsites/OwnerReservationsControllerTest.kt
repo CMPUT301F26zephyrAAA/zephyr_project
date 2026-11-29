@@ -311,7 +311,7 @@ class OwnerReservationsControllerTest {
     }
 
     @Test
-    fun pastReservationsIncludeCompletedBookingsInReverseCheckoutOrder() {
+    fun pastReservationsKeepCancelledBookingsInReverseCheckoutOrder() {
         val recent = OwnerReservation(
             id = "recent",
             campsiteName = "Pine Ridge Campground",
@@ -330,7 +330,7 @@ class OwnerReservationsControllerTest {
             currentTimeMillis = currentTime.time
         )
 
-        assertEquals(listOf(recent, older), result)
+        assertEquals(listOf(cancelled, recent, older), result)
     }
 
     @Test
@@ -350,5 +350,66 @@ class OwnerReservationsControllerTest {
         )
 
         assertEquals(listOf(reservation), result)
+    }
+
+    @Test
+    fun pendingFutureReservationIsActiveAndCanBeRejected() {
+        val reservation = OwnerReservation(
+            id = "pending",
+            campsiteName = "Lakeview Retreat",
+            entrantName = "Avery",
+            startMillis = 200_000L,
+            endMillis = 300_000L,
+            cancelled = false,
+            status = "pending"
+        )
+
+        val active = controller.filterActiveOwnerReservations(
+            reservations = listOf(reservation),
+            currentTimeMillis = currentTime.time
+        )
+
+        assertEquals(listOf(reservation), active)
+        assertTrue(reservation.canBeRejected(currentTime.time))
+        assertEquals("Pending", reservation.displayStatus(currentTime.time))
+    }
+
+    @Test
+    fun cancelledAndRejectedReservationsStayInPastHistory() {
+        val cancelled = OwnerReservation(
+            id = "cancelled",
+            campsiteName = "Pine Ridge Campground",
+            entrantName = "Taylor",
+            startMillis = 200_000L,
+            endMillis = 300_000L,
+            cancelled = true,
+            status = "cancelled"
+        )
+        val rejected = cancelled.copy(id = "rejected", status = "rejected")
+
+        val past = controller.filterPastOwnerReservations(
+            reservations = listOf(cancelled, rejected),
+            currentTimeMillis = currentTime.time
+        )
+
+        assertEquals(listOf(cancelled, rejected), past)
+        assertFalse(cancelled.canBeRejected(currentTime.time))
+        assertEquals("Cancelled", cancelled.displayStatus(currentTime.time))
+        assertEquals("Rejected", rejected.displayStatus(currentTime.time))
+    }
+
+    @Test
+    fun startedReservationCannotBeRejected() {
+        val reservation = OwnerReservation(
+            id = "in-progress",
+            campsiteName = "Pine Ridge Campground",
+            entrantName = "Taylor",
+            startMillis = 50_000L,
+            endMillis = 150_000L,
+            cancelled = false
+        )
+
+        assertFalse(reservation.canBeRejected(currentTime.time))
+        assertEquals("In Progress", reservation.displayStatus(currentTime.time))
     }
 }

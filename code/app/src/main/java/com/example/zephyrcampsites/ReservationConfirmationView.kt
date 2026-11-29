@@ -1,3 +1,4 @@
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 // Shows the saved booking details after confirmation and from the entrant inbox.
 // AI Citation [AI-54]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation Google Doc.
@@ -23,6 +24,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import java.math.BigDecimal
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -34,11 +51,15 @@ import java.util.TimeZone
  * Shows the committed reservation with Back and Done returning to the source screen.
  *
  * @param confirmation Details saved by the booking transaction.
+ * @param receipt Export details for a newly saved reservation.
+ * @param notificationsEnabled Whether the entrant opted into notifications.
  * @param onClose Returns the entrant to the booking entry point or inbox.
  */
 @Composable
 internal fun ReservationConfirmationDialog(
     confirmation: ReservationConfirmation,
+    receipt: ReservationReceipt? = null,
+    notificationsEnabled: Boolean = false,
     onClose: () -> Unit
 ) {
     val dateFormat = remember(confirmation.bookingTimeZone) {
@@ -50,6 +71,10 @@ internal fun ReservationConfirmationDialog(
         confirmation.totalPriceCents?.let { cents ->
             NumberFormat.getCurrencyInstance(Locale.CANADA).format(BigDecimal.valueOf(cents, 2))
         } ?: "Unavailable"
+    }
+
+    val nightlyPrice = confirmation.bookedNightlyPrice?.let {
+        NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
     }
 
     Dialog(
@@ -79,13 +104,111 @@ internal fun ReservationConfirmationDialog(
                         Text("Check-in: ${dateFormat.format(Date(confirmation.startMillis))}")
                         Text("Check-out: ${dateFormat.format(Date(confirmation.endMillis))}")
                         Text("Guests: ${confirmation.numberOfGuests ?: "Not recorded"}")
+                        if (nightlyPrice != null) {
+                            Text("Booked Nightly Price: $nightlyPrice")
+                        }
                         Text("Total price: $totalPrice")
                     }
                 }
-                Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
+                if (notificationsEnabled) {
+                    Text("Check your notifications for a copy of this confirmation.")
+                }
+                if (receipt != null && !confirmation.cancelled) {
+                    ReservationCsvDownload(
+                        receipt = receipt,
+                        confirmationStyle = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
+                ) {
                     Text("Done")
                 }
             }
         }
     }
+}
+
+internal val ReservationActionGreen = Color(0xFF193C32)
+private val SecondaryButtonGray = Color(0xFFD9D9D9)
+
+@Composable
+internal fun ReservationRulesDialog(
+    campsite: Campsite,
+    confirming: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val rules = campsite.rules.trim()
+    val policies = campsite.rulesPolicies.map(String::trim).filter { it.isNotEmpty() && it != rules }
+    var accepted by remember(campsite.id, rules, policies) { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!confirming) onDismiss() },
+        containerColor = Color.White,
+        titleContentColor = Color.Black,
+        textContentColor = Color.Black,
+        shape = RoundedCornerShape(8.dp),
+        title = { Text("RULES AND POLICY", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (policies.isEmpty()) {
+                    Text("Campsite Rules and Cancellation Policy:", color = ReservationActionGreen)
+                    Text(rules.ifBlank { "No rules or policies provided." })
+                } else {
+                    Text("Campsite Rules:", color = ReservationActionGreen)
+                    Text(rules.ifBlank { "No separate campsite rules provided." })
+                    Text("Cancellation Policy:", color = ReservationActionGreen)
+                    Text(policies.joinToString("\n"))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(
+                        value = accepted,
+                        enabled = !confirming,
+                        role = Role.Checkbox,
+                        onValueChange = { accepted = it }
+                    ).padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = accepted,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(checkedColor = ReservationActionGreen)
+                    )
+                    Text(
+                        "I have read and agree to the campsite rules and policies.",
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (accepted && !confirming) onConfirm() },
+                enabled = accepted && !confirming,
+                shape = RoundedCornerShape(5.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
+            ) { Text(if (confirming) "CONFIRMING…" else "CONFIRM") }
+        },
+        dismissButton = {
+            Button(
+                onClick = onDismiss,
+                enabled = !confirming,
+                shape = RoundedCornerShape(5.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SecondaryButtonGray,
+                    contentColor = Color.Black
+                )
+            ) { Text("CANCEL") }
+        }
+    )
 }
