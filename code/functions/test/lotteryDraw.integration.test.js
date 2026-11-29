@@ -237,6 +237,27 @@ test("does not draw before registration closes", async (t) => {
   assert.equal(result.exists, false);
 });
 
+test("never draws or recovers a cancelled lottery", async (t) => {
+  const fixture = await createLottery(t, {
+    lottery: {
+      drawStatus: "CANCELLED",
+      drawStartedAt: Date.now() - 3600000,
+      drawAttemptId: "cancelled-attempt",
+    },
+  });
+
+  await runDraw();
+
+  const lottery = await fixture.lotteryRef.get();
+  assert.equal(lottery.get("drawStatus"), "CANCELLED");
+  assert.equal(lottery.get("drawCompleted"), false);
+  assert.equal((await fixture.resultRef.get()).exists, false);
+  for (const entrant of fixture.entrants) {
+    const registration = await entrant.registrationRef.get();
+    assert.equal(registration.get("drawStatus"), "WAITING");
+  }
+});
+
 test("excludes registrations with blank account IDs", async (t) => {
   const fixture = await createLottery(t);
 

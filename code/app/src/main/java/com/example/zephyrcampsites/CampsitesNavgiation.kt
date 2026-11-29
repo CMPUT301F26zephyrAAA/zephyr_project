@@ -2,6 +2,7 @@
 // Connects the entrant, owner, and admin screens to their navigation routes.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-09] OpenAI ChatGPT Implement lottery list edits
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 package com.example.zephyrcampsites
 
 import android.net.Uri
@@ -14,7 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +36,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import android.content.Context
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -102,6 +109,38 @@ internal fun CampsitesNavigation(
     val isLoading = accountLoading.value
     val isAdmin = !isLoading && account?.userType?.contains(ADMIN) == true
 
+    var revokedOwners by remember(account?.id) { mutableStateOf<Set<String>?>(null) }
+    var revocationLoadFailed by remember(account?.id) { mutableStateOf(false) }
+    var revocationLoadAttempt by remember(account?.id) { mutableStateOf(0) }
+    var loadingRevocations by remember(account?.id) { mutableStateOf(true) }
+    DisposableEffect(account?.id, revocationLoadAttempt) {
+        val listener = account?.let {
+            accountsModel.observeOwnerRevocations(
+                onSuccess = { flags ->
+                    revokedOwners = flags
+                    loadingRevocations = false
+                    revocationLoadFailed = false
+                },
+                onError = {
+                    loadingRevocations = false
+                    revocationLoadFailed = true
+                },
+            )
+        }
+        onDispose { listener?.remove() }
+    }
+    val ownerModeAvailable = account?.canUseOwnerMode(revokedOwners) == true
+    val ownerModeRevoked = !isLoading && account != null && !ownerModeAvailable
+    val activeEntry by navHostController.currentBackStackEntryAsState()
+    LaunchedEffect(ownerModeRevoked, activeEntry) {
+        val inOwnerMode = activeEntry?.destination?.hierarchy?.any {
+            it.route == "mode/$OWNER"
+        } == true
+        if (ownerModeRevoked && inOwnerMode) {
+            navHostController.popBackStack(GeneralScreen.RoleMenu.route, inclusive = false)
+        }
+    }
+
     fun updateCurrentProfile(updated: Account) {
         val latestAccount = currentAccount.value ?: return
         if (latestAccount.id == updated.id) {
@@ -113,13 +152,14 @@ internal fun CampsitesNavigation(
         val owner = currentAccount.value ?: return false
         val id = campsiteId?.toIntOrNull() ?: return false
         val campsite = campsiteController.retrieveId(id) ?: return false
-        return campsite.ownerID == owner.id
+        return ownerModeAvailable && campsite.ownerID == owner.id
     }
 
     fun openRoleGraph(role: String) {
         val signedInAccount = currentAccount.value ?: return
         if (accountLoading.value) return
         if (role == ADMIN && ADMIN !in signedInAccount.userType) return
+        if (role == OWNER && !ownerModeAvailable) return
 
         navHostController.navigate("mode/$role") {
             popUpTo(GeneralScreen.RoleMenu.route)
@@ -190,6 +230,41 @@ internal fun CampsitesNavigation(
         )
     }
 
+    /** Waits for revocation data before displaying entrant listings. */
+    @Composable
+    fun EntrantCampsiteContent(
+        showBack: Boolean = false,
+        content: @Composable (Set<String>) -> Unit,
+    ) {
+        val hidden = revokedOwners
+        if (!loadingRevocations && !revocationLoadFailed && hidden != null) {
+            content(hidden)
+        } else {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (showBack) {
+                    Button(onClick = onBack) { Text("Back") }
+                }
+                if (revocationLoadFailed) {
+                    Text(
+                        "Couldn’t verify campsite availability.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(onClick = {
+                        loadingRevocations = true
+                        revocationLoadFailed = false
+                        revocationLoadAttempt++
+                    }) { Text("Retry") }
+                } else {
+                    CircularProgressIndicator()
+                    Text("Checking campsite availability…")
+                }
+            }
+        }
+    }
+
     @Composable
     fun CampsiteSummary(role: String) {
         val isOwnerView = role == OWNER
@@ -217,21 +292,25 @@ internal fun CampsitesNavigation(
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                campsiteSummaryView.SummaryView(
-                    onClick = null,
-                    openDetail = { id -> openCampsite(role, id) },
-                    filterPage = {
-                        navHostController.navigate(
-                            roleRoute(role, CampsiteScreens.FilterPage.route)
-                        )
-                    },
-                    searchHandler = { filters -> campsiteController.search(filters) },
-                    imageLoader = { id -> campsiteController.imageGetter(id) },
-                    locationClient = locationClient,
-                    showOwnerView = isOwnerView,
-                    onViewChanged = null,
-                    onViewAllLotteries = null
-                )
+                EntrantCampsiteContent { hidden ->
+                    campsiteSummaryView.SummaryView(
+                        onClick = null,
+                        openDetail = { id -> openCampsite(role, id) },
+                        filterPage = {
+                            navHostController.navigate(
+                                roleRoute(role, CampsiteScreens.FilterPage.route)
+                            )
+                        },
+                        searchHandler = { filters ->
+                            campsiteController.search(filters).filter { it.ownerID !in hidden }
+                        },
+                        imageLoader = { id -> campsiteController.imageGetter(id) },
+                        locationClient = locationClient,
+                        showOwnerView = isOwnerView,
+                        onViewChanged = null,
+                        onViewAllLotteries = null
+                    )
+                }
             }
         }
     }
@@ -381,7 +460,9 @@ internal fun CampsitesNavigation(
                 null
             },
             lottery = campsiteLottery,
-            lotteryCampsiteNames = campsiteModel.campsites.associate { it.id to it.name },
+            lotteryCampsiteNames = campsiteModel.campsites
+                .filter { role != ENTRANT || revokedOwners?.contains(it.ownerID) == false }
+                .associate { it.id to it.name },
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
             ratingController = ratingController,
@@ -409,7 +490,8 @@ internal fun CampsitesNavigation(
                     hasAccount = account != null,
                     isAdmin = isAdmin,
                     onSelectRole = { role -> openRoleGraph(role) },
-                    onRetryAccount = onRetryAccount
+                    onRetryAccount = onRetryAccount,
+                    canSelectOwner = ownerModeAvailable
                 )
             }
 
@@ -437,6 +519,7 @@ internal fun CampsitesNavigation(
                                 isAdmin = isAdmin,
                                 onNavigate = { route -> navHostController.navigate(route) },
                                 onBack = onBack,
+                                canSelectOwner = ownerModeAvailable,
                                 onSwitchRole = { targetRole -> openRoleGraph(targetRole) }
                             )
                         }
@@ -470,7 +553,20 @@ internal fun CampsitesNavigation(
                         })
                     ) { entry ->
                         val id = entry.arguments?.getInt("id") ?: return@composable
-                        AccountContent { CampsiteDetails(role, id) }
+                        AccountContent {
+                            if (role == ENTRANT) {
+                                EntrantCampsiteContent(showBack = true) { hidden ->
+                                    val site = campsiteController.retrieveId(id)
+                                    if (site == null || site.ownerID in hidden) {
+                                        FeaturePage("Campsite unavailable", onBack)
+                                    } else {
+                                        CampsiteDetails(role, id)
+                                    }
+                                }
+                            } else {
+                                CampsiteDetails(role, id)
+                            }
+                        }
                     }
 
                     composable(profileRoute) {
@@ -940,6 +1036,7 @@ internal fun CampsitesNavigation(
                             isAdmin = isAdmin,
                             onNavigate = { route -> navHostController.navigate(route) },
                             onBack = onBack,
+                            canSelectOwner = ownerModeAvailable,
                             onSwitchRole = { targetRole -> openRoleGraph(targetRole) }
                         )
                     }
@@ -980,10 +1077,14 @@ internal fun CampsitesNavigation(
                         adminProfileView.AdminProfileListView(
                             account,
                             accountsModel,
-                            onProfileSelected = { profile ->
+                            registeredOwnerIds = campsiteModel.campsites
+                                .mapTo(mutableSetOf()) { it.ownerID },
+                            loadingCampsites = campsiteModel.isLoading,
+                            campsiteLoadError = campsiteModel.error?.message,
+                            onProfileSelected = { profile, fromOwners ->
                                 navHostController.navigate(
                                     GeneralScreen.AdminProfileDetail.createRoute(
-                                        profile.id
+                                        profile.id, fromOwners,
                                     )
                                 )
                             },
@@ -1001,9 +1102,13 @@ internal fun CampsitesNavigation(
 
                 composable(
                     route = GeneralScreen.AdminProfileDetail.route,
-                    arguments = listOf(navArgument("id") {
-                        type = NavType.StringType
-                    })
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.StringType },
+                        navArgument("fromOwners") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                    )
                 ) { entry ->
                     val profileId = entry.arguments?.getString("id")
                         ?: return@composable
@@ -1015,6 +1120,8 @@ internal fun CampsitesNavigation(
                             accountsController,
                             onRemoved = onBack,
                             onBack = onBack,
+                            showOwnerRemoval = entry.arguments?.getBoolean("fromOwners") == true &&
+                                campsiteModel.campsites.any { it.ownerID == profileId },
                             loadImage = { path, result ->
                                 campsiteController.loadCampsiteImage(
                                     path,
