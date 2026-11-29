@@ -38,6 +38,7 @@ before(async () => {
     "admin",
     "otherBackup",
     "revokedOwner",
+    "revocationEntrant",
   ];
   for (const key of roles) {
     const response = await fetch(
@@ -1282,7 +1283,7 @@ test("sent names survive profile changes and older records still look them up",
 
 test("owner revocation cancels activity and preserves history",
     async () => {
-      const {admin, revokedOwner, reviewer} = accounts;
+      const {admin, revokedOwner, revocationEntrant: entrant} = accounts;
       const site = db.doc("campsite/revocation-" + suffix);
       const lottery = db.doc("lottery/revocation-" + suffix);
       const booking = db.doc("reservation/revocation-" + suffix);
@@ -1311,7 +1312,7 @@ test("owner revocation cancels activity and preserves history",
         registrationEnd: now + 600000,
       });
       const bookingData = {
-        accountId: reviewer.accountId,
+        accountId: entrant.accountId,
         campsiteId: site.id,
         cancelled: false,
         bookedPeriodStart: Timestamp.fromMillis(now + 3600000),
@@ -1327,13 +1328,13 @@ test("owner revocation cancels activity and preserves history",
         ...bookingData,
         accountId: accounts.optedOut.accountId,
       });
-      const joined = await registration(reviewer, 1, true, lottery.id);
+      const joined = await registration(entrant, 1, true, lottery.id);
       assert.equal(joined.status, 200);
       const result = db.doc("lotteryDrawResults/" + lottery.id);
-      await result.set({winnerIds: [reviewer.accountId]});
+      await result.set({winnerIds: [entrant.accountId]});
 
       assert.equal(
-          (await call("removeOwnerPrivileges", reviewer, request)).error.status,
+          (await call("removeOwnerPrivileges", entrant, request)).error.status,
           "PERMISSION_DENIED",
       );
       assert.equal((await audit.get()).exists, false);
@@ -1341,7 +1342,7 @@ test("owner revocation cancels activity and preserves history",
           (await call("removeOwnerPrivileges", admin, request)).result, {},
       );
       assert.deepEqual((await read(admin, audit.path)).status, 200);
-      assert.deepEqual((await read(reviewer, audit.path)).status, 403);
+      assert.deepEqual((await read(entrant, audit.path)).status, 403);
       const directWrite = await patch(revokedOwner, marker, {revoked: false});
       assert.equal(directWrite.status, 403);
 
@@ -1358,15 +1359,15 @@ test("owner revocation cancels activity and preserves history",
       const cancelled = (await booking.get()).data();
       assert.equal(cancelled.status, "cancelled");
       assert.equal(cancelled.cancelled, true);
-      assert.equal(cancelled.accountId, reviewer.accountId);
+      assert.equal(cancelled.accountId, entrant.accountId);
       assert.equal(cancelled.cancelledBy, admin.accountId);
       assert.ok(cancelled.cancelledAt instanceof Timestamp);
       assert.equal((await completed.get()).get("cancelled"), false);
       assert.equal((await optedOutBooking.get()).get("cancelled"), true);
       assert.equal((await lottery.get()).get("drawStatus"), "CANCELLED");
       const winners = (await result.get()).get("winnerIds");
-      assert.deepEqual(winners, [reviewer.accountId]);
-      const notices = (await inbox(reviewer)).result.filter((notification) =>
+      assert.deepEqual(winners, [entrant.accountId]);
+      const notices = (await inbox(entrant)).result.filter((notification) =>
         notification.message.includes("has been cancelled"),
       );
       assert.equal(notices.length, 2);
@@ -1388,6 +1389,6 @@ test("owner revocation cancels activity and preserves history",
       );
       assert.equal((await read(admin, booking.path)).status, 200);
       assert.equal((await lottery.get()).get("entrantCount"), 1);
-      const entryId = `${lottery.id}_${reviewer.accountId}`;
+      const entryId = `${lottery.id}_${entrant.accountId}`;
       assert.equal((await db.doc(`waitingList/${entryId}`).get()).exists, true);
     });
