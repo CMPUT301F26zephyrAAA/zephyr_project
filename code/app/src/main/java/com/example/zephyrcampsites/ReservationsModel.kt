@@ -1,8 +1,11 @@
-// Loads reservations and submits authenticated owner cancellations.
+// Loads reservations and submits authenticated cancellation and rejection requests.
 package com.example.zephyrcampsites
 
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.Timestamp
@@ -147,6 +150,34 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener(onError)
     }
 
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Submits cancellations and reads the saved time.
+    // See the team AI Documentation Google Doc.
+    /**
+     * Cancels the signed-in entrant's reservation through Firebase.
+     * @param reservationId Reservation document ID.
+     * @param onSuccess Receives the cancellation time committed by Firebase.
+     * @param onError Called if Firebase cannot cancel the reservation.
+     */
+    internal fun cancelEntrantReservation(
+        reservationId: String,
+        onSuccess: (Date) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        FirebaseFunctions.getInstance().getHttpsCallable("cancelEntrantReservation")
+            .call(mapOf("reservationId" to reservationId))
+            .addOnSuccessListener { response ->
+                val millis = ((response.data as? Map<*, *>)?.get("cancelledAtMillis") as? Number)
+                    ?.toLong()
+                if (millis == null) {
+                    onError(IllegalStateException("Unable to read the cancellation time."))
+                } else {
+                    onSuccess(Date(millis))
+                }
+            }
+            .addOnFailureListener(onError)
+    }
+
     /**
      * Converts a Firestore reservation document into a
      * ReservedUser using consistent field and date validation
@@ -182,6 +213,9 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
 
         val cancelled = document.get("cancelled") as? Boolean
             ?: return null
+        val status = document.get("status") as? String
+        val rejectedByOwner = document.get("rejectedByOwner") == true
+        val acknowledgment = document.get("rulesAcknowledgment") as? Map<*, *>
         // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
         return ReservedUser(
             id = document.id,
@@ -189,7 +223,8 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             campsiteId = campsiteId,
             bookedPeriodStart = start.toDate(),
             bookedPeriodEnd = end.toDate(),
-            cancelled = cancelled,
+            cancelled = cancelled || rejectedByOwner || status == "rejected" ||
+                status == "cancelled",
             lotteryId = document.get("lotteryId") as? String,
             numberOfGuests = (document.get("numberOfGuests") as? Number)?.toDouble()
                 ?.takeIf { it in 1.0..Int.MAX_VALUE.toDouble() && it % 1 == 0.0 }?.toInt(),
@@ -199,7 +234,13 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
                 ?.takeIf { it.isFinite() && it >= 0 },
             totalPriceCents = (document.get("totalPriceCents") as? Number)?.toLong()
                 ?.takeIf { it in 0..9_007_199_254_740_991L },
-            bookingTimeZone = document.get("bookingTimeZone") as? String
+            bookingTimeZone = document.get("bookingTimeZone") as? String,
+            status = status,
+            cancelledBy = document.get("cancelledBy") as? String,
+            cancelledAt = (document.get("cancelledAt") as? Timestamp)?.toDate(),
+            rejectedByOwner = rejectedByOwner,
+            refundStatus = document.get("refundStatus") as? String,
+            bookedPolicy = acknowledgment?.get("rulesText") as? String
         )
     }
 
@@ -217,14 +258,8 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
         onSuccess: (List<ReservedUser>) -> Unit,
         onError: (Exception) -> Unit
     ) {
-        if (accountId.isBlank() || accountId.contains("/") || accountId == "." || accountId == "..") {
-            onError(IllegalArgumentException("Invalid account ID."))
-            return
-        }
-
-        reservations
-            .whereEqualTo("accountId", accountId)
-            .get(Source.SERVER)
+        val query = entrantReservations(accountId, onError) ?: return
+        query.get(Source.SERVER)
             .addOnSuccessListener { snapshot ->
                 try {
 
@@ -239,5 +274,41 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener { exception ->
                 onError(exception)
             }
+    }
+
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps My Trips current after owner rejection.
+    // See the team AI Documentation Google Doc.
+    /**
+     * Observes the entrant's reservations using server-confirmed snapshots.
+     * @param accountId Current entrant's Firebase Auth profile ID.
+     * @param onSuccess Receives the updated reservations.
+     * @param onError Called if Firebase cannot load the reservations.
+     * @return Listener to remove when leaving My Trips, or null for an invalid account ID.
+     */
+    internal fun observeEntrantReservations(
+        accountId: String,
+        onSuccess: (List<ReservedUser>) -> Unit,
+        onError: (Exception) -> Unit
+    ): ListenerRegistration? {
+        val query = entrantReservations(accountId, onError) ?: return null
+        return query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                onError(error)
+            } else if (snapshot != null && !snapshot.metadata.isFromCache &&
+                !snapshot.metadata.hasPendingWrites()
+            ) {
+                onSuccess(snapshot.documents.mapNotNull(::parseReservation))
+            }
+        }
+    }
+
+    /** Returns the entrant-scoped query or reports an invalid account ID. */
+    private fun entrantReservations(accountId: String, onError: (Exception) -> Unit): Query? {
+        if (accountId.isBlank() || accountId.contains("/") || accountId == "." || accountId == "..") {
+            onError(IllegalArgumentException("Invalid account ID."))
+            return null
+        }
+        return reservations.whereEqualTo("accountId", accountId)
     }
 }

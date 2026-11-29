@@ -395,6 +395,99 @@ module.exports = (db) => {
     );
   });
 
+  // AI Citation [AI-56] (Bhav Saluja).
+  // OpenAI, Codex, US 01.07.01, 2026-11-29. Shares the availability refresh.
+  // See the team AI Documentation Google Doc.
+  /**
+   * Finds the legacy and shared lotteries that display this campsite's dates.
+   * @param {Object} transaction Active Firestore transaction.
+   * @param {string} campsiteId Campsite whose held dates changed.
+   * @return {Promise<Object[]>} Unique lottery document references.
+   */
+  async function availabilityLotteries(transaction, campsiteId) {
+    const [singleSite, shared] = await Promise.all([
+      transaction.get(lotteries.where("campsiteId", "==", campsiteId)),
+      transaction.get(lotteries.where(
+          "campsiteIds", "array-contains", campsiteId,
+      )),
+    ]);
+    const refs = new Map();
+    for (const lottery of [...singleSite.docs, ...shared.docs]) {
+      refs.set(lottery.ref.path, lottery.ref);
+    }
+    return [...refs.values()];
+  }
+
+  // AI Citation [AI-56] (Bhav Saluja).
+  // OpenAI, Codex, US 01.07.01, 2026-11-29. Verifies and saves cancellation.
+  // See the team AI Documentation Google Doc.
+  /**
+   * Cancels the caller's upcoming reservation and refreshes availability in
+   * the same transaction. A repeat returns the timestamp of the first save.
+   */
+  const cancelEntrantReservation = authenticated(async (data, auth) => {
+    const reservationId = id(data.reservationId);
+    const accountId = "auth_" + auth.uid;
+    return db.runTransaction(async (transaction) => {
+      const [account, booking] = await transaction.getAll(
+          accounts.doc(accountId), reservations.doc(reservationId),
+      );
+      if (!account.exists || account.get("deletionPending") === true ||
+          !booking.exists || booking.get("accountId") !== accountId) {
+        throw new HttpsError(
+            "permission-denied", "This reservation is unavailable.",
+        );
+      }
+
+      const status = reservationStatus(
+          booking.get("status"), booking.get("cancelled"),
+      );
+      const priorCancellation = booking.get("cancelledAt")?.toMillis?.();
+      if (status === "cancelled" && booking.get("cancelledBy") === accountId &&
+          booking.get("rejectedByOwner") !== true &&
+          Number.isSafeInteger(priorCancellation)) {
+        return {cancelledAtMillis: priorCancellation};
+      }
+      if (status === "cancelled" || status === "rejected") {
+        throw new HttpsError(
+            "failed-precondition", "This reservation is already closed.",
+        );
+      }
+
+      const campsiteId = id(booking.get("campsiteId"));
+      const start = booking.get("bookedPeriodStart")?.toMillis?.();
+      const end = booking.get("bookedPeriodEnd")?.toMillis?.();
+      if (!(start < end)) {
+        throw new HttpsError(
+            "failed-precondition", "Reservation dates are invalid.",
+        );
+      }
+
+      const affectedLotteries = await availabilityLotteries(
+          transaction, campsiteId,
+      );
+      const cancelledAt = Timestamp.now();
+      if (start <= cancelledAt.toMillis()) {
+        throw new HttpsError(
+            "failed-precondition", "This reservation has already started.",
+        );
+      }
+
+      transaction.update(booking.ref, {
+        cancelled: true,
+        status: "cancelled",
+        cancelledBy: accountId,
+        cancelledAt,
+      });
+      for (const ref of affectedLotteries) {
+        transaction.update(ref, {
+          availabilityUpdatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return {cancelledAtMillis: cancelledAt.toMillis()};
+    });
+  });
+
   /**
    * Rejects an upcoming owner reservation after checking ownership and the
    * server-side check-in cutoff. The transaction preserves the booking record
@@ -476,32 +569,28 @@ module.exports = (db) => {
           /^auth_[^/]{1,123}$/.test(entrantId) ?
         await transaction.get(accounts.doc(entrantId)) : null;
       const newStatus = previousStatus === "pending" ? "rejected" : "cancelled";
-      const [singleSiteLotteries, sharedLotteries] = await Promise.all([
-        transaction.get(lotteries.where("campsiteId", "==", campsiteId)),
-        transaction.get(lotteries.where(
-            "campsiteIds", "array-contains", campsiteId,
-        )),
-      ]);
-      const affectedLotteries = new Map();
-      for (const lottery of [
-        ...singleSiteLotteries.docs,
-        ...sharedLotteries.docs,
-      ]) {
-        affectedLotteries.set(lottery.ref.path, lottery);
-      }
+      const affectedLotteries = await availabilityLotteries(
+          transaction, campsiteId,
+      );
       const writeTime = FieldValue.serverTimestamp();
+      // AI Citation [AI-56] (Bhav Saluja).
+      // OpenAI, Codex, 2026-11-29. Records owner rejection and refund status.
+      // See the team AI Documentation Google Doc.
       transaction.update(booking.ref, {
         cancelled: true,
         status: newStatus,
         cancelledBy: ownerId,
         cancelledAt: writeTime,
+        rejectedByOwner: true,
+        refundStatus: previousStatus === "pending" ? "not_applicable" :
+          booking.get("refundStatus") ?? "not_processed",
         cancellationReason: reason || FieldValue.delete(),
       });
 
       // Entrants observing either a legacy or shared lottery reload private
       // booking ranges when this marker changes, freeing rejected dates.
-      for (const lottery of affectedLotteries.values()) {
-        transaction.update(lottery.ref, {availabilityUpdatedAt: writeTime});
+      for (const ref of affectedLotteries) {
+        transaction.update(ref, {availabilityUpdatedAt: writeTime});
       }
 
       const delivered = entrant !== null && entrant.exists &&
@@ -989,6 +1078,7 @@ module.exports = (db) => {
     getAccountDisplayName,
     listOwnerReservations,
     rejectOwnerReservation,
+    cancelEntrantReservation,
     declineLotteryOffer,
     saveCampsiteFeedback,
     removeCampsiteFeedback,

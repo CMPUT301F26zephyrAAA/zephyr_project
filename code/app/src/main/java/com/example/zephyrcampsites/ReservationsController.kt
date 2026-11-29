@@ -1,6 +1,7 @@
 // Coordinates loading and filtering reservations for entrant and owner screens.
 package com.example.zephyrcampsites
 
+import com.google.firebase.firestore.ListenerRegistration
 import java.util.Date
 
 // AI Citation [AI-15], [AI-16]
@@ -106,6 +107,43 @@ class ReservationsController(
         model.getEntrantReservations(
             accountId = accountId,
             onSuccess = onSuccess,
+            onError = onError
+        )
+    }
+
+    /** Observes server changes to the signed-in entrant's reservations. */
+    internal fun observeReservations(
+        accountId: String,
+        onSuccess: (List<ReservedUser>) -> Unit,
+        onError: (Exception) -> Unit
+    ): ListenerRegistration? = model.observeEntrantReservations(accountId, onSuccess, onError)
+
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Validates cancellation and returns the saved booking.
+    // See the team AI Documentation Google Doc.
+    /** Requests cancellation of the entrant's upcoming reservation. */
+    internal fun cancelEntrantReservation(
+        reservation: ReservedUser,
+        accountId: String,
+        onSuccess: (ReservedUser) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        if (reservation.accountId != accountId || !canCancelReservation(reservation, Date())) {
+            onError(IllegalArgumentException("This reservation can no longer be cancelled."))
+            return
+        }
+        model.cancelEntrantReservation(
+            reservationId = reservation.id,
+            onSuccess = { cancelledAt ->
+                onSuccess(
+                    reservation.copy(
+                        cancelled = true,
+                        status = "cancelled",
+                        cancelledBy = accountId,
+                        cancelledAt = cancelledAt
+                    )
+                )
+            },
             onError = onError
         )
     }
@@ -246,7 +284,7 @@ class ReservationsController(
                 val start = reservation.bookedPeriodStart
                 val end = reservation.bookedPeriodEnd
 
-                !reservation.cancelled &&
+                !reservation.isClosed() &&
                         start != null &&
                         end != null &&
                         start.before(end) &&
@@ -288,7 +326,7 @@ class ReservationsController(
     }
 
     /**
-     * Filters past reservations, including cancelled reservations whose checkout dates have passed.
+     * Filters completed, cancelled, and rejected reservations for Past Reservations.
      * @param reservations Reservations to filter.
      * @param currentTime Time used to determine whether a reservation is past.
      * @return Past reservations sorted by checkout date, most recent first.
@@ -305,8 +343,19 @@ class ReservationsController(
                 start != null &&
                         end != null &&
                         start.before(end) &&
-                        !end.after(currentTime)
+                        (reservation.isClosed() || !end.after(currentTime))
             }
             .sortedByDescending { it.bookedPeriodEnd }
     }
+}
+
+// AI Citation [AI-56] (Bhav Saluja).
+// OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps the action within the check-in cutoff.
+// See the team AI Documentation Google Doc.
+/** Checks whether a valid, upcoming reservation can offer entrant cancellation. */
+internal fun canCancelReservation(reservation: ReservedUser, currentTime: Date): Boolean {
+    val start = reservation.bookedPeriodStart ?: return false
+    val end = reservation.bookedPeriodEnd ?: return false
+    return reservation.id.isNotBlank() && !reservation.isClosed() &&
+        start.before(end) && currentTime.before(start)
 }
