@@ -1,5 +1,11 @@
 # Firebase account rollout
 
+**Installation identity (US 01.09.01).** "Device" in the app means one installation. Each
+installation signs in anonymously with Firebase Auth, and its profile is `auth_<uid>`. This
+is not a hardware identifier such as `ANDROID_ID`. Firebase keeps the sign-in across app
+restarts and updates. Uninstalling the app or clearing its data creates a new, separate
+profile, and the earlier one can only be relinked through the operator steps below.
+
 The Android app signs in with Firebase Auth at startup. New profiles use `auth_<uid>`.
 For each of the 15 existing profiles, keep its current Firestore document ID and all
 booking, campsite and waitlist references to that ID. The app looks up an operator-managed
