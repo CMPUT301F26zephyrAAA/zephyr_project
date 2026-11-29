@@ -64,6 +64,7 @@ dependencies {
         version { strictly("24.2.0") } // Firebase Auth 25 requires newer Kotlin metadata.
     }
     implementation("com.google.firebase:firebase-functions")
+    implementation("com.google.firebase:firebase-messaging")
     implementation("io.github.g0dkar:qrcode-kotlin:4.5.0")
     implementation("io.github.kalinjul.easyqrscan:scanner:0.7.2")
     implementation("androidx.compose.material:material-icons-extended")
