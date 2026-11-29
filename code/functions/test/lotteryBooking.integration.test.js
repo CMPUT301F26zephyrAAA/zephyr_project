@@ -53,6 +53,7 @@ async function campsite() {
   await db.doc(`campsite/${id}`).set({
     id,
     ownerID: users.owner.accountId,
+      maxOccupancy: 4,
     bookingPeriodStart: new Date(Date.now() - day),
     bookingPeriodEnd: new Date(Date.now() + 30 * day),
   });
@@ -362,7 +363,7 @@ test("winner booking requires current rules and valid dates", async () => {
   assert.notEqual(rules.version, original.version);
   const reserve = (start, end, acknowledgment = {}) =>
     call("confirmLotteryBooking", winner, {
-      ...offer, start, end, ...acknowledgment,
+      ...offer, start, end, numberOfGuests: 1, ...acknowledgment,
     });
   const acknowledgment = {rulesAccepted: true, rulesVersion: rules.version};
   const before = await reserve(values.bookingStart - day,

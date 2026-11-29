@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
 /**
  * Model responsible for reading & writing lottery waiting list registration in firebase firestore
@@ -15,6 +16,29 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
     private val waitingList = firestore.collection("waitingList")
     private val lotteries = firestore.collection("lottery")
 
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+    /**
+     * Observes the lottery IDs registered to an entrant.
+     *
+     * @param accountId Entrant profile ID.
+     * @param onResult Receives the joined lottery IDs.
+     * @param onError Called when Firestore cannot load the registrations.
+     * @return Listener registration to remove when the tab closes.
+     */
+    fun observeJoinedLotteryIds(
+        accountId: String,
+        onResult: (Set<String>) -> Unit,
+        onError: () -> Unit
+    ): ListenerRegistration =
+        waitingList.whereEqualTo("accountId", accountId).addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                onError()
+            } else {
+                onResult(snapshot.documents.mapNotNull {
+                    (it.get("lotteryId") as? String)?.takeIf(String::isNotBlank)
+                }.toSet())
+            }
+        }
 
     /**
      * Creates a consistent document Id for an entrant in a lottery

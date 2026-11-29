@@ -1,0 +1,182 @@
+diff --git a/code/functions/sharedLotteries.js b/code/functions/sharedLotteries.js
+index 33618fba..6ddeb898 100644
+--- a/code/functions/sharedLotteries.js
++++ b/code/functions/sharedLotteries.js
+@@ -284,8 +284,7 @@ function sharedLotteryHandlers(db, {
+   async function confirmLotteryBooking(request) {
+     const {lotteryId, campsiteId, start, end, checkOnly,
+       rulesAccepted, rulesVersion, numberOfGuests} = request.data || {};
+-    // Older app versions omit the party size. Preserve their booking flow.
+-    if (numberOfGuests !== undefined &&
++    if ((checkOnly !== true || numberOfGuests !== undefined) &&
+         (!Number.isSafeInteger(numberOfGuests) || numberOfGuests < 1)) {
+       fail("invalid-argument", "Enter a valid number of guests.");
+     }
+@@ -328,7 +327,6 @@ function sharedLotteryHandlers(db, {
+             existing.get("bookedPeriodEnd").toMillis() === end &&
+             existing.get("cancelled") === false) {
+           if (checkOnly !== true) {
+-            if (numberOfGuests === undefined) return {reservationId};
+             return {
+               reservationId,
+               numberOfGuests: existing.get("numberOfGuests") ?? null,
+@@ -415,7 +413,7 @@ function sharedLotteryHandlers(db, {
+         bookedPeriodStart: Timestamp.fromMillis(start),
+         bookedPeriodEnd: Timestamp.fromMillis(end),
+         cancelled: false, status: "confirmed",
+-        numberOfGuests: numberOfGuests ?? null,
++        numberOfGuests,
+         bookedNightlyPrice,
+         rulesAcknowledgment: {
+           entrantId: accountId,
+@@ -425,10 +423,9 @@ function sharedLotteryHandlers(db, {
+           rulesText: rules.text,
+         },
+       });
+-      if (numberOfGuests === undefined) return {reservationId};
+       return {
+         reservationId,
+-        numberOfGuests: numberOfGuests ?? null,
++        numberOfGuests,
+         bookedNightlyPrice,
+       };
+     });
+diff --git a/code/functions/test/sharedLotteries.test.js b/code/functions/test/sharedLotteries.test.js
+index 49b877e2..f9d8b9ea 100644
+--- a/code/functions/test/sharedLotteries.test.js
++++ b/code/functions/test/sharedLotteries.test.js
+@@ -30,12 +30,12 @@ const timestamp = (ms) => ({toMillis: () => ms});
+ function fixture() {
+   const rows = {
+     "accounts/auth_owner": {},
+-    "campsite/1": {ownerID: "auth_owner",
++    "campsite/1": {ownerID: "auth_owner", maxOccupancy: 4,
+       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
+-    "campsite/2": {ownerID: "auth_owner",
++    "campsite/2": {ownerID: "auth_owner", maxOccupancy: 4,
+       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
+     "campsite/3": {ownerID: "auth_other"},
+-    "campsite/4": {ownerID: "auth_owner",
++    "campsite/4": {ownerID: "auth_owner", maxOccupancy: 4,
+       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
+   };
+   let pending = Promise.resolve();
+@@ -111,7 +111,7 @@ const settings = {
+ const blankRulesVersion = (siteId) => createHash("sha256")
+     .update(JSON.stringify([siteId, ""])).digest("hex");
+ const stay = {
+-  lotteryId: "shared", campsiteId: "2", start: 30, end: 45,
++  lotteryId: "shared", campsiteId: "2", start: 30, end: 45, numberOfGuests: 1,
+   rulesAccepted: true, rulesVersion: blankRulesVersion("2"),
+ };
+ 
+@@ -288,7 +288,7 @@ test("one reservation per offer and no overlaps on the same site", async () => {
+   assert.equal(saved.bookedPeriodStart.toMillis(), 30);
+   assert.equal(f.rows["lottery/shared"].availabilityUpdatedAt, 1);
+   assert.deepEqual(
+-      await f.confirmLotteryBooking(request("a", stay)), {reservationId},
++      (await f.confirmLotteryBooking(request("a", stay))).reservationId, reservationId,
+   );
+   await assert.rejects(
+       f.confirmLotteryBooking(
+@@ -343,7 +343,7 @@ test("booking records its policy and keeps it across retries", async () => {
+ 
+   site.rules = "No campfires.";
+   const retry = await f.confirmLotteryBooking(request("a", chosen));
+-  assert.deepEqual(retry, {reservationId});
++  assert.equal(retry.reservationId, reservationId);
+   assert.equal(f.rows["reservation/" + reservationId].rulesAcknowledgment,
+       recorded);
+ });
+@@ -533,7 +533,7 @@ test("invalid or oversized parties do not create reservations", async () => {
+   const f = fixture();
+   await draw(f);
+   f.rows["campsite/2"].maxOccupancy = 4;
+-  for (const numberOfGuests of [0, null, "2", 1.5, 5]) {
++  for (const numberOfGuests of [undefined, 0, null, "2", 1.5, 5]) {
+     await assert.rejects(f.confirmLotteryBooking(request("a", {
+       ...stay, numberOfGuests,
+     })), {code: "invalid-argument"});
+@@ -575,7 +575,7 @@ test("revocation prevents bookings and preserves history", async () => {
+       {code: "permission-denied"},
+   );
+   const retry = await f.confirmLotteryBooking(request("a", stay));
+-  assert.deepEqual(retry, {reservationId});
++  assert.equal(retry.reservationId, reservationId);
+   assert.deepEqual(f.rows["reservation/" + reservationId], saved);
+   const reservations = Object.keys(f.rows).filter((key) =>
+     key.startsWith("reservation/"),
+diff --git a/code/functions/test/lotteryBooking.integration.test.js b/code/functions/test/lotteryBooking.integration.test.js
+index b11c8f15..48e94ee8 100644
+--- a/code/functions/test/lotteryBooking.integration.test.js
++++ b/code/functions/test/lotteryBooking.integration.test.js
+@@ -53,6 +53,7 @@ async function campsite() {
+   await db.doc(`campsite/${id}`).set({
+     id,
+     ownerID: users.owner.accountId,
++      maxOccupancy: 4,
+     bookingPeriodStart: new Date(Date.now() - day),
+     bookingPeriodEnd: new Date(Date.now() + 30 * day),
+   });
+@@ -362,7 +363,7 @@ test("winner booking requires current rules and valid dates", async () => {
+   assert.notEqual(rules.version, original.version);
+   const reserve = (start, end, acknowledgment = {}) =>
+     call("confirmLotteryBooking", winner, {
+-      ...offer, start, end, ...acknowledgment,
++      ...offer, start, end, numberOfGuests: 1, ...acknowledgment,
+     });
+   const acknowledgment = {rulesAccepted: true, rulesVersion: rules.version};
+   const before = await reserve(values.bookingStart - day,
+diff --git a/code/functions/test/lotteryWinChoice.integration.test.js b/code/functions/test/lotteryWinChoice.integration.test.js
+index 99369924..2a8b6df1 100644
+--- a/code/functions/test/lotteryWinChoice.integration.test.js
++++ b/code/functions/test/lotteryWinChoice.integration.test.js
+@@ -60,6 +60,7 @@ async function seedWin(winners) {
+       id,
+       name: `Site ${i}`,
+       ownerID: users.owner.accountId,
++      maxOccupancy: 4,
+       bookingPeriodStart: new Date(now),
+       bookingPeriodEnd: new Date(now + 30 * day),
+     });
+@@ -126,7 +127,7 @@ async function acknowledgedStay(user, stay) {
+     lotteryId, campsiteId,
+   });
+   assert.ok(availability.result?.rules?.version, JSON.stringify(availability));
+-  return {...stay, rulesAccepted: true,
++  return {...stay, numberOfGuests: 1, rulesAccepted: true,
+     rulesVersion: availability.result.rules.version};
+ }
+ 
+@@ -187,7 +188,7 @@ test("a confirmed stay shows as booked to the lottery's other winners",
+     async () => {
+       const {lotteryId, siteIds, bookingStart} =
+         await seedWin([users.winner, users.otherWinner]);
+-      const night = {lotteryId, start: bookingStart, end: bookingStart + day};
++      const night = {lotteryId, start: bookingStart, end: bookingStart + day, numberOfGuests: 1};
+ 
+       const booked = await call("confirmLotteryBooking", users.winner,
+           await acknowledgedStay(users.winner, {
+diff --git a/code/functions/test/lotteryWinnerPush.integration.test.js b/code/functions/test/lotteryWinnerPush.integration.test.js
+index 6b63b0f1..fece8575 100644
+--- a/code/functions/test/lotteryWinnerPush.integration.test.js
++++ b/code/functions/test/lotteryWinnerPush.integration.test.js
+@@ -206,7 +206,7 @@ test("late registration skips offers already used by the winner", async (t) => {
+   const booked = await createOffer(doc, profile, "booked");
+   const owner = doc("accounts", "auth_owner");
+   await owner.set({id: owner.id, userType: ["owner"]});
+-  await booked.site.update({ownerID: owner.id});
++  await booked.site.update({ownerID: owner.id, maxOccupancy: 4});
+   const legacy = await createOffer(doc, profile, "legacy");
+   const unused = await createOffer(doc, profile, "unused");
+   const messages = [];
+@@ -239,7 +239,8 @@ test("late registration skips offers already used by the winner", async (t) => {
+   const {reservationId} = await confirmLotteryBooking({
+     auth,
+     data: {
+-      ...booking, start, end, rulesAccepted: true, rulesVersion: rules.version,
++      ...booking, start, end, numberOfGuests: 1,
++      rulesAccepted: true, rulesVersion: rules.version,
+     },
+   });
+   const reservation = db.collection("reservation").doc(reservationId);

@@ -180,7 +180,7 @@ internal fun CampsitesNavigation(
     @Composable
     fun AccountContent(content: @Composable (Account) -> Unit) {
         when {
-            isLoading -> FeaturePage("Account loading…", onBack)
+            isLoading -> FeaturePage("Account loading.", onBack)
             account == null -> FeaturePage("Account unavailable", onBack)
             else -> content(account)
         }
@@ -189,7 +189,7 @@ internal fun CampsitesNavigation(
     @Composable
     fun AdminContent(content: @Composable () -> Unit) {
         when {
-            isLoading -> FeaturePage("Account loading…", onBack)
+            isLoading -> FeaturePage("Account loading.", onBack)
             isAdmin -> content()
             else -> FeaturePage("Admin access required", onBack)
         }
@@ -249,7 +249,7 @@ internal fun CampsitesNavigation(
                 }
                 if (revocationLoadFailed) {
                     Text(
-                        "Couldn’t verify campsite availability.",
+                        "Couldn't verify campsite availability.",
                         color = MaterialTheme.colorScheme.error,
                     )
                     Button(onClick = {
@@ -259,7 +259,7 @@ internal fun CampsitesNavigation(
                     }) { Text("Retry") }
                 } else {
                     CircularProgressIndicator()
-                    Text("Checking campsite availability…")
+                    Text("Checking campsite availability.")
                 }
             }
         }
@@ -469,9 +469,8 @@ internal fun CampsitesNavigation(
                 null
             },
             lottery = campsiteLottery,
-            lotteryCampsiteNames = campsiteModel.campsites
-                .filter { role != ENTRANT || revokedOwners?.contains(it.ownerID) == false }
-                .associate { it.id to it.name },
+            lotteryCampsites = campsiteModel.campsites
+                .filter { role != ENTRANT || revokedOwners?.contains(it.ownerID) == false },
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
             ratingController = ratingController,
@@ -963,11 +962,12 @@ internal fun CampsitesNavigation(
                                 val lottery = lotteryController.getLotteryById(lotteryId)
                                 when {
                                     lotteryModel.isLoading || campsiteModel.isLoading ->
-                                        FeaturePage("Loading reservation…", onBack)
+                                        FeaturePage("Loading reservation.", onBack)
                                     lottery == null ->
                                         FeaturePage("This lottery is unavailable.", onBack)
                                     else -> LotteryWinReservationScreen(
                                         accountId = entrant.id,
+                                        notificationsEnabled = entrant.notificationsEnabled,
                                         lottery = lottery,
                                         // Matches the entrant list, which hides removed owners' sites.
                                         campsites = campsiteModel.campsites.filter {
@@ -994,6 +994,8 @@ internal fun CampsitesNavigation(
                                     accountId = entrant.id,
                                     accountsController = accountsController,
                                     reservationsController = reservationsController,
+                                    lotteryModel = lotteryModel,
+                                    waitingListModel = waitingListModel,
                                     campsiteForId = { id ->
                                         campsiteModel.campsites.firstOrNull { it.id == id }
                                     },

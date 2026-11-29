@@ -17,6 +17,7 @@ data class BookedReservationPeriod(
 
 // AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
 // See the team AI Documentation Google Doc.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 /**
  * Policy returned for the selected campsite.
  * @property text Rules and cancellation policy to show to the entrant.
@@ -160,7 +161,8 @@ class ReservationOfferModel(
      * @param start Check-in time in epoch milliseconds.
      * @param end Checkout time in epoch milliseconds.
      * @param rulesVersion Version shown and acknowledged by the entrant.
-     * @param onSuccess Called after Firebase confirms the reservation.
+     * @param numberOfGuests Validated party size for the reservation.
+     * @param onSuccess Receives the saved receipt details.
      * @param onError Receives a message and whether the rules need to be reviewed again.
      */
     fun confirmBooking(
@@ -169,21 +171,37 @@ class ReservationOfferModel(
         start: Long,
         end: Long,
         rulesVersion: String,
-        onSuccess: () -> Unit,
+        numberOfGuests: Int,
+        onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
             .call(
-                mapOf(
-                    "lotteryId" to lotteryId,
-                    "campsiteId" to campsiteId,
-                    "start" to start,
-                    "end" to end,
-                    "rulesAccepted" to true,
-                    "rulesVersion" to rulesVersion
-                )
+                buildMap {
+                    put("lotteryId", lotteryId)
+                    put("campsiteId", campsiteId)
+                    put("start", start)
+                    put("end", end)
+                    put("rulesAccepted", true)
+                    put("rulesVersion", rulesVersion)
+                    put("numberOfGuests", numberOfGuests)
+                }
             )
-            .addOnSuccessListener { onSuccess() }
+            .addOnSuccessListener { response ->
+                val details = response.data as? Map<*, *>
+                val id = details?.get("reservationId") as? String
+                if (id.isNullOrBlank()) {
+                    onError("Could not verify the reservation confirmation. Check My Trips.", false)
+                } else {
+                    onSuccess(
+                        ConfirmedLotteryBooking(
+                            id = id,
+                            numberOfGuests = (details["numberOfGuests"] as? Number)?.toInt(),
+                            bookedNightlyPrice = (details["bookedNightlyPrice"] as? Number)?.toDouble()
+                        )
+                    )
+                }
+            }
             .addOnFailureListener { exception ->
                 val error = exception as? FirebaseFunctionsException
                 val message = when (error?.code) {
@@ -318,3 +336,10 @@ class ReservationOfferModel(
     }
 
 }
+
+/** Confirmed values returned by the booking transaction. */
+data class ConfirmedLotteryBooking(
+    val id: String,
+    val numberOfGuests: Int?,
+    val bookedNightlyPrice: Double?
+)

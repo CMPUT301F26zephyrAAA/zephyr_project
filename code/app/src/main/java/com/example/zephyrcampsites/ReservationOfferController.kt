@@ -27,7 +27,8 @@ interface ReservationBookingGateway {
         start: Long,
         end: Long,
         rulesVersion: String,
-        onSuccess: () -> Unit,
+        numberOfGuests: Int,
+        onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     )
 }
@@ -80,11 +81,12 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
         start: Long,
         end: Long,
         rulesVersion: String,
-        onSuccess: () -> Unit,
+        numberOfGuests: Int,
+        onSuccess: (ConfirmedLotteryBooking) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         reservationOfferModel.confirmBooking(
-            lotteryId, campsiteId, start, end, rulesVersion, onSuccess, onError
+            lotteryId, campsiteId, start, end, rulesVersion, numberOfGuests, onSuccess, onError
         )
     }
 
