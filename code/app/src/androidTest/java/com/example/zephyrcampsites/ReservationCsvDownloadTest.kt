@@ -63,6 +63,34 @@ class ReservationCsvDownloadTest {
         compose.onNodeWithTag("downloadReservationCsv").assertIsEnabled()
     }
 
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks the receipt screen and its CSV action.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun cancellationConfirmationOffersTheCancellationCsvAndReturnsWithDone() {
+        val receipt = requireNotNull(
+            CancellationReceipt.from(booking, campsite, Date(1785456000000L))
+        )
+        val picker = DocumentPicker()
+        var done = false
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                CancellationConfirmationView(receipt, onDone = { done = true }, onBack = {})
+            }
+        }
+
+        compose.onNodeWithText("CANCELLATION CONFIRMED").assertIsDisplayed()
+        compose.onNodeWithText("Cancelled on ${receipt.displayCancellationTime()}")
+            .assertIsDisplayed()
+        compose.onNodeWithTag("downloadReservationCsv").performClick()
+        compose.runOnIdle {
+            assertEquals("cancellation-stay-42.csv", picker.filename)
+            picker.finish(cancelled = true)
+        }
+        compose.onNodeWithText("DONE").performClick()
+        compose.runOnIdle { assertEquals(true, done) }
+    }
+
     @Test
     fun saveFailureShowsAnErrorAndAllowsRetry() {
         var calls = 0

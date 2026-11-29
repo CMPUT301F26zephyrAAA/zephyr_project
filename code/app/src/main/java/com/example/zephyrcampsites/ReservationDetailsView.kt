@@ -42,6 +42,7 @@ private val BackButtonGrey = Color(0xFFD9D9D9)
  * @param totalPaid Formatted total payment, if available.
  * @param userRating Entrant's saved rating, if available.
  * @param currentTime Time shared with the Trips list to determine the reservation's status.
+ * @param cancellationPending Whether My Trips is waiting for Firebase to verify the cancellation.
  */
 // AI Citation [AI-21]
 // OpenAI, ChatGPT assisted with active and past
@@ -61,7 +62,8 @@ fun ReservationDetailsView(
     numberOfGuests: Int? = null,
     totalPaid: String? = null,
     userRating: String? = null,
-    currentTime: Date = Date()
+    currentTime: Date = Date(),
+    cancellationPending: Boolean = false
 ) {
     // AI Citation [AI-56] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps saved dates and prices in My Trips.
@@ -81,7 +83,7 @@ fun ReservationDetailsView(
 
     val status = reservation.displayStatus(currentTime, campsite?.ownerID)
     val closed = reservation.isClosed()
-    val canCancel = !isPast && canCancelReservation(reservation, currentTime)
+    val canCancel = !isPast && !cancellationPending && canCancelReservation(reservation, currentTime)
 
     Column(
         modifier = Modifier
@@ -178,9 +180,24 @@ fun ReservationDetailsView(
                     Text("Cancellation policy", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(reservation.cancellationPolicyText(campsite), fontSize = 15.sp)
                 }
+                if (cancellationPending && !closed) {
+                    Text("Waiting for Firebase to confirm the cancellation.", fontSize = 15.sp)
+                }
 
                 if (reservation.canDownloadReceipt()) {
                     ReservationCsvDownload(receipt)
+                }
+                // AI Citation [AI-57]
+                // OpenAI, Codex, US 01.07.02, 2026-11-29. Reopens a saved cancellation export.
+                // See Bhav's entry in the team's AI Documentation Google Doc.
+                if (isPast) {
+                    CancellationReceipt.fromSavedCancellation(reservation, campsite)?.let { cancellation ->
+                        ReservationCsvDownload(
+                            filename = cancellation.filename,
+                            csv = cancellation::csv,
+                            buttonText = "Download Cancellation CSV"
+                        )
+                    }
                 }
 
                 if (isPast && !closed) {

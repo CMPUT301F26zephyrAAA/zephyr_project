@@ -25,6 +25,7 @@ import java.util.Date
  * @property rejectedByOwner Whether the owner rejection writer explicitly marked this booking.
  * @property refundStatus Refund state saved by Firebase, if available.
  * @property bookedPolicy The rules and cancellation policy acknowledged at booking, if saved.
+ * @property bookedCampsiteName The campsite name saved when the reservation was booked.
  */
 data class ReservedUser(
     override val id: String = "",
@@ -45,8 +46,20 @@ data class ReservedUser(
     val cancelledAt: Date? = null,
     val rejectedByOwner: Boolean = false,
     val refundStatus: String? = null,
-    val bookedPolicy: String? = null
+    val bookedPolicy: String? = null,
+    val bookedCampsiteName: String? = null
 ) : DataHolder(id)
+
+// AI Citation [AI-57]
+// OpenAI, Codex, US 01.07.02, 2026-11-29. Identifies saved entrant cancellations.
+// See Bhav's entry in the team's AI Documentation Google Doc.
+/** Returns the saved cancellation time when this entrant cancelled their own reservation. */
+internal fun ReservedUser.entrantCancellationTime(entrantId: String): Date? {
+    return cancelledAt?.takeIf {
+        entrantId.isNotBlank() && accountId == entrantId && cancelledBy == entrantId &&
+            (cancelled || status == "cancelled") && !rejectedByOwner && status != "rejected"
+    }
+}
 
 // AI Citation [AI-56] (Bhav Saluja).
 // OpenAI, Codex, US 01.07.01, 2026-11-29. Maps entrant cancellation and rejection states.
