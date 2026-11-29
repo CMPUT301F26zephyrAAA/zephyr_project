@@ -155,7 +155,6 @@ internal fun OwnerReservationsScreen(
         OwnerReservationsListView(
             reservations = displayedReservations,
             currentTimeMillis = serverNowMillis,
-            ownerId = owner.id,
             selectedTab = selectedTab,
             isLoading = isLoading,
             isRefreshing = isRefreshing,
@@ -181,7 +180,7 @@ internal fun OwnerReservationsScreen(
             currentTimeMillis = serverNowMillis,
             isPast = isPast,
             cancelledByLabel = if (reservation.isCancelled()) {
-                reservation.cancellationActorLabel(owner.id)
+                reservation.cancellationActorLabel()
             } else {
                 null
             },

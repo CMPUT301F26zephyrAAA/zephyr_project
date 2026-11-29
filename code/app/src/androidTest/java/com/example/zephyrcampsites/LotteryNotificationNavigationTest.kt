@@ -228,6 +228,7 @@ class LotteryNotificationNavigationTest {
             assertEquals(true, saved.getBoolean("cancelled"))
             assertEquals("cancelled", saved.getString("status"))
             assertEquals("auth_" + checkNotNull(auth.currentUser).uid, saved.getString("cancelledBy"))
+            assertEquals("owner", saved.getString("cancelledByRole"))
             assertEquals("The access road will be closed.", saved.getString("cancellationReason"))
         }
         signIn(auth, entrantEmail)

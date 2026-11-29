@@ -40,7 +40,6 @@ import java.util.Locale
 internal fun OwnerReservationsListView(
     reservations: List<OwnerReservation>,
     currentTimeMillis: Long,
-    ownerId: String,
     selectedTab: OwnerReservationTab,
     isLoading: Boolean,
     isRefreshing: Boolean,
@@ -183,7 +182,6 @@ internal fun OwnerReservationsListView(
                         OwnerReservationCard(
                             reservation = reservation,
                             currentTimeMillis = currentTimeMillis,
-                            ownerId = ownerId,
                             onClick = { onViewDetails(reservation) }
                         )
                     }
@@ -198,7 +196,6 @@ internal fun OwnerReservationsListView(
 private fun OwnerReservationCard(
     reservation: OwnerReservation,
     currentTimeMillis: Long,
-    ownerId: String,
     onClick: () -> Unit
 ) {
     val dateFormat = remember {
@@ -242,7 +239,7 @@ private fun OwnerReservationCard(
                     fontWeight = FontWeight.Medium
                 )
                 if (reservation.isCancelled()) {
-                    Text("Cancelled by: ${reservation.cancellationActorLabel(ownerId)}")
+                    Text("Cancelled by: ${reservation.cancellationActorLabel()}")
                     reservation.cancelledAtMillis?.let { cancelledAtMillis ->
                         Text("Cancellation date: ${dateFormat.format(Date(cancelledAtMillis))}")
                     }

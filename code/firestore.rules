@@ -233,9 +233,11 @@ service cloud.firestore {
           request.time < resource.data.bookedPeriodStart &&
           next.cancelled == true && next.status == 'cancelled' &&
           next.cancelledBy == 'auth_' + request.auth.uid &&
+          next.cancelledByRole == 'entrant' &&
           next.cancelledAt == request.time &&
           next.diff(resource.data).affectedKeys().hasOnly([
-            'cancelled', 'status', 'cancelledAt', 'cancelledBy', 'cancellationReason'
+            'cancelled', 'status', 'cancelledAt', 'cancelledBy', 'cancelledByRole',
+            'cancellationReason'
           ]);
       }
 

@@ -431,6 +431,39 @@ class OwnerReservationsControllerTest {
     }
 
     @Test
+    fun cancellationActorLabelsUseOnlyTheSavedCancellationRole() {
+        val reservation = OwnerReservation(
+            id = "cancelled",
+            campsiteName = "Pine Ridge Campground",
+            entrantName = "Taylor",
+            startMillis = 200_000L,
+            endMillis = 300_000L,
+            cancelled = true
+        )
+
+        assertEquals(
+            "Entrant",
+            reservation.copy(cancelledByRole = "entrant").cancellationActorLabel()
+        )
+        assertEquals(
+            "Owner",
+            reservation.copy(cancelledByRole = "owner").cancellationActorLabel()
+        )
+        assertEquals(
+            "Administrator",
+            reservation.copy(cancelledByRole = "administrator").cancellationActorLabel()
+        )
+        assertEquals(
+            "Unknown",
+            reservation.copy(cancelledByRole = null).cancellationActorLabel()
+        )
+        assertEquals(
+            "Unknown",
+            reservation.copy(cancelledByRole = "legacy-service").cancellationActorLabel()
+        )
+    }
+
+    @Test
     fun startedReservationCannotBeRejected() {
         val reservation = OwnerReservation(
             id = "in-progress",

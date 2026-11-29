@@ -17,6 +17,7 @@ import java.util.Date
  * A confirmed or cancelled booking returned for a campsite owned by the caller.
  * @property rulesAcknowledged Whether Firebase has an acknowledgment for the booking.
  * @property cancelledBy Account that cancelled or rejected the booking, if Firebase recorded one.
+ * @property cancelledByRole Role recorded with the cancellation, if Firebase recorded one.
  * @property cancelledAtMillis Firebase cancellation time in milliseconds, if Firebase recorded one.
  * @property cancellationReason Optional reason provided when the booking was rejected or cancelled.
  */
@@ -32,6 +33,7 @@ internal data class OwnerReservation(
     val rulesAcknowledged: Boolean = false,
     val status: String = "confirmed",
     val cancelledBy: String? = null,
+    val cancelledByRole: String? = null,
     val cancelledAtMillis: Long? = null,
     val cancellationReason: String? = null
 ) {
@@ -63,15 +65,13 @@ internal data class OwnerReservation(
         return cancelled || status == "cancelled" || status == "rejected"
     }
 
-    /** Returns the role that cancelled this reservation without exposing account identifiers. */
-    fun cancellationActorLabel(ownerId: String): String {
-        if (cancelledBy.isNullOrBlank()) {
-            return "Not recorded"
-        }
-        return when (cancelledBy) {
-            entrantAccountId -> "Entrant"
-            ownerId -> "Owner"
-            else -> "Administrator"
+    /** Returns the persisted cancellation role without exposing account identifiers. */
+    fun cancellationActorLabel(): String {
+        return when (cancelledByRole) {
+            "entrant" -> "Entrant"
+            "owner" -> "Owner"
+            "administrator" -> "Administrator"
+            else -> "Unknown"
         }
     }
 
@@ -136,6 +136,7 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
                             status = row["status"] as? String
                                 ?: if (row["cancelled"] == true) "cancelled" else "confirmed",
                             cancelledBy = row["cancelledBy"] as? String,
+                            cancelledByRole = row["cancelledByRole"] as? String,
                             cancelledAtMillis = (row["cancelledAtMillis"] as? Number)?.toLong(),
                             cancellationReason = row["cancellationReason"] as? String
                         )

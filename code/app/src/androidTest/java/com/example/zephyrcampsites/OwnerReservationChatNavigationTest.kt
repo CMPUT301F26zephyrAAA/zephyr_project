@@ -259,6 +259,7 @@ class OwnerReservationChatNavigationTest {
             val saved = await(reservation.get(Source.SERVER))
             assertEquals(true, saved.getBoolean("cancelled"))
             assertEquals(entrantId, saved.getString("cancelledBy"))
+            assertEquals("entrant", saved.getString("cancelledByRole"))
             assertNotNull(saved.getTimestamp("cancelledAt"))
             assertEquals(13050L, saved.getLong("totalPriceCents"))
             assertEquals(65.25, checkNotNull(saved.getDouble("bookedNightlyPrice")), 0.0)
