@@ -268,16 +268,19 @@ internal fun LotteryBookingPicker(
     }
 }
 
+// AI Citation [AI-53]
+// OpenAI, Codex, US 01.03.01, 2026-11-28. Reuses the calendar from a push tap.
+// See the team AI Documentation Google Doc.
 /** Renders the winner's calendar and refreshes date availability from Firebase. */
 @Composable
-private fun ReservationDateSelectionDialog(
+internal fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
     otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
     onConfirmed: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: (() -> Unit)? = null
 ) {
     val timeZone = remember { TimeZone.getDefault() }
     var availability by remember(lottery.id, campsite.id) {
@@ -413,7 +416,7 @@ internal fun ReservationDateSelectionContent(
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
     onConfirm: (Long, Long) -> Unit,
-    onDecline: () -> Unit
+    onDecline: (() -> Unit)?
 ) {
     var checkInMillis by remember(availability) { mutableLongStateOf(0L) }
     var checkoutMillis by remember(availability) { mutableLongStateOf(0L) }
@@ -515,12 +518,14 @@ internal fun ReservationDateSelectionContent(
     ) {
         Text(if (confirming) "Confirming…" else "Confirm Reservation")
     }
-    OutlinedButton(
-        onClick = onDecline,
-        enabled = !confirming,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text("Decline")
+    if (onDecline != null) {
+        OutlinedButton(
+            onClick = onDecline,
+            enabled = !confirming,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Decline")
+        }
     }
 }
 
@@ -653,7 +658,7 @@ private fun ReservationLegendItem(label: String, color: Color) {
 }
 
 @Composable
-private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> Unit) {
+private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -668,16 +673,21 @@ private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> 
             textAlign = TextAlign.Center
         )
         Text(
-            if (otherCampsiteNames.isEmpty()) {
-                "You can no longer make a reservation for this lottery."
-            } else {
-                "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
+            when {
+                otherCampsiteNames.isEmpty() ->
+                    "You can no longer make a reservation for this lottery."
+                onDecline == null ->
+                    "Use Back to check ${otherCampsiteNames.joinToString()}."
+                else ->
+                    "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
             },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedButton(onClick = onDecline, modifier = Modifier.fillMaxWidth()) {
-            Text("Decline")
+        if (onDecline != null) {
+            OutlinedButton(onClick = onDecline, modifier = Modifier.fillMaxWidth()) {
+                Text("Decline")
+            }
         }
     }
 }

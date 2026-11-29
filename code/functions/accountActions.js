@@ -2,11 +2,13 @@
 // AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, 2026-11-27.
 // See the team AI Documentation Google Doc.
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
+const {notificationsEnabled} = require("./lotteryNotifications");
 
 /**
  * Builds the authenticated account endpoints used by the Android app.
@@ -20,6 +22,8 @@ module.exports = (db) => {
   const lotteries = db.collection("lottery");
   const waitlist = db.collection("waitingList");
   const results = db.collection("lotteryDrawResults");
+  const revokedOwners = db.collection("revokedCampsiteOwners");
+  const notifications = db.collection("lotteryNotifications");
 
   /**
    * Validates a Firestore document ID supplied by the caller.
@@ -67,6 +71,168 @@ module.exports = (db) => {
     }
   }
 
+  // OpenAI Codex, US 03.07.01 owner revocation, 2026-11-28.
+  /**
+   * Cancels active bookings and lotteries in the revocation transaction.
+   * @param {Object} transaction Firestore revocation transaction.
+   * @param {Object[]} sites Saved campsites owned by the revoked account.
+   * @param {string} adminId Administrator performing the revocation.
+   */
+  async function cancelOwnerActivity(transaction, sites, adminId) {
+    const now = Date.now();
+    const cancellations = await Promise.all(sites.map(async (site) => {
+      const [bookings, draws] = await Promise.all([
+        transaction.get(reservations.where("campsiteId", "==", site.id)),
+        transaction.get(lotteries.where("campsiteId", "==", site.id)),
+      ]);
+      const siteName = site.get("name") || "Campsite";
+      const affected = bookings.docs.filter((booking) =>
+        booking.get("cancelled") !== true &&
+        booking.get("status") !== "cancelled" &&
+        booking.get("bookedPeriodEnd")?.toMillis?.() > now,
+      ).map((booking) => ({
+        ref: booking.ref,
+        fields: {cancelled: true, status: "cancelled"},
+        title: siteName,
+        message: "The campsite owner's profile has been shut down, so your " +
+          "reservation has been cancelled.",
+        recipients: [booking.get("accountId")],
+      }));
+      const activeLotteries = draws.docs.filter((lottery) =>
+        lottery.get("drawStatus") !== "CANCELLED" &&
+        (lottery.get("bookingEnd") ?? lottery.get("registrationEnd")) > now,
+      );
+      const cancelledLotteries = await Promise.all(
+          activeLotteries.map(async (lottery) => {
+            const [entries, result] = await Promise.all([
+              transaction.get(waitlist.where("lotteryId", "==", lottery.id)),
+              transaction.get(results.doc(lottery.id)),
+            ]);
+            const declined = new Set(result.get("declinedIds") ?? []);
+            const recipients = entries.docs.filter((entry) =>
+              entry.get("drawStatus") !== "DECLINED",
+            ).map((entry) => entry.get("accountId"));
+            recipients.push(...(result.get("winnerIds") ?? []));
+            recipients.push(...(result.get("backupIds") ?? []));
+            return {
+              ref: lottery.ref,
+              fields: {drawStatus: "CANCELLED"},
+              title: lottery.get("lotteryName") || "Campsite lottery",
+              message: "The campsite owner's profile has been shut down, " +
+                "so the lottery you entered has been cancelled. " +
+                "No draw will take place.",
+              recipients: recipients.filter((id) => !declined.has(id)),
+              lotteryId: lottery.id,
+            };
+          }),
+      );
+      return [...affected, ...cancelledLotteries].map((record) => ({
+        ...record,
+        campsiteId: site.id,
+        recipients: [...new Set(record.recipients)].filter((recipient) =>
+          typeof recipient === "string" &&
+          /^auth_[^/]{1,123}$/.test(recipient),
+        ),
+      }));
+    }));
+    const affected = cancellations.flat();
+    const recipientIds = new Set(affected.flatMap((row) => row.recipients));
+    const profileRefs = [...recipientIds].map((uid) => accounts.doc(uid));
+    const profiles = profileRefs.length ?
+      await transaction.getAll(...profileRefs) : [];
+    const enabled = new Set(profiles.filter((profile) =>
+      profile.exists && profile.get("deletionPending") !== true &&
+      notificationsEnabled(profile),
+    ).map((profile) => profile.id));
+
+    const notices = [];
+    for (const row of affected) {
+      const recipients = row.recipients.filter((uid) => enabled.has(uid));
+      for (let offset = 0; offset < recipients.length; offset += 100) {
+        const batch = recipients.slice(offset, offset + 100);
+        notices.push({
+          lotteryId: row.lotteryId ?? "",
+          lotteryName: row.title,
+          campsiteId: row.campsiteId,
+          message: row.message,
+          senderAccountId: adminId,
+          allEntrants: false,
+          intendedRecipientIds: batch,
+          deliveredRecipientIds: batch,
+        });
+      }
+    }
+    // Preserve atomicity if the affected records exceed a single transaction.
+    if (affected.length + notices.length + 3 > 450) {
+      throw new HttpsError(
+          "failed-precondition", "Too many active records to cancel together.",
+      );
+    }
+    const timestamp = FieldValue.serverTimestamp();
+    for (const row of affected) {
+      transaction.update(row.ref, {
+        ...row.fields,
+        cancelledAt: timestamp,
+        cancelledBy: adminId,
+        cancellationReason: "Campsite owner privileges were removed.",
+      });
+    }
+    for (const notice of notices) {
+      transaction.create(notifications.doc(), {...notice, sentAt: timestamp});
+    }
+  }
+
+  /** Cancels active activity and revokes owner access with an audit record. */
+  const removeOwnerPrivileges = authenticated(async (data, auth) => {
+    if (auth.token.admin !== true) {
+      throw new HttpsError(
+          "permission-denied", "Administrator access required.",
+      );
+    }
+    const adminId = "auth_" + auth.uid;
+    const ownerId = id(data.ownerId);
+    const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+    if (ownerId === adminId || !reason || reason.length > 500) {
+      throw new HttpsError(
+          "invalid-argument", "Select another owner and enter a reason.",
+      );
+    }
+    await db.runTransaction(async (transaction) => {
+      const [owner, revoked] = await transaction.getAll(
+          accounts.doc(ownerId),
+          revokedOwners.doc(ownerId),
+      );
+      if (revoked.exists) return;
+      const roles = owner.get("userType");
+      const hasOwnerRole = Array.isArray(roles) ?
+        roles.includes("owner") :
+        roles == null || roles === "owner" || roles === "admin";
+      if (!owner.exists || !hasOwnerRole) {
+        throw new HttpsError(
+            "failed-precondition", "This profile is not a registered owner.",
+        );
+      }
+      const ownedSites = await transaction.get(
+          campsites.where("ownerID", "==", ownerId),
+      );
+      if (ownedSites.empty) {
+        throw new HttpsError(
+            "failed-precondition", "This profile has no registered campsites.",
+        );
+      }
+      await cancelOwnerActivity(transaction, ownedSites.docs, adminId);
+      transaction.update(owner.ref, {ownerPrivilegesRevoked: true});
+      transaction.create(revoked.ref, {revoked: true});
+      transaction.create(db.collection("ownerRemovalAudit").doc(ownerId), {
+        adminId,
+        ownerId,
+        reason,
+        timestamp: FieldValue.serverTimestamp(),
+      });
+    });
+    return {};
+  });
+
   /** Returns the public label used on campsite detail screens. */
   const getAccountDisplayName = authenticated(async (data) => {
     const site = await campsites.doc(id(data.campsiteId)).get();
@@ -93,7 +259,8 @@ module.exports = (db) => {
     return db.runTransaction(
         async (transaction) => {
           const profile = await transaction.get(accounts.doc(accountId));
-          if (!profile.exists) {
+          const revoked = await transaction.get(revokedOwners.doc(accountId));
+          if (!profile.exists || revoked.exists) {
             throw new HttpsError(
                 "permission-denied",
                 "Your profile is unavailable.",
@@ -261,6 +428,7 @@ module.exports = (db) => {
         !account.exists ||
         account.get("deletionPending") === true ||
         lottery.get("drawCompleted") !== true ||
+        lottery.get("drawStatus") === "CANCELLED" ||
         entry.get("drawStatus") !== "WINNER" ||
         entry.get("accountId") !== accountId ||
         entry.get("lotteryId") !== lotteryId ||
@@ -278,8 +446,7 @@ module.exports = (db) => {
       // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
       if (
         bookings.docs.some((booking) =>
-          usesLotteryOffer(booking, lotteryId, lottery.data()),
-        )
+          usesLotteryOffer(booking, lotteryId, lottery.data()))
       ) {
         throw new HttpsError(
             "failed-precondition",
@@ -600,6 +767,10 @@ module.exports = (db) => {
         transaction.update(booking.ref, fields);
       }
       const imagePath = profile.get("imagePath");
+      // AI Citation [AI-53]
+      // OpenAI, Codex, US 01.03.01, 2026-11-28. Removes the push token.
+      // See the team AI Documentation Google Doc.
+      transaction.delete(db.collection("lotteryPushTokens").doc(accountId));
       transaction.delete(profile.ref);
       return typeof imagePath === "string" ? imagePath : null;
     });
@@ -629,6 +800,7 @@ module.exports = (db) => {
     saveCampsiteFeedback,
     removeCampsiteFeedback,
     removeCampsiteReview,
+    removeOwnerPrivileges,
     deleteProfile,
   };
 };
