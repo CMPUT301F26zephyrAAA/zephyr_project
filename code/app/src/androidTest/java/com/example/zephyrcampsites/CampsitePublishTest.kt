@@ -16,8 +16,10 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.espresso.Espresso
@@ -39,8 +42,10 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.firestore.Source
 import java.io.File
+import java.util.Date
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -108,6 +113,9 @@ class CampsitePublishTest {
         enter("Max Occupancy:", "4")
         enter("Price / Night:", "25")
         enter("Tags:", "Lakeside, Shaded")
+        // AI Citation [AI-55] (Bhav Saluja). Verifies rules survive the publish flow.
+        // See the team AI Documentation Google Doc.
+        enter(RULES_FIELD, "Quiet hours start at 10 pm.")
         click("NEXT")
 
         val publish = compose.onNodeWithText("PUBLISH")
@@ -145,6 +153,7 @@ class CampsitePublishTest {
         assertEquals("Alberta", document.getString("location"))
         assertEquals(4L, document.getLong("maxOccupancy"))
         assertEquals(listOf("Lakeside", "Shaded"), document.get("tags"))
+        assertEquals("Quiet hours start at 10 pm.", document.getString("rules"))
         val pin = requireNotNull(document.getGeoPoint("geolocation"))
         assertEquals(53.55, pin.latitude, 0.001)
         assertEquals(-116.0, pin.longitude, 0.001)
@@ -164,13 +173,67 @@ class CampsitePublishTest {
         }
     }
 
+    // AI Citation [AI-55] (Bhav Saluja). Exercises an owner editing legacy policy text.
+    // See the team AI Documentation Google Doc.
+    @Test
+    fun ownerCanReplacePublishedRulesInTheEditForm() {
+        assumeTrue(
+            InstrumentationRegistry.getArguments().getString("campsitePublishEmulator") == "true"
+        )
+        val ownerId = createOwner()
+        val owner = Account(ownerId, userType = listOf("entrant", "owner"))
+        val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
+            name = "Pine Lake"
+            location = "Alberta"
+            ownerID = ownerId
+            maxOccupancy = 4
+            pricePerNight = 25.0
+            geolocation = GeoPoint(53.55, -116.0)
+            bookingPeriodStart = Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(1))
+            bookingPeriodEnd = Date(bookingPeriodStart.time + TimeUnit.DAYS.toMillis(7))
+            rules = "Quiet hours start at 10 pm."
+            rulesPolicies = listOf("No generators.")
+        }
+        val reference = firestore.collection("campsite").document(campsite.id)
+        await(reference.set(campsite))
+        val controller = CampsiteController(model)
+        compose.waitUntil(10_000) { controller.retrieveId(campsite.id.toInt()) != null }
+        val saved = checkNotNull(controller.retrieveId(campsite.id.toInt()))
+        val edited = AtomicBoolean()
+        compose.setContent {
+            ZephyrCampsitesTheme {
+                CampsiteFormView(
+                    controller = controller,
+                    ownerId = ownerId,
+                    onDone = { edited.set(true) },
+                    onBack = { error("Editing was dismissed") },
+                    campsite = saved,
+                    account = owner
+                )
+            }
+        }
+
+        val rules = compose.onNode(hasText(RULES_FIELD) and hasSetTextAction())
+        rules.performScrollTo().assertIsDisplayed()
+        rules.assert(hasText("Quiet hours start at 10 pm.\nNo generators."))
+        rules.performTextReplacement("Quiet hours start at 9 pm.")
+        click("NEXT")
+        click("SAVE CHANGES")
+        compose.waitUntil(15_000) { edited.get() }
+
+        val updated = await(reference.get(Source.SERVER))
+        assertEquals("Quiet hours start at 9 pm.", updated.getString("rules"))
+        assertEquals(emptyList<String>(), updated.get("rulesPolicies"))
+    }
+
     private fun createOwner(): String {
+        val sessionId = UUID.randomUUID().toString()
         val options = FirebaseOptions.Builder()
             .setProjectId("demo-zephyr")
             .setApplicationId("1:123456789:android:0123456789abcdef")
-            .setApiKey("AIza" + "x".repeat(35))
+            .setApiKey("AIza" + sessionId.replace("-", "") + "000") // Keep Auth emulator sessions isolated.
             .build()
-        app = FirebaseApp.initializeApp(context, options, "campsite-publish-${UUID.randomUUID()}")
+        app = FirebaseApp.initializeApp(context, options, "campsite-publish-$sessionId")
         val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099) }
         firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082) }
         val ownerId = "auth_${requireNotNull(await(auth.signInAnonymously()).user).uid}"
@@ -215,6 +278,10 @@ class CampsitePublishTest {
     }
 
     private fun <T> await(task: Task<T>): T = Tasks.await(task, 20, TimeUnit.SECONDS)
+
+    private companion object {
+        const val RULES_FIELD = "Rules & Cancellation Policy:"
+    }
 
     /** Delivers one photo selection and then an empty result through the Activity Result Registry. */
     private class TestPhotoPicker(private var selection: List<Uri>) : ActivityResultRegistryOwner {

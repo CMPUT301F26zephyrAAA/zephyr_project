@@ -1,7 +1,8 @@
-// Verifies owner-initiated chat from the real reservation list with local Firebase emulators.
+// Verifies owner reservation details and chat with local Firebase emulators.
 package com.example.zephyrcampsites
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -46,15 +47,10 @@ class OwnerReservationChatNavigationTest {
 
     @Test
     fun ownerStartsConversationAndEntrantRepliesFromMyTrips() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("ownerChatEmulator") == "true")
-        val app = FirebaseApp.getInstance()
-        assertEquals("demo-zephyr-notifications", app.options.projectId)
+        val app = emulatorApp()
         val auth = FirebaseAuth.getInstance(app)
         val firestore = FirebaseFirestore.getInstance(app)
-        auth.useEmulator("127.0.0.1", 9099)
-        firestore.useEmulator("127.0.0.1", 8082)
         val functions = FirebaseFunctions.getInstance(app)
-        functions.useEmulator("127.0.0.1", 5001)
 
         val suffix = UUID.randomUUID().toString().take(8)
         val ownerEmail = "owner-$suffix@example.test"
@@ -157,6 +153,56 @@ class OwnerReservationChatNavigationTest {
         }
     }
 
+    // AI Citation [AI-55] (Bhav Saluja). Verifies both statuses through owner navigation.
+    // See the team AI Documentation Google Doc.
+    @Test
+    fun ownerCanViewAcknowledgedAndLegacyReservationStatuses() {
+        val app = emulatorApp()
+        val auth = FirebaseAuth.getInstance(app)
+        val firestore = FirebaseFirestore.getInstance(app)
+        val suffix = UUID.randomUUID().toString().take(8)
+        val ownerEmail = "owner-$suffix@example.test"
+        val entrantEmail = "entrant-$suffix@example.test"
+        val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
+            name = "Pine Ridge $suffix"
+            ownerID = createProfile(auth, firestore, ownerEmail, "Casey Morgan")
+        }
+        await(firestore.document("campsite/${campsite.id}").set(campsite))
+        val entrantId = createProfile(auth, firestore, entrantEmail, "Taylor North")
+        val now = Instant.now()
+        val week = TimeUnit.DAYS.toSeconds(7)
+        seedConfirmedBooking(
+            "acknowledged-$suffix", campsite.id, entrantId, now.plusSeconds(week),
+            acknowledged = true
+        )
+        seedConfirmedBooking("legacy-$suffix", campsite.id, entrantId, now.minusSeconds(week))
+        await(auth.signInWithEmailAndPassword(ownerEmail, TEST_PASSWORD))
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openOwnerBooking(campsite.name)
+            compose.onNodeWithText("Acknowledged").performScrollTo().assertIsDisplayed()
+            pressBack()
+            compose.onNodeWithText("Past").performClick()
+            waitFor(campsite.name)
+            compose.onNodeWithText(campsite.name).performClick()
+            waitFor("Reservation Details")
+            compose.onNodeWithText("No acknowledgment recorded").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    private fun emulatorApp(): FirebaseApp {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("ownerChatEmulator") == "true")
+        val app = FirebaseApp.getInstance()
+        assertEquals("demo-zephyr-notifications", app.options.projectId)
+        if (!emulatorsConfigured) {
+            FirebaseAuth.getInstance(app).useEmulator("127.0.0.1", 9099)
+            FirebaseFirestore.getInstance(app).useEmulator("127.0.0.1", 8082)
+            FirebaseFunctions.getInstance(app).useEmulator("127.0.0.1", 5001)
+            emulatorsConfigured = true
+        }
+        return app
+    }
+
     private fun openOwnerBooking(campsiteName: String) {
         openRole("Owner")
         waitFor("View Reservations")
@@ -205,7 +251,8 @@ class OwnerReservationChatNavigationTest {
         bookingId: String,
         campsiteId: String,
         entrantId: String,
-        checkIn: Instant
+        checkIn: Instant,
+        acknowledged: Boolean = false
     ) {
         val path = "projects/demo-zephyr-notifications/databases/(default)/documents"
         val uri = URI("http://127.0.0.1:8082/v1/$path/reservation/$bookingId")
@@ -217,6 +264,15 @@ class OwnerReservationChatNavigationTest {
             .put("cancelled", JSONObject().put("booleanValue", false))
             .put("bookedPeriodStart", JSONObject().put("timestampValue", checkIn.toString()))
             .put("bookedPeriodEnd", JSONObject().put("timestampValue", checkOut.toString()))
+        if (acknowledged) {
+            val rulesReceipt = JSONObject()
+                .put("entrantId", JSONObject().put("stringValue", entrantId))
+                .put("reservationId", JSONObject().put("stringValue", bookingId))
+                .put("rulesVersion", JSONObject().put("stringValue", "fixture-version"))
+                .put("rulesText", JSONObject().put("stringValue", "Quiet hours start at 10 pm."))
+                .put("acknowledgedAt", JSONObject().put("timestampValue", Instant.now().toString()))
+            fields.put("rulesAcknowledgment", JSONObject().put("mapValue", JSONObject().put("fields", rulesReceipt)))
+        }
         val connection = uri.toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "PATCH"
@@ -236,5 +292,6 @@ class OwnerReservationChatNavigationTest {
 
     private companion object {
         const val TEST_PASSWORD = "zephyr-demo-password"
+        var emulatorsConfigured = false
     }
 }

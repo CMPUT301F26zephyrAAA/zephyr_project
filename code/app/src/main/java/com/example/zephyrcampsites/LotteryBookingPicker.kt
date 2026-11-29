@@ -280,7 +280,7 @@ internal fun LotteryBookingPicker(
 internal fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
-    controller: ReservationOfferController,
+    controller: ReservationBookingGateway,
     otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
     onConfirmed: () -> Unit,
@@ -291,13 +291,16 @@ internal fun ReservationDateSelectionDialog(
         mutableStateOf<LotteryBookingAvailability?>(null)
     }
     var loading by remember(lottery.id, campsite.id) { mutableStateOf(true) }
-    var error by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
+    var refreshError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
     var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
 
+    // AI Citation [AI-55] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
+    // See the team AI Documentation Google Doc.
     fun refreshAvailability() {
         val request = ++availabilityRequest
+        loading = true
         controller.getBookingAvailability(
             lotteryId = lottery.id,
             campsiteId = campsite.id,
@@ -305,13 +308,13 @@ internal fun ReservationDateSelectionDialog(
                 if (request == availabilityRequest) {
                     availability = result
                     loading = false
-                    error = null
+                    refreshError = null
                 }
             },
             onError = { message ->
                 if (request == availabilityRequest) {
                     loading = false
-                    error = message
+                    refreshError = message
                 }
             }
         )
@@ -321,20 +324,18 @@ internal fun ReservationDateSelectionDialog(
         val listener = controller.listenForBookingAvailabilityChanges(
             lotteryId = lottery.id,
             onChanged = ::refreshAvailability,
-            onError = { message ->
-                if (availability == null) {
-                    loading = false
-                    error = message
-                }
-            }
+            onError = { refreshError = it }
         )
         onDispose { listener?.remove() }
     }
 
     LaunchedEffect(lottery.id, campsite.id) {
+        refreshAvailability()
         while (isActive) {
-            refreshAvailability()
             delay(AVAILABILITY_REFRESH_INTERVAL_MS)
+            if (!loading) {
+                refreshAvailability()
+            }
         }
     }
 
@@ -379,48 +380,46 @@ internal fun ReservationDateSelectionDialog(
                     }
                 }
 
-                currentAvailability == null -> {
-                    Text(error ?: "Unable to load available dates.", color = MaterialTheme.colorScheme.error)
-                    Button(onClick = {
-                        loading = true
-                        refreshAvailability()
-                    }) {
-                        Text("Retry")
-                    }
-                }
-
-                else -> {
+                currentAvailability != null -> {
                     ReservationDateSelectionContent(
                         availability = currentAvailability,
                         timeZone = timeZone,
                         otherCampsiteNames = otherCampsiteNames,
                         confirming = confirming,
-                        confirmationError = confirmationError ?: error,
+                        availabilityReady = !loading && refreshError == null,
+                        confirmationError = confirmationError,
                         onConfirm = { checkInMillis, checkoutMillis, rulesVersion ->
-                            confirming = true
-                            confirmationError = null
-                            controller.confirmBooking(
-                                lotteryId = lottery.id,
-                                campsiteId = campsite.id,
-                                start = checkInMillis,
-                                end = checkoutMillis,
-                                rulesVersion = rulesVersion,
-                                onSuccess = onConfirmed,
-                                onError = { message, rulesChanged ->
-                                    confirming = false
-                                    confirmationError = message
-                                    if (rulesChanged) {
-                                        availability = availability?.copy(rules = null)
+                            if (!loading && refreshError == null && !confirming &&
+                                availability?.rules?.version == rulesVersion
+                            ) {
+                                confirming = true
+                                confirmationError = null
+                                controller.confirmBooking(
+                                    lotteryId = lottery.id,
+                                    campsiteId = campsite.id,
+                                    start = checkInMillis,
+                                    end = checkoutMillis,
+                                    rulesVersion = rulesVersion,
+                                    onSuccess = onConfirmed,
+                                    onError = { message, rulesChanged ->
+                                        confirming = false
+                                        confirmationError = message
+                                        if (rulesChanged) {
+                                            availability = availability?.copy(rules = null)
+                                        }
+                                        refreshAvailability()
                                     }
-                                    refreshAvailability()
-                                }
-                            )
+                                )
+                            }
                         },
                         onDecline = onDecline
                     )
-                    if (currentAvailability.rules == null) {
-                        TextButton(onClick = ::refreshAvailability) { Text("Reload campsite rules") }
-                    }
+                }
+            }
+            refreshError?.let {
+                Text("Could not refresh dates and campsite rules. $it", color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = ::refreshAvailability, enabled = !loading && !confirming) {
+                    Text("Retry availability")
                 }
             }
             if (currentAvailability != null && loading) {
@@ -439,6 +438,7 @@ internal fun ReservationDateSelectionContent(
     timeZone: TimeZone,
     otherCampsiteNames: List<String> = emptyList(),
     confirming: Boolean = false,
+    availabilityReady: Boolean = true,
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
     onConfirm: (Long, Long, String) -> Unit,
@@ -561,7 +561,7 @@ internal fun ReservationDateSelectionContent(
         }
     }
     confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    val canConfirm = isSelectionComplete && acknowledged && !confirming
+    val canConfirm = isSelectionComplete && acknowledged && availabilityReady && !confirming
     Button(
         onClick = {
             if (rules != null && canConfirm) {
