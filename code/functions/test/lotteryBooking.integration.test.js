@@ -53,7 +53,7 @@ async function campsite() {
   await db.doc(`campsite/${id}`).set({
     id,
     ownerID: users.owner.accountId,
-      maxOccupancy: 4,
+    maxOccupancy: 4,
     bookingPeriodStart: new Date(Date.now() - day),
     bookingPeriodEnd: new Date(Date.now() + 30 * day),
   });

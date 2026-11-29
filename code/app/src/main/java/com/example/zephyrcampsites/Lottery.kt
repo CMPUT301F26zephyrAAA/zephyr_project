@@ -17,6 +17,7 @@ package com.example.zephyrcampsites
  * @property lotteryName Name shown for the lottery.
  * @property campsiteId ID of the first campsite in the lottery, kept for older records.
  * @property campsiteIds IDs of every campsite in a shared lottery, or empty for older records.
+ * @property crossOwner Whether the lottery uses cross-owner invitations.
  * @property registrationStart Registration start in epoch milliseconds.
  * @property registrationEnd Registration end in epoch milliseconds.
  * @property bookingStart Booking period start in epoch milliseconds.
@@ -32,6 +33,7 @@ data class Lottery(
     var lotteryName: String = ""
     var campsiteId: String = ""
     var campsiteIds: List<String> = emptyList()
+    var crossOwner: Boolean = false
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
     /** Returns all linked sites, including the original site for older records. */

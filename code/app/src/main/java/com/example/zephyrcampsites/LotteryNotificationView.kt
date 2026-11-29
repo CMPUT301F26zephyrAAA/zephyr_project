@@ -270,7 +270,7 @@ internal fun LotteryNotificationsScreen(
     LotteryListScreen(title = "Notifications", onBack = onBack) {
         if (account.notificationsEnabled) {
             item {
-                TextButton(onClick = ::loadReceived, enabled = !loading) { Text("Refresh") }
+                LotteryListAction("Refresh", ::loadReceived, enabled = !loading)
             }
             item {
                 when {

@@ -243,6 +243,11 @@ module.exports = (db) => {
       if (!lottery.exists) {
         throw new HttpsError("not-found", "Lottery not found.");
       }
+      if (lottery.get("crossOwner") === true) {
+        throw new HttpsError(
+            "failed-precondition", "Cross-owner lottery settings are fixed.",
+        );
+      }
       const campsiteIds = [...new Set(participatingSites(lottery))];
       for (const campsiteId of campsiteIds) {
         await requireOwner(transaction, id(campsiteId), auth);

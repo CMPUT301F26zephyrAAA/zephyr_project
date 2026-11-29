@@ -361,9 +361,11 @@ internal fun OwnerBookingCalendarView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onRefresh, enabled = !isRefreshing) {
-                Text(if (isRefreshing) "Updating…" else "Refresh")
-            }
+            LotteryListAction(
+                label = if (isRefreshing) "Updating…" else "Refresh",
+                onClick = onRefresh,
+                enabled = !isRefreshing
+            )
         }
 
         if (!hasLoadedBookings) {

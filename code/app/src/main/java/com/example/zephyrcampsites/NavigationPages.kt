@@ -3,7 +3,9 @@ package com.example.zephyrcampsites
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +15,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +45,8 @@ internal fun LotteryListScreen(
     onCreateLottery: (() -> Unit)? = null,
     header: @Composable () -> Unit = {},
     canCreateLottery: Boolean = true,
+    onCreateSharedLottery: (() -> Unit)? = null,
+    footer: @Composable ColumnScope.() -> Unit = {},
     content: LazyListScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -47,22 +57,58 @@ internal fun LotteryListScreen(
         ) {
             LotteryListAction("Back", onBack)
             if (onCreateLottery != null) {
-                LotteryListAction("Create Lottery", onCreateLottery, enabled = canCreateLottery)
+                if (onCreateSharedLottery == null) {
+                    LotteryListAction("Create Lottery", onCreateLottery, enabled = canCreateLottery)
+                } else {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        LotteryListAction(
+                            label = "Create Lottery",
+                            onClick = { expanded = true },
+                            enabled = canCreateLottery
+                        )
+                        DropdownMenu(
+                            expanded = expanded && canCreateLottery,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Own Lottery") },
+                                onClick = {
+                                    expanded = false
+                                    onCreateLottery()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Shared Lottery") },
+                                onClick = {
+                                    expanded = false
+                                    onCreateSharedLottery()
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
         Text(title, style = MaterialTheme.typography.headlineMedium)
         header()
         LazyColumn(modifier = Modifier.weight(1f), content = content)
+        footer()
     }
 }
 
 @Composable
-private fun LotteryListAction(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+internal fun LotteryListAction(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.padding(8.dp),
+        modifier = modifier.padding(8.dp),
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFF2E7D32),

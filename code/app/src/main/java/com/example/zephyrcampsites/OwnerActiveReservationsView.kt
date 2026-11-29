@@ -71,9 +71,11 @@ internal fun OwnerReservationsListView(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            TextButton(onClick = onRefresh, enabled = !isRefreshing) {
-                Text(if (isRefreshing) "Updating…" else "Refresh")
-            }
+            LotteryListAction(
+                label = if (isRefreshing) "Updating…" else "Refresh",
+                onClick = onRefresh,
+                enabled = !isRefreshing
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))

@@ -38,6 +38,41 @@ class OwnerLotteryListTest {
     }
 
     @Test
+    fun ownerCreationMenuOpensAndDispatchesEachChoice() {
+        var own = 0
+        var shared = 0
+        compose.setContent {
+            OwnerLotteriesView(
+                accountId = "owner",
+                lotteries = emptyList(),
+                canCreateLottery = true,
+                onBack = {},
+                onCreateLottery = { own++ },
+                onCreateSharedLottery = { shared++ },
+                onOpenLottery = {}
+            )
+        }
+
+        compose.onNodeWithText("Own Lottery").assertDoesNotExist()
+        compose.onNodeWithText("Shared Lottery").assertDoesNotExist()
+        compose.onNodeWithText("Create Lottery").performClick()
+        compose.onNodeWithText("Own Lottery").performClick()
+        compose.onNodeWithText("Shared Lottery").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, own)
+            assertEquals(0, shared)
+        }
+
+        compose.onNodeWithText("Create Lottery").performClick()
+        compose.onNodeWithText("Shared Lottery").performClick()
+        compose.onNodeWithText("Own Lottery").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, own)
+            assertEquals(1, shared)
+        }
+    }
+
+    @Test
     fun listsWithoutACreationActionDoNotShowTheButton() {
         compose.setContent {
             LotteryListScreen("Notifications", {}) {}

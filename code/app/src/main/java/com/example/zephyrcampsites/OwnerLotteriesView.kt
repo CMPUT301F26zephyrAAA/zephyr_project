@@ -42,7 +42,9 @@ internal fun OwnerLotteriesView(
     loadFailed: Boolean = false,
     onBack: () -> Unit,
     onCreateLottery: () -> Unit,
-    onOpenLottery: (String) -> Unit
+    onOpenLottery: (String) -> Unit,
+    onCreateSharedLottery: (() -> Unit)? = null,
+    onOpenInvitations: (() -> Unit)? = null
 ) {
     var showPast by rememberSaveable(accountId) { mutableStateOf(false) }
     val registrationTimes = lotteries.flatMap { listOf(it.registrationStart, it.registrationEnd) }
@@ -67,6 +69,16 @@ internal fun OwnerLotteriesView(
         onBack = onBack,
         onCreateLottery = onCreateLottery,
         canCreateLottery = canCreateLottery,
+        onCreateSharedLottery = onCreateSharedLottery,
+        footer = {
+            onOpenInvitations?.let { open ->
+                LotteryListAction(
+                    label = "Shared Lottery Invitations",
+                    onClick = open,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        },
         header = {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)

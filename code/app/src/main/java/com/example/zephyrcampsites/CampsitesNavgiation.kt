@@ -612,10 +612,12 @@ internal fun CampsitesNavigation(
                             ?: return@composable
 
                         AccountContent {
-                            val campsiteId = lotteryController
-                                .getLotteryById(lotteryId)?.campsiteId
+                            val lottery = lotteryController.getLotteryById(lotteryId)
+                            val managesLottery = ownsCampsite(lottery?.campsiteId)
+                            val participates = lottery?.participatingCampsiteIds()
+                                ?.any { ownsCampsite(it) } == true
 
-                            if (!isOwnerGraph || !ownsCampsite(campsiteId)) {
+                            if (!isOwnerGraph || !participates) {
                                 FeaturePage(
                                     "Only the campsite owner can view lottery details.",
                                     onBack
@@ -624,7 +626,7 @@ internal fun CampsitesNavigation(
                                 lotteryView.LotteryDetailsView(
                                     lotteryId = lotteryId,
                                     onEditClick = if (
-                                        isOwnerGraph && ownsCampsite(campsiteId)
+                                        managesLottery && lottery?.crossOwner != true
                                     ) {
                                         {
                                             navHostController.navigate(
@@ -639,9 +641,7 @@ internal fun CampsitesNavigation(
                                         null
                                     },
                                     onBackClick = onBack,
-                                    onWaitlistClick = if (
-                                        isOwnerGraph && ownsCampsite(campsiteId)
-                                    ) {
+                                    onWaitlistClick = if (managesLottery) {
                                         {
                                             navHostController.navigate(
                                                 "$OWNER/lotteryWaitlist/${Uri.encode(lotteryId)}"
@@ -650,16 +650,21 @@ internal fun CampsitesNavigation(
                                     } else {
                                         null
                                     },
-                                    campsiteNames = lotteryController.getLotteryById(lotteryId)
-                                        ?.participatingCampsiteIds().orEmpty().map { id ->
+                                    campsiteNames = lottery?.participatingCampsiteIds()
+                                        .orEmpty().map { id ->
                                             campsiteModel.campsites.firstOrNull { it.id == id }
                                                 ?.name?.ifBlank { id } ?: id
                                         },
-                                    onNotifyClick = {
-                                        navHostController.navigate(
-                                            "$OWNER/notifyEntrants/${Uri.encode(lotteryId)}"
-                                        )
-                                    }
+                                    onNotifyClick = if (managesLottery) {
+                                        {
+                                            navHostController.navigate(
+                                                "$OWNER/notifyEntrants/${Uri.encode(lotteryId)}"
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    canManage = managesLottery
                                 )
                             }
                         }
@@ -693,7 +698,8 @@ internal fun CampsitesNavigation(
                                 OwnerLotteriesView(
                                     accountId = owner.id,
                                     lotteries = lotteryModel.lotteries.filter {
-                                        OWNER in owner.userType && ownsCampsite(it.campsiteId)
+                                        OWNER in owner.userType && it.participatingCampsiteIds()
+                                            .any { id -> ownsCampsite(id) }
                                     },
                                     isLoading = lotteryModel.isLoading || campsiteModel.isLoading,
                                     loadFailed = lotteryModel.loadFailed || campsiteModel.error != null,
@@ -704,8 +710,30 @@ internal fun CampsitesNavigation(
                                     onCreateLottery = {
                                         navHostController.navigate("${GeneralScreen.LotterySettings.route}/select")
                                     },
-                                    onOpenLottery = { openLottery(OWNER, it) }
+                                    onOpenLottery = { openLottery(OWNER, it) },
+                                    onCreateSharedLottery = {
+                                        navHostController.navigate("${GeneralScreen.LotterySettings.route}/shared")
+                                    },
+                                    onOpenInvitations = {
+                                        navHostController.navigate("$OWNER/sharedLotteryInvitations")
+                                    }
                                 )
+                            }
+                        }
+
+                        // OpenAI Codex, US 02.04.08 owner invitation navigation, 2026-11-29.
+                        composable("$OWNER/sharedLotteryInvitations") {
+                            AccountContent { owner ->
+                                if (ownerModeAvailable && OWNER in owner.userType) {
+                                    SharedLotteryInvitationsView(
+                                        accountId = owner.id,
+                                        campsites = campsiteModel.campsites,
+                                        model = lotteryModel,
+                                        onBack = onBack
+                                    )
+                                } else {
+                                    FeaturePage("Only campsite owners can view invitations.", onBack)
+                                }
                             }
                         }
 
@@ -882,22 +910,31 @@ internal fun CampsitesNavigation(
                                     ?: return@composable
 
                             AccountContent { owner ->
-                                if (OWNER in owner.userType &&
-                                    (campsiteId == "select" || ownsCampsite(campsiteId))
+                                val shared = campsiteId == "shared"
+                                val chooseCampsites = shared || campsiteId == "select"
+                                if (ownerModeAvailable && OWNER in owner.userType &&
+                                    (chooseCampsites || ownsCampsite(campsiteId))
                                 ) {
                                     lotteryView.LotterySettingsView(
-                                        campsiteId = campsiteId.takeUnless { it == "select" },
+                                        campsiteId = campsiteId.takeUnless { chooseCampsites },
                                         ownedCampsites = campsiteModel.campsites.filter {
                                             it.ownerID == owner.id
                                         },
                                         onLotteryCreated = { id ->
-                                            if (campsiteId == "select") {
+                                            if (chooseCampsites) {
                                                 onBack()
                                             } else {
                                                 openLottery(OWNER, id)
                                             }
                                         },
-                                        onBackClick = onBack
+                                        onBackClick = onBack,
+                                        otherCampsites = if (shared) {
+                                            campsiteModel.campsites.filter {
+                                                it.ownerID.isNotBlank() && it.ownerID != owner.id
+                                            }.sortedBy { it.name }
+                                        } else {
+                                            null
+                                        }
                                     )
                                 } else {
                                     FeaturePage(
@@ -921,10 +958,11 @@ internal fun CampsitesNavigation(
 
                             val context = androidx.compose.ui.platform.LocalContext.current
                             AccountContent { owner ->
-                                val campsiteId = lotteryController
-                                    .getLotteryById(lotteryId)?.campsiteId
+                                val lottery = lotteryController.getLotteryById(lotteryId)
 
-                                if (OWNER in owner.userType && ownsCampsite(campsiteId)) {
+                                if (OWNER in owner.userType && lottery?.crossOwner != true &&
+                                    ownsCampsite(lottery?.campsiteId)
+                                ) {
                                     lotteryView.EditLotteryView(
                                         lotteryId = lotteryId,
                                         ownedCampsites = campsiteModel.campsites.filter {
