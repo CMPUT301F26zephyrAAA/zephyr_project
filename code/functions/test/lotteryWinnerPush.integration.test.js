@@ -204,6 +204,9 @@ test("late registration skips offers already used by the winner", async (t) => {
   const token = doc("lotteryPushTokens", "auth_booked");
   await profile.set({notificationsEnabled: true});
   const booked = await createOffer(doc, profile, "booked");
+  const owner = doc("accounts", "auth_owner");
+  await owner.set({id: owner.id, userType: ["owner"]});
+  await booked.site.update({ownerID: owner.id});
   const legacy = await createOffer(doc, profile, "legacy");
   const unused = await createOffer(doc, profile, "unused");
   const messages = [];
@@ -227,11 +230,16 @@ test("late registration skips offers already used by the winner", async (t) => {
   await entry.set({
     accountId: profile.id, lotteryId: booked.lottery.id, drawStatus: "WINNER",
   });
-  const {confirmLotteryBooking} = sharedLotteryHandlers(db);
+  const {confirmLotteryBooking, listLotteryBookingAvailability} =
+    sharedLotteryHandlers(db);
+  // AI Citation [AI-55] (Bhav Saluja). Accepts the site policy before booking.
+  // See the team AI Documentation Google Doc.
+  const booking = {lotteryId: booked.lottery.id, campsiteId: booked.site.id};
+  const {rules} = await listLotteryBookingAvailability({auth, data: booking});
   const {reservationId} = await confirmLotteryBooking({
     auth,
     data: {
-      lotteryId: booked.lottery.id, campsiteId: booked.site.id, start, end,
+      ...booking, start, end, rulesAccepted: true, rulesVersion: rules.version,
     },
   });
   const reservation = db.collection("reservation").doc(reservationId);

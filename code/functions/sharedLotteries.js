@@ -29,6 +29,24 @@ function usesLotteryOffer(booking, lotteryId, lottery) {
 
 const sitesFor = (lottery) => lottery.campsiteIds?.length ?
   lottery.campsiteIds : [lottery.campsiteId];
+
+// AI Citation [AI-55] (Bhav Saluja)
+// OpenAI, Codex, US 02.11.01, 2026-11-28. Versions the rules shown at booking.
+// See the team AI Documentation Google Doc.
+/**
+ * Versions the displayed policy text, including entries on older campsites.
+ * @param {Object} site Selected campsite snapshot.
+ * @return {{text: string, version: string}} Current campsite policy.
+ */
+function bookingRules(site) {
+  const legacy = site.get("rulesPolicies");
+  const entries = [site.get("rules"), ...(Array.isArray(legacy) ? legacy : [])];
+  const text = [...new Set(entries.filter((entry) =>
+    typeof entry === "string" && entry.trim() !== ""))].join("\n");
+  const version = createHash("sha256")
+      .update(JSON.stringify([site.id, text])).digest("hex");
+  return {text, version};
+}
 /**
  * Builds the shared lottery handlers.
  * @param {Object} db Firestore database.
@@ -41,8 +59,8 @@ function sharedLotteryHandlers(db, {
   Timestamp = require("firebase-admin/firestore").Timestamp,
   FieldValue = require("firebase-admin/firestore").FieldValue,
 } = {}) {
-  const fail = (code, message) => {
-    throw new HttpsError(code, message);
+  const fail = (code, message, details) => {
+    throw new HttpsError(code, message, details);
   };
   const lotteries = db.collection("lottery");
   const campsites = db.collection("campsite");
@@ -256,12 +274,15 @@ function sharedLotteryHandlers(db, {
     });
   }
 
-  /** Checks availability or creates a reservation for a winning offer.
+  // AI Citation [AI-55] (Bhav Saluja). Saves acknowledgment with the booking.
+  // See the team AI Documentation Google Doc.
+  /** Checks availability or creates a reservation with its acknowledgment.
    * @param {Object} request Firebase callable request.
    * @return {Promise<Object>} Availability or the saved reservation ID.
    */
   async function confirmLotteryBooking(request) {
-    const {lotteryId, campsiteId, start, end} = request.data || {};
+    const {lotteryId, campsiteId, start, end, checkOnly,
+      rulesAccepted, rulesVersion} = request.data || {};
     if (!validId(lotteryId) || !validId(campsiteId) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
         start >= end) {
@@ -291,12 +312,16 @@ function sharedLotteryHandlers(db, {
           result.get("declinedIds")?.includes(accountId)) {
         fail("permission-denied", "There is no winning offer to confirm.");
       }
+      if (checkOnly !== true &&
+          (rulesAccepted !== true || typeof rulesVersion !== "string")) {
+        fail("failed-precondition", "Acknowledge the campsite rules to book.");
+      }
       if (existing.exists) {
         if (existing.get("campsiteId") === campsiteId &&
             existing.get("bookedPeriodStart").toMillis() === start &&
             existing.get("bookedPeriodEnd").toMillis() === end &&
             existing.get("cancelled") === false) {
-          if (request.data.checkOnly !== true) {
+          if (checkOnly !== true) {
             return {reservationId};
           }
         }
@@ -350,8 +375,14 @@ function sharedLotteryHandlers(db, {
               "campsite or period.",
         );
       }
-      if (request.data.checkOnly === true) {
+      if (checkOnly === true) {
         return {available: true};
+      }
+      const rules = bookingRules(site);
+      if (rulesVersion !== rules.version) {
+        fail("failed-precondition",
+            "Campsite rules changed. Review and acknowledge the updated rules.",
+            "rules-changed");
       }
       touchLocks(transaction, locks);
       // Entrants watch this public lottery document and immediately reload
@@ -364,6 +395,13 @@ function sharedLotteryHandlers(db, {
         bookedPeriodStart: Timestamp.fromMillis(start),
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
+        rulesAcknowledgment: {
+          entrantId: accountId,
+          reservationId,
+          acknowledgedAt: FieldValue.serverTimestamp(),
+          rulesVersion: rules.version,
+          rulesText: rules.text,
+        },
       });
       return {reservationId};
     });
@@ -377,7 +415,7 @@ function sharedLotteryHandlers(db, {
    * so an availability response can never reserve a date by itself.
    *
    * @param {Object} request Callable request from the Android app.
-   * @return {Promise<Object>} The usable period and confirmed booked ranges.
+   * @return {Promise<Object>} The usable period, booked ranges, and rules.
    */
   async function listLotteryBookingAvailability(request) {
     const {lotteryId, campsiteId} = request.data || {};
@@ -428,7 +466,9 @@ function sharedLotteryHandlers(db, {
         return booking.get("cancelled") !== true && validPeriod ?
           [{start, end}] : [];
       });
-      return {bookingStart, bookingEnd, bookedPeriods};
+      return {
+        bookingStart, bookingEnd, bookedPeriods, rules: bookingRules(site),
+      };
     });
   }
 

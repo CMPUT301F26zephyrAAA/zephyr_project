@@ -155,3 +155,49 @@ From `code/functions/`, run
 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8082` and
 `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`. For the Android navigation test,
 reverse ports 8082, 9099, and 5001 and pass `adminMessageLogsEmulator=true`.
+
+## Reservation rules and confirmation (US 02.11.01 and US 01.05.01)
+
+Use a single release revision that includes the owner-history and retry fixes
+from [PR #169](https://github.com/CMPUT301F26zephyrAAA/zephyr_project/pull/169)
+and the reservation confirmation flow from
+[PR #170](https://github.com/CMPUT301F26zephyrAAA/zephyr_project/pull/170).
+
+1. Stage the Android build and the Firebase callable bundle from that revision.
+   Verify the combined booking flow against the Auth, Firestore, and Functions
+   emulators. Confirm that one reservation document contains the rules
+   acknowledgment, guest count, and server-calculated total. Check the owner’s
+   details for bookings with and without an acknowledgment, including a booking
+   whose entrant profile has been deleted. Check that opted-out entrants still
+   see the Android confirmation screen and receive no inbox notification.
+   Verify the target Firestore rules deny direct client reservation creates.
+2. Announce a booking maintenance window and the required Android upgrade.
+   Keep the staged APK undistributed while deploying the read callables. From
+   `code/`, deploy the following from the combined release revision.
+
+   ```powershell
+   firebase deploy --project zephyrproject-aa324 --only "functions:listLotteryBookingAvailability,functions:listOwnerReservations,functions:listReceivedLotteryNotifications"
+   ```
+
+3. During the same window, deploy the booking writer from the same revision.
+   After it is active, distribute the matching Android build. This order ensures
+   that bookings made with the new screen are handled by the writer that saves
+   the acknowledgment, guest count, and total together.
+
+   ```powershell
+   firebase deploy --project zephyrproject-aa324 --only functions:confirmLotteryBooking
+   ```
+
+4. Reopen booking after a smoke test with the release APK. Verify one booking
+   through campsite details, verify the confirmation and owner views, and check
+   that an older APK’s confirmation request returns `FAILED_PRECONDITION` without
+   creating a reservation.
+   Older APKs without the acknowledgment fields must upgrade before confirming
+   a new reservation. Entrants can retry the same valid offer after upgrading
+   and can still view their existing reservations on older builds. Existing
+   reservations without a receipt display “No acknowledgment recorded” and
+   require no backfill.
+
+If the smoke test fails, keep booking paused and correct the callable bundle or
+Android build. If rolling back, restore the previous compatible backend and APK
+together. Verify the booking contract again before reopening.

@@ -1,3 +1,4 @@
+// Displays campsite details and role-specific actions.
 package com.example.zephyrcampsites
 // AI Citation [AI-26]
 // OpenAI, ChatGPT assisted with reservation offer
@@ -566,10 +567,7 @@ class CampsiteDetailView {
                             style = MaterialTheme.typography.titleMedium
                         )
 
-                        val policies = (listOf(campsite.rules) + campsite.rulesPolicies)
-                            .filter { policy -> policy.isNotBlank() }
-                            .distinct()
-                        Text(policies.joinToString("\n").ifBlank { "Not provided" })
+                        Text(campsite.rulesAndPoliciesText().ifBlank { "Not provided" })
                         Text("Availability (booking period): ${availabilityText(campsite)}")
                     }
 
