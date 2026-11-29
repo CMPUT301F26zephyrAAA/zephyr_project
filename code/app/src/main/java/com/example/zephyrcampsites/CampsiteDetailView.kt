@@ -82,6 +82,7 @@ class CampsiteDetailView {
      * @param onManageLottery Opens lottery management for this campsite.
      * @param onReservationMessages Opens replies for reservations at this campsite.
      * @param onBookingCalendar Opens the selected campsite's booking calendar.
+     * @param onChooseWinningCampsite Opens the campsite choice for a multi-campsite win.
      * @param ratingController Controller used to check rating eligibility.
      * @param onRateCampsite Opens the rating screen for an eligible entrant.
      * @param onRemoved Returns to browsing after successful removal.
@@ -108,6 +109,7 @@ class CampsiteDetailView {
         showAdminActions: Boolean = false,
         onReservationMessages: (() -> Unit)? = null,
         onBookingCalendar: (() -> Unit)? = null,
+        onChooseWinningCampsite: ((String) -> Unit)? = null,
         adminRatingGateway: AdminRatingGateway? = null,
         ratingRemovalEnabled: Boolean = true,
     ) {
@@ -183,6 +185,7 @@ class CampsiteDetailView {
             onEdit = onEdit,
             onReservationMessages = onReservationMessages,
             onBookingCalendar = onBookingCalendar,
+            onChooseWinningCampsite = onChooseWinningCampsite,
             lottery = lottery,
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
@@ -230,6 +233,9 @@ class CampsiteDetailView {
      * @param onManageLottery Called when the owner opens lottery management.
      * @param onReservationMessages Called when the owner opens reservation messages.
      * @param onBookingCalendar Called when the owner opens the booking calendar.
+     * @param onChooseWinningCampsite Called with the lottery ID when a winner of a
+     * multi-campsite lottery chooses a campsite and dates.
+     * @param reservationsModel Reads the entrant's reservations. Tests pass an emulator instance.
      * @param ratingController Controller used to offer ratings only after a completed stay.
      * @param onRateCampsite Opens the rating screen for this campsite.
      * @param removing Whether removal is pending.
@@ -265,8 +271,10 @@ class CampsiteDetailView {
         showAdminActions: Boolean = false,
         onReservationMessages: (() -> Unit)? = null,
         onBookingCalendar: (() -> Unit)? = null,
+        onChooseWinningCampsite: ((String) -> Unit)? = null,
         adminRatingGateway: AdminRatingGateway? = null,
         ratingRemovalEnabled: Boolean = true,
+        reservationsModel: ReservationsModel = remember { ReservationsModel() },
     ) {
 
         val canRemoveCampsite = showAdminActions && account?.userType?.contains("admin") == true
@@ -381,7 +389,6 @@ class CampsiteDetailView {
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
-        val reservationsModel = remember { ReservationsModel() }
 
         LaunchedEffect(showEntrantActions, lottery?.id, accountId, waitingListController) {
             joinError = ""
@@ -670,7 +677,22 @@ class CampsiteDetailView {
                                     var declining by remember(lottery.id, accountId) {
                                         mutableStateOf(false)
                                     }
-                                    if (System.currentTimeMillis() < lottery.bookingEnd) {
+                                    val multipleCampsites =
+                                        lottery.participatingCampsiteIds().distinct().size > 1
+                                    if (
+                                        System.currentTimeMillis() < lottery.bookingEnd &&
+                                        multipleCampsites &&
+                                        onChooseWinningCampsite != null
+                                    ) {
+                                        // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win entry. See the AI Documentation.
+                                        // A multi-campsite win lists every campsite before dates are chosen.
+                                        Button(
+                                            onClick = { onChooseWinningCampsite(lottery.id) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Choose Campsite and Dates")
+                                        }
+                                    } else if (System.currentTimeMillis() < lottery.bookingEnd) {
                                         LotteryBookingPicker(
                                             lottery = lottery,
                                             campsite = campsite,

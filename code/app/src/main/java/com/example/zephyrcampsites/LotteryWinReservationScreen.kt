@@ -23,21 +23,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** Verifies the tapped offer and opens its date picker or campsite selection. */
+/**
+ * Verifies the winning offer and opens its date picker or campsite selection.
+ *
+ * @param accountId Signed-in entrant's account ID.
+ * @param lottery Lottery the entrant won.
+ * @param campsites Campsites the entrant may see. Others in the lottery are left out.
+ * @param controller Loads the draw result and availability and confirms the stay.
+ * @param onBack Returns to the previous screen.
+ * @param reservations Reads the entrant's reservations. Tests pass an emulator instance.
+ */
 @Composable
 internal fun LotteryWinReservationScreen(
     accountId: String,
     lottery: Lottery,
     campsites: List<Campsite>,
     controller: ReservationOfferController,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    reservations: ReservationsModel = remember { ReservationsModel() }
 ) {
-    val reservations = remember { ReservationsModel() }
     val sites = lottery.participatingCampsiteIds().mapNotNull { id ->
         campsites.firstOrNull { it.id == id }
     }.distinctBy { it.id }
     var selectedSiteId by rememberSaveable(lottery.id) { mutableStateOf<String?>(null) }
     var confirmed by rememberSaveable(lottery.id) { mutableStateOf(false) }
+    // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
+    var confirmedSiteName by rememberSaveable(lottery.id) { mutableStateOf("") }
     var message by remember(accountId, lottery.id) { mutableStateOf<String?>(null) }
     var loadFailed by remember(accountId, lottery.id) { mutableStateOf(false) }
     var canBook by remember(accountId, lottery.id) { mutableStateOf(false) }
@@ -55,6 +66,9 @@ internal fun LotteryWinReservationScreen(
                         accountId = accountId,
                         onSuccess = { existing ->
                             message = when {
+                                // Removing the owner cancels the lottery and its offers.
+                                lottery.drawStatus == "CANCELLED" ->
+                                    "This lottery was cancelled, so its reservation offer is closed."
                                 existing.any { it.usesLotteryOffer(lottery) } ->
                                     "This lottery offer has already been used. See My Trips."
                                 System.currentTimeMillis() >= lottery.bookingEnd ->
@@ -89,7 +103,9 @@ internal fun LotteryWinReservationScreen(
             Text(lottery.lotteryName, style = MaterialTheme.typography.titleMedium)
         }
         when {
-            confirmed -> item { Text("Reservation confirmed. View it in My Trips.") }
+            confirmed -> item {
+                Text("Reservation confirmed at $confirmedSiteName. View it in My Trips.")
+            }
             message != null -> item {
                 Text(message.orEmpty())
                 if (loadFailed) {
@@ -118,7 +134,8 @@ internal fun LotteryWinReservationScreen(
             lottery = lottery,
             campsite = selectedSite,
             controller = controller,
-            otherCampsiteNames = sites.filter { it.id != selectedSite.id }.map { it.name },
+            otherCampsiteNames = sites.filter { it.id != selectedSite.id }
+                .map { it.name.ifBlank { "Campsite" } },
             onDismiss = {
                 if (sites.size == 1) {
                     onBack()
@@ -126,7 +143,10 @@ internal fun LotteryWinReservationScreen(
                     selectedSiteId = null
                 }
             },
-            onConfirmed = { confirmed = true }
+            onConfirmed = {
+                confirmedSiteName = selectedSite.name.ifBlank { "Campsite" }
+                confirmed = true
+            }
         )
     }
 }
