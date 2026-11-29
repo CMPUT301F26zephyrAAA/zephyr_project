@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
@@ -236,7 +237,7 @@ internal fun LotteryBookingPicker(
     campsite: Campsite,
     controller: ReservationOfferController,
     otherCampsiteNames: List<String> = emptyList(),
-    onConfirmed: () -> Unit,
+    onConfirmed: (ReservationReceipt) -> Unit,
     onDecline: () -> Unit
 ) {
     var open by remember(lottery.id, campsite.id) { mutableStateOf(false) }
@@ -256,9 +257,9 @@ internal fun LotteryBookingPicker(
             controller = controller,
             otherCampsiteNames = otherCampsiteNames,
             onDismiss = { open = false },
-            onConfirmed = {
+            onConfirmed = { receipt ->
                 open = false
-                onConfirmed()
+                onConfirmed(receipt)
             },
             onDecline = {
                 open = false
@@ -276,7 +277,7 @@ private fun ReservationDateSelectionDialog(
     controller: ReservationOfferController,
     otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
-    onConfirmed: () -> Unit,
+    onConfirmed: (ReservationReceipt) -> Unit,
     onDecline: () -> Unit
 ) {
     val timeZone = remember { TimeZone.getDefault() }
@@ -384,7 +385,22 @@ private fun ReservationDateSelectionDialog(
                                 start = checkInMillis,
                                 end = checkoutMillis,
                                 checkOnly = false,
-                                onSuccess = onConfirmed,
+                                onSuccess = { reservationId ->
+                                    if (reservationId != null) {
+                                        onConfirmed(
+                                            ReservationReceipt(
+                                                ReservedUser(
+                                                    id = reservationId,
+                                                    campsiteId = campsite.id,
+                                                    bookedPeriodStart = Date(checkInMillis),
+                                                    bookedPeriodEnd = Date(checkoutMillis)
+                                                ),
+                                                campsite,
+                                                timeZone
+                                            )
+                                        )
+                                    }
+                                },
                                 onError = { message ->
                                     confirming = false
                                     error = message

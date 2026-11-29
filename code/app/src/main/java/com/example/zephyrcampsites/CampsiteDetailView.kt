@@ -370,6 +370,9 @@ class CampsiteDetailView {
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
+        val notifyReservation = rememberReservationConfirmationNotifier(
+            accountId.orEmpty(), account?.notificationsEnabled == true
+        )
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
         val reservationsModel = remember { ReservationsModel() }
 
@@ -665,7 +668,10 @@ class CampsiteDetailView {
                                                 .filter { it != campsite.id }
                                                 .map { lotteryCampsiteNames[it] ?: it }
                                                 .distinct(),
-                                            onConfirmed = { justConfirmed = true },
+                                            onConfirmed = { receipt ->
+                                                justConfirmed = true
+                                                notifyReservation(receipt)
+                                            },
                                             onDecline = { showDeclineConfirmation = true }
                                         )
                                     }

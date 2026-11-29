@@ -1,0 +1,93 @@
+// Saves a reservation receipt using Android's document picker.
+package com.example.zephyrcampsites
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import java.io.IOException
+import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ReservationCsvDownload(
+    receipt: ReservationReceipt,
+    openOutput: ((Uri) -> OutputStream?)? = null
+) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var pendingCsv by rememberSaveable(receipt.id) { mutableStateOf<String?>(null) }
+    var message by rememberSaveable(receipt.id) { mutableStateOf<String?>(null) }
+    var failed by rememberSaveable(receipt.id) { mutableStateOf(false) }
+    val failureMessage = "Could not save the reservation CSV. Try again."
+    val createDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val csv = pendingCsv
+        if (uri == null || csv == null) {
+            pendingCsv = null
+        } else {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        writeReservationCsv(csv) {
+                            if (openOutput == null) {
+                                resolver.openOutputStream(uri, "wt")
+                            } else {
+                                openOutput(uri)
+                            }
+                        }
+                    }
+                    message = "Reservation CSV saved."
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (_: IOException) {
+                    failed = true
+                    message = failureMessage
+                } catch (_: RuntimeException) {
+                    failed = true
+                    message = failureMessage
+                } finally {
+                    pendingCsv = null
+                }
+            }
+        }
+    }
+
+    OutlinedButton(
+        enabled = pendingCsv == null,
+        onClick = {
+            failed = false
+            message = null
+            pendingCsv = receipt.csv()
+            try {
+                createDocument.launch(receipt.filename)
+            } catch (_: RuntimeException) {
+                pendingCsv = null
+                failed = true
+                message = failureMessage
+            }
+        },
+        modifier = Modifier.testTag("downloadReservationCsv")
+    ) {
+        Text("Download CSV")
+    }
+    message?.let {
+        Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+    }
+}
+

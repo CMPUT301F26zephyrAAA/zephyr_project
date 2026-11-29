@@ -169,6 +169,10 @@ fun ReservationDetailsView(
                     )
                 )
 
+                if (reservation.canDownloadReceipt()) {
+                    ReservationCsvDownload(ReservationReceipt(reservation, campsite))
+                }
+
                 if (isPast) {
                     Text(
                         text = "Your Rating: " +

@@ -136,7 +136,7 @@ class ReservationOfferModel(
         start: Long,
         end: Long,
         checkOnly: Boolean,
-        onSuccess: () -> Unit,
+        onSuccess: (String?) -> Unit,
         onError: (String) -> Unit
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
@@ -149,7 +149,14 @@ class ReservationOfferModel(
                     "checkOnly" to checkOnly
                 )
             )
-            .addOnSuccessListener { onSuccess() }
+            .addOnSuccessListener { response ->
+                val reservationId = (response.data as? Map<*, *>)?.get("reservationId") as? String
+                if (!checkOnly && reservationId.isNullOrBlank()) {
+                    onError("Could not verify the reservation confirmation. Check My Trips.")
+                } else {
+                    onSuccess(reservationId)
+                }
+            }
             .addOnFailureListener { onError(it.message ?: "Could not check the booking.") }
     }
 

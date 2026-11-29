@@ -26,7 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import java.util.Date
+import java.util.Locale
 private const val MY_TRIPS_ACTIVE_TAB = 1
 private const val MY_TRIPS_PAST_TAB = 2
 
@@ -172,7 +174,11 @@ fun MyTripsNavigation(
             onMessageOwner = { page = ReservationPage.MESSAGE_OWNER },
             onCancelReservation = { showCancelDialog = true },
             onRateCampsite = { onRateCampsite(selected.campsiteId) },
-            onBack = { goBack() }
+            onBack = { goBack() },
+            numberOfGuests = selected.numberOfGuests,
+            totalPaid = selected.totalPaid?.let {
+                NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
+            }
         )
 
         if (showCancelDialog) {

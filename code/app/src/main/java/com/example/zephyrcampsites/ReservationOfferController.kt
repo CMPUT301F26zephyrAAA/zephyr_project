@@ -46,7 +46,7 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
         start: Long,
         end: Long,
         checkOnly: Boolean,
-        onSuccess: () -> Unit,
+        onSuccess: (String?) -> Unit,
         onError: (String) -> Unit
     ) {
         reservationOfferModel.checkOrConfirmBooking(lotteryId, campsiteId, start, end, checkOnly, onSuccess, onError)

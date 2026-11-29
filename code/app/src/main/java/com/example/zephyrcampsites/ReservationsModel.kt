@@ -140,7 +140,11 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             bookedPeriodStart = start.toDate(),
             bookedPeriodEnd = end.toDate(),
             cancelled = cancelled,
-            lotteryId = document.get("lotteryId") as? String
+            lotteryId = document.get("lotteryId") as? String,
+            numberOfGuests = (document.get("numberOfGuests") as? Number)?.toDouble()
+                ?.takeIf { it in 1.0..Int.MAX_VALUE.toDouble() && it % 1 == 0.0 }?.toInt(),
+            totalPaid = (document.get("totalPaid") as? Number)?.toDouble()
+                ?.takeIf { it.isFinite() && it >= 0 }
         )
     }
 
