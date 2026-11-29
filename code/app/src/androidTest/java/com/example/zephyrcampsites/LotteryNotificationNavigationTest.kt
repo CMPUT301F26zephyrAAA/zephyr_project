@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -215,14 +216,27 @@ class LotteryNotificationNavigationTest {
             compose.onNodeWithText("Owner").performClick()
             compose.onNodeWithText("View Reservations").performClick()
             waitFor("Whispering Pines")
-            waitFor("Upcoming")
-            compose.onNodeWithText("Cancel reservation").performClick()
-            compose.onNodeWithText("Confirm cancellation").performClick()
+            waitFor("Confirmed")
+            compose.onNodeWithText("Reject Reservation").performClick()
+            waitFor("Reject Reservation?")
+            compose.onNodeWithText("Rejection reason (optional)")
+                .performTextInput("The access road will be closed.")
+            compose.onNodeWithTag("confirmReservationRejection").performClick()
+            waitFor("Reservation rejected. The entrant has been notified.")
             waitFor("Cancelled")
             val saved = Tasks.await(firestore.document(reservationPath).get(Source.SERVER), 15, TimeUnit.SECONDS)
             assertEquals(true, saved.getBoolean("cancelled"))
+            assertEquals("cancelled", saved.getString("status"))
             assertEquals("auth_" + checkNotNull(auth.currentUser).uid, saved.getString("cancelledBy"))
+            assertEquals("The access road will be closed.", saved.getString("cancellationReason"))
         }
+        signIn(auth, entrantEmail)
+        val rejectionInbox = Tasks.await(
+            LotteryNotificationModel().loadReceived(entrantAccountId),
+            15,
+            TimeUnit.SECONDS
+        )
+        assertTrue(rejectionInbox.any { it.message.contains("reservation") && it.message.contains("rejected") })
         writeApprovedFixture(reservationPath, null)
 
         signIn(auth, optedOutEmail)

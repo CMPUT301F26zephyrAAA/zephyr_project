@@ -7,7 +7,6 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.functions.FirebaseFunctions
 import java.util.Date
 
@@ -24,21 +23,50 @@ internal data class OwnerReservation(
     val cancelled: Boolean,
     val entrantAccountId: String = "",
     val campsiteId: String = "",
-    val rulesAcknowledged: Boolean = false
+    val rulesAcknowledged: Boolean = false,
+    val status: String = "confirmed"
 ) {
     /**
      * Maps a confirmed owner booking to the shared chat's reservation format.
      * @return The booking, or null if it lacks the participant or campsite required by chat.
      */
     fun toChatReservation(): ReservedUser? {
-        if (cancelled || !entrantAccountId.startsWith("auth_") || campsiteId.isBlank()) {
+        if (cancelled || status == "pending" || !entrantAccountId.startsWith("auth_") || campsiteId.isBlank()) {
             return null
         }
         return ReservedUser(id, entrantAccountId, campsiteId, Date(startMillis), Date(endMillis))
     }
+
+    /** Returns the persisted or derived status used on owner reservation screens. */
+    fun displayStatus(currentTimeMillis: Long): String {
+        return when {
+            status == "rejected" -> "Rejected"
+            cancelled || status == "cancelled" -> "Cancelled"
+            status == "pending" -> "Pending"
+            endMillis <= currentTimeMillis -> "Completed"
+            startMillis <= currentTimeMillis -> "In Progress"
+            else -> "Confirmed"
+        }
+    }
+
+    /** Returns whether this pending or confirmed reservation is still rejectable. */
+    fun canBeRejected(currentTimeMillis: Long): Boolean {
+        return !cancelled && status != "rejected" && status != "cancelled" &&
+            startMillis < endMillis && currentTimeMillis < startMillis
+    }
 }
 
 internal data class OwnerReservationList(val serverMillis: Long, val reservations: List<OwnerReservation>)
+
+/**
+ * Outcome returned after Firebase records an owner reservation rejection.
+ * @property status Saved reservation status after the rejection.
+ * @property entrantNotified Whether the entrant accepted the in-app notification.
+ */
+internal data class OwnerReservationRejectionResult(
+    val status: String,
+    val entrantNotified: Boolean
+)
 
 /**
  * Model in charge of retrieving reservation records from Firestore
@@ -78,7 +106,9 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
                             row["cancelled"] as Boolean,
                             row["entrantAccountId"] as? String ?: "",
                             row["campsiteId"] as? String ?: campsiteId.orEmpty(),
-                            rulesAcknowledged = row["rulesAcknowledged"] == true
+                            rulesAcknowledged = row["rulesAcknowledged"] == true,
+                            status = row["status"] as? String
+                                ?: if (row["cancelled"] == true) "cancelled" else "confirmed"
                         )
                     }
                     onSuccess(OwnerReservationList((data["serverMillis"] as Number).toLong(), rows))
@@ -89,17 +119,31 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener(onError)
     }
 
-    /** Cancels a booking when Firestore verifies the owner and server-side check-in cutoff. */
-    internal fun cancelOwnerReservation(
-        reservationId: String, ownerId: String, onSuccess: () -> Unit, onError: (Exception) -> Unit
+    /** Rejects an owner reservation through the authenticated server-side transaction. */
+    internal fun rejectOwnerReservation(
+        reservationId: String,
+        reason: String,
+        onSuccess: (OwnerReservationRejectionResult) -> Unit,
+        onError: (Exception) -> Unit
     ) {
-        reservations.document(reservationId).update(mapOf(
-            "cancelled" to true,
-            "status" to "cancelled",
-            "cancelledBy" to ownerId,
-            "cancelledAt" to FieldValue.serverTimestamp()
-        ))
-            .addOnSuccessListener { onSuccess() }
+        val data = mutableMapOf<String, Any>("reservationId" to reservationId)
+        if (reason.isNotBlank()) {
+            data["reason"] = reason
+        }
+        FirebaseFunctions.getInstance().getHttpsCallable("rejectOwnerReservation").call(data)
+            .addOnSuccessListener { response ->
+                try {
+                    val result = response.data as Map<*, *>
+                    onSuccess(
+                        OwnerReservationRejectionResult(
+                            status = result["status"] as String,
+                            entrantNotified = (result["delivered"] as Number).toInt() > 0
+                        )
+                    )
+                } catch (exception: Exception) {
+                    onError(exception)
+                }
+            }
             .addOnFailureListener(onError)
     }
 

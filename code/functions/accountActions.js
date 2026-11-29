@@ -10,6 +10,8 @@ const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
 const {notificationsEnabled} = require("./lotteryNotifications");
 
+const MAX_REJECTION_REASON_LENGTH = 500;
+
 /**
  * Builds the authenticated account endpoints used by the Android app.
  * @param {FirebaseFirestore.Firestore} db App database.
@@ -24,6 +26,40 @@ module.exports = (db) => {
   const results = db.collection("lotteryDrawResults");
   const revokedOwners = db.collection("revokedCampsiteOwners");
   const notifications = db.collection("lotteryNotifications");
+
+  /**
+   * Normalizes the legacy reservation records that did not save a status.
+   * @param {*} status Stored status value.
+   * @param {*} cancelled Stored cancellation flag.
+   * @return {string} Reservation state shown to an owner.
+   */
+  function reservationStatus(status, cancelled) {
+    if (status === "rejected") {
+      return status;
+    }
+    if (cancelled === true || status === "cancelled") {
+      return "cancelled";
+    }
+    if (status === "pending") {
+      return status;
+    }
+    return "confirmed";
+  }
+
+  /**
+   * Creates the concise entrant inbox message for a rejected reservation.
+   * @param {string} campsiteName Saved campsite display name.
+   * @param {string} status State before the owner rejected the item.
+   * @param {string} reason Optional owner-provided explanation.
+   * @return {string} Notification message.
+   */
+  function rejectionMessage(campsiteName, status, reason) {
+    const subject = status === "pending" ?
+      "reservation request" : "reservation";
+    const site = campsiteName.trim() || "the campsite";
+    const detail = reason ? ` Reason: ${reason}` : "";
+    return `Your ${subject} for ${site} has been rejected.${detail}`;
+  }
 
   /**
    * Validates a Firestore document ID supplied by the caller.
@@ -313,6 +349,9 @@ module.exports = (db) => {
                       startMillis,
                       endMillis,
                       cancelled,
+                      status: reservationStatus(
+                          booking.get("status"), cancelled,
+                      ),
                       entrantId,
                       rulesAcknowledged: !!acknowledgment &&
                         typeof acknowledgment.entrantId === "string" &&
@@ -354,6 +393,121 @@ module.exports = (db) => {
         },
         {readOnly: true},
     );
+  });
+
+  /**
+   * Rejects an upcoming owner reservation after checking ownership and the
+   * server-side check-in cutoff. The transaction preserves the booking record
+   * and records an in-app notice for entrants who have notifications enabled.
+   */
+  const rejectOwnerReservation = authenticated(async (data, auth) => {
+    const reservationId = id(data.reservationId);
+    const suppliedReason = data.reason;
+    if (suppliedReason !== undefined && typeof suppliedReason !== "string") {
+      throw new HttpsError("invalid-argument", "Invalid rejection reason.");
+    }
+    const reason = suppliedReason?.trim() ?? "";
+    if (reason.length > MAX_REJECTION_REASON_LENGTH) {
+      throw new HttpsError(
+          "invalid-argument",
+          "Use 500 characters or fewer for the rejection reason.",
+      );
+    }
+
+    const ownerId = "auth_" + auth.uid;
+    return db.runTransaction(async (transaction) => {
+      const [owner, revoked, booking] = await transaction.getAll(
+          accounts.doc(ownerId),
+          revokedOwners.doc(ownerId),
+          reservations.doc(reservationId),
+      );
+      const roles = owner.get("userType");
+      if (!owner.exists || revoked.exists || !Array.isArray(roles) ||
+          !roles.includes("owner")) {
+        throw new HttpsError("permission-denied", "Owner access is required.");
+      }
+      if (!booking.exists) {
+        throw new HttpsError("not-found", "Reservation not found.");
+      }
+
+      const campsiteId = booking.get("campsiteId");
+      if (typeof campsiteId !== "string" || !/^[^/]{1,128}$/.test(campsiteId)) {
+        throw new HttpsError(
+            "failed-precondition", "Reservation is incomplete.",
+        );
+      }
+      const campsite = await transaction.get(campsites.doc(campsiteId));
+      if (!campsite.exists || campsite.get("ownerID") !== ownerId) {
+        throw new HttpsError(
+            "permission-denied",
+            "This reservation belongs to another campsite owner.",
+        );
+      }
+
+      const startMillis = booking.get("bookedPeriodStart")?.toMillis?.();
+      const endMillis = booking.get("bookedPeriodEnd")?.toMillis?.();
+      const previousStatus = reservationStatus(
+          booking.get("status"), booking.get("cancelled"),
+      );
+      if (!(startMillis < endMillis)) {
+        throw new HttpsError(
+            "failed-precondition", "Reservation dates are invalid.",
+        );
+      }
+      if (previousStatus === "cancelled" || previousStatus === "rejected") {
+        throw new HttpsError(
+            "failed-precondition",
+            "This reservation has already been cancelled or rejected.",
+        );
+      }
+      if (startMillis <= Date.now()) {
+        throw new HttpsError(
+            "failed-precondition",
+            "This reservation has already started and cannot be rejected.",
+        );
+      }
+
+      const entrantId = booking.get("accountId");
+      const entrant = typeof entrantId === "string" &&
+          /^auth_[^/]{1,123}$/.test(entrantId) ?
+        await transaction.get(accounts.doc(entrantId)) : null;
+      const newStatus = previousStatus === "pending" ? "rejected" : "cancelled";
+      transaction.update(booking.ref, {
+        cancelled: true,
+        status: newStatus,
+        cancelledBy: ownerId,
+        cancelledAt: FieldValue.serverTimestamp(),
+        cancellationReason: reason || FieldValue.delete(),
+      });
+
+      const delivered = entrant !== null && entrant.exists &&
+          notificationsEnabled(entrant);
+      if (entrant !== null && entrant.exists) {
+        const campsiteName = typeof campsite.get("name") === "string" ?
+          campsite.get("name") : "Campsite";
+        const notification = notifications.doc(
+            `reservation-rejection-${reservationId}`,
+        );
+        transaction.create(notification, {
+          lotteryId: "",
+          lotteryName: campsiteName.trim() || "Campsite reservation",
+          campsiteId,
+          reservationId,
+          senderAccountId: ownerId,
+          message: rejectionMessage(campsiteName, previousStatus, reason),
+          allEntrants: false,
+          intendedRecipientIds: [entrantId],
+          recipientNames: {
+            [entrantId]: typeof entrant.get("name") === "string" &&
+              entrant.get("name").trim() ?
+                entrant.get("name").trim() : "Entrant",
+          },
+          deliveredRecipientIds: delivered ? [entrantId] : [],
+          sentAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return {status: newStatus, delivered: delivered ? 1 : 0};
+    });
   });
 
   /**
@@ -809,6 +963,7 @@ module.exports = (db) => {
   return {
     getAccountDisplayName,
     listOwnerReservations,
+    rejectOwnerReservation,
     declineLotteryOffer,
     saveCampsiteFeedback,
     removeCampsiteFeedback,
