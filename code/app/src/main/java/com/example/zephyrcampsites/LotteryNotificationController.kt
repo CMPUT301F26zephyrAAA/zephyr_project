@@ -35,8 +35,9 @@ internal class LotteryNotificationController(
         return model.send(accountId, lotteryId, message.trim(), allEntrants, selectedIds, requestId)
     }
 
-    /** Loads notifications addressed to the entrant. */
-    fun loadReceived(accountId: String) = model.loadReceived(accountId)
+    /** Loads the inbox or a single notification addressed to the entrant. */
+    fun loadReceived(accountId: String, notificationId: String? = null) =
+        model.loadReceived(accountId, notificationId)
 
     // AI Citation [AI-40]
     // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the history controller methods.

@@ -1,4 +1,4 @@
-// Loads lottery offers and calls Firebase to check availability or confirm a stay.
+// Reads lottery offers and confirms winning reservations through Firebase.
 package com.example.zephyrcampsites
 
 import com.google.firebase.Firebase
@@ -8,6 +8,85 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import java.io.Serializable
+import java.util.TimeZone
+
+private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+private const val MAX_FIRESTORE_MILLIS = 253_402_300_799_999L
+
+// AI Citation [AI-54]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. Decodes the saved confirmation.
+// See Bhav's entry in the team AI Documentation Google Doc.
+/**
+ * Details returned by Firebase after a reservation is saved.
+ *
+ * @property reservationId Saved reservation document ID.
+ * @property campsiteName Campsite name at booking time.
+ * @property startMillis Check-in timestamp.
+ * @property endMillis Checkout timestamp.
+ * @property numberOfGuests Saved guest count, if recorded.
+ * @property totalPriceCents Saved total in Canadian cents, if a price was available.
+ * @property bookingTimeZone Time zone used by the booking calendar, if recorded.
+ * @property cancelled Current cancellation state of the saved reservation.
+ * @property bookedNightlyPrice Saved nightly rate in CAD, if recorded.
+ */
+data class ReservationConfirmation(
+    val reservationId: String,
+    val campsiteName: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val numberOfGuests: Int?,
+    val totalPriceCents: Long?,
+    val bookingTimeZone: String?,
+    val cancelled: Boolean,
+    val bookedNightlyPrice: Double? = null
+) : Serializable {
+    companion object {
+        /** Reads the confirmation returned by a booking or inbox callable. */
+        fun fromResponse(response: Any?): ReservationConfirmation? {
+            val data = response as? Map<*, *> ?: return null
+            val id = data["reservationId"] as? String ?: return null
+            val name = data["campsiteName"] as? String ?: return null
+            val start = wholeNumber(data["start"], 0L..MAX_FIRESTORE_MILLIS) ?: return null
+            val end = wholeNumber(data["end"], 0L..MAX_FIRESTORE_MILLIS) ?: return null
+            if (id.isBlank() || name.isBlank() || start >= end) {
+                return null
+            }
+            val rawGuests = data["numberOfGuests"]
+            val guests = wholeNumber(rawGuests, 1L..Int.MAX_VALUE.toLong())
+            val rawPrice = data["totalPriceCents"]
+            val price = wholeNumber(rawPrice, 0L..MAX_SAFE_INTEGER)
+            if ((rawGuests != null && guests == null) || (rawPrice != null && price == null)) {
+                return null
+            }
+            val zone = data["bookingTimeZone"]?.let { value ->
+                val zoneId = value as? String ?: return null
+                if (zoneId != "GMT" && TimeZone.getTimeZone(zoneId).id == "GMT") {
+                    return null
+                }
+                zoneId
+            }
+            val cancelled = data["cancelled"] ?: false
+            if (cancelled !is Boolean) {
+                return null
+            }
+            val rawRate = data["bookedNightlyPrice"]
+            val rate = (rawRate as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+            if (rawRate != null && rate == null) {
+                return null
+            }
+            return ReservationConfirmation(
+                id, name, start, end, guests?.toInt(), price, zone, cancelled, rate
+            )
+        }
+
+        private fun wholeNumber(value: Any?, range: LongRange): Long? {
+            val number = value as? Number ?: return null
+            val integer = number.toLong()
+            return integer.takeIf { it in range && it.toDouble() == number.toDouble() }
+        }
+    }
+}
 
 /** A confirmed campsite stay that makes its occupied dates unavailable. */
 data class BookedReservationPeriod(
@@ -152,54 +231,52 @@ class ReservationOfferModel(
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-    // AI Citation [AI-55] (Bhav Saluja). Submits the acknowledged rules version.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-54] [AI-55] (Bhav Saluja).
+    // OpenAI, Codex, US 01.05.01, 2026-11-28. Returns the saved reservation details.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     /**
      * Confirms the winner's chosen stay and saves the acknowledgment with it.
+     *
      * @param lotteryId Lottery that produced the winning offer.
-     * @param campsiteId Selected campsite ID.
-     * @param start Check-in time in epoch milliseconds.
-     * @param end Checkout time in epoch milliseconds.
-     * @param rulesVersion Version shown and acknowledged by the entrant.
-     * @param numberOfGuests Validated party size for the reservation.
-     * @param onSuccess Receives the saved receipt details.
+     * @param campsiteId Selected campsite.
+     * @param start Check-in timestamp.
+     * @param end Checkout timestamp.
+     * @param numberOfGuests Selected guest count.
+     * @param bookingTimeZone Time zone used by the date picker.
+     * @param rulesVersion Rules version displayed and accepted by the entrant.
+     * @param onSuccess Receives the saved confirmation.
      * @param onError Receives a message and whether the rules need to be reviewed again.
      */
-    fun confirmBooking(
+    internal fun confirmBooking(
         lotteryId: String,
         campsiteId: String,
         start: Long,
         end: Long,
-        rulesVersion: String,
         numberOfGuests: Int,
-        onSuccess: (ConfirmedLotteryBooking) -> Unit,
+        bookingTimeZone: String,
+        rulesVersion: String,
+        onSuccess: (ReservationConfirmation) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
             .call(
-                buildMap {
-                    put("lotteryId", lotteryId)
-                    put("campsiteId", campsiteId)
-                    put("start", start)
-                    put("end", end)
-                    put("rulesAccepted", true)
-                    put("rulesVersion", rulesVersion)
-                    put("numberOfGuests", numberOfGuests)
-                }
+                mapOf(
+                    "lotteryId" to lotteryId,
+                    "campsiteId" to campsiteId,
+                    "start" to start,
+                    "end" to end,
+                    "numberOfGuests" to numberOfGuests,
+                    "bookingTimeZone" to bookingTimeZone,
+                    "rulesAccepted" to true,
+                    "rulesVersion" to rulesVersion
+                )
             )
-            .addOnSuccessListener { response ->
-                val details = response.data as? Map<*, *>
-                val id = details?.get("reservationId") as? String
-                if (id.isNullOrBlank()) {
-                    onError("Could not verify the reservation confirmation. Check My Trips.", false)
+            .addOnSuccessListener { result ->
+                val confirmation = ReservationConfirmation.fromResponse(result.data)
+                if (confirmation == null) {
+                    onError("Could not load the confirmation. Check My Trips for your reservation.", false)
                 } else {
-                    onSuccess(
-                        ConfirmedLotteryBooking(
-                            id = id,
-                            numberOfGuests = (details["numberOfGuests"] as? Number)?.toInt(),
-                            bookedNightlyPrice = (details["bookedNightlyPrice"] as? Number)?.toDouble()
-                        )
-                    )
+                    onSuccess(confirmation)
                 }
             }
             .addOnFailureListener { exception ->
@@ -336,10 +413,3 @@ class ReservationOfferModel(
     }
 
 }
-
-/** Confirmed values returned by the booking transaction. */
-data class ConfirmedLotteryBooking(
-    val id: String,
-    val numberOfGuests: Int?,
-    val bookedNightlyPrice: Double?
-)

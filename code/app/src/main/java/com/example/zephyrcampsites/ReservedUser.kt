@@ -16,6 +16,8 @@ import java.util.Date
  * @property numberOfGuests Saved party size, if supplied by the booking flow.
  * @property totalPaid Saved payment amount in CAD, if available.
  * @property bookedNightlyPrice Nightly CAD rate saved at confirmation, if available.
+ * @property totalPriceCents Price in Canadian cents saved at confirmation, if available.
+ * @property bookingTimeZone Time zone used for the saved booking dates, if recorded.
  */
 data class ReservedUser(
     override val id: String = "",
@@ -28,7 +30,9 @@ data class ReservedUser(
     // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     val numberOfGuests: Int? = null,
     val totalPaid: Double? = null,
-    val bookedNightlyPrice: Double? = null
+    val bookedNightlyPrice: Double? = null,
+    val totalPriceCents: Long? = null,
+    val bookingTimeZone: String? = null
 ) : DataHolder(id)
 
 /** Matches an explicit offer link or an overlapping stay from a legacy reservation. */

@@ -53,8 +53,11 @@ internal fun LotteryWinReservationScreen(
     var confirmed by rememberSaveable(accountId, lottery.id) { mutableStateOf(false) }
     // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
     var confirmedSiteName by rememberSaveable(accountId, lottery.id) { mutableStateOf("") }
-    var confirmationReceipt by remember(accountId, lottery.id) {
-        mutableStateOf<ReservationReceipt?>(null)
+    // AI Citation [AI-54]
+    // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from the win push flow.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    var confirmation by rememberSaveable(accountId, lottery.id) {
+        mutableStateOf<ReservationConfirmation?>(null)
     }
     val notifyReservation = rememberReservationConfirmationNotifier(accountId, notificationsEnabled)
     var message by remember(accountId, lottery.id) { mutableStateOf<String?>(null) }
@@ -156,6 +159,14 @@ internal fun LotteryWinReservationScreen(
     }
 
     val selectedSite = sites.singleOrNull() ?: sites.firstOrNull { it.id == selectedSiteId }
+    confirmation?.let { saved ->
+        ReservationConfirmationDialog(
+            confirmation = saved,
+            receipt = saved.toReceipt(selectedSite),
+            notificationsEnabled = notificationsEnabled,
+            onClose = { confirmation = null }
+        )
+    }
     if (canBook && !cancelled && !confirmed && !declined && selectedSite != null) {
         ReservationDateSelectionDialog(
             lottery = lottery,
@@ -170,21 +181,13 @@ internal fun LotteryWinReservationScreen(
                     selectedSiteId = null
                 }
             },
-            onConfirmed = { receipt ->
-                confirmedSiteName = receipt.campsiteName.ifBlank { "Campsite" }
-                confirmationReceipt = receipt
+            onConfirmed = { saved ->
+                confirmedSiteName = saved.campsiteName
                 confirmed = true
-                notifyReservation(receipt)
+                confirmation = saved
+                notifyReservation(saved.toReceipt(selectedSite))
             },
             onDecline = { showDeclineConfirmation = true }
-        )
-    }
-
-    confirmationReceipt?.let { receipt ->
-        ReservationConfirmedDialog(
-            receipt = receipt,
-            notificationsEnabled = notificationsEnabled,
-            onDone = { confirmationReceipt = null }
         )
     }
 

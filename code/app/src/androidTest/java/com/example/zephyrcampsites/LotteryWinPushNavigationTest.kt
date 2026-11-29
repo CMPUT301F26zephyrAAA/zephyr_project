@@ -79,6 +79,7 @@ class LotteryWinPushNavigationTest {
             name = "Whispering Pines"
             ownerID = account.id
             maxOccupancy = 4
+            pricePerNight = 65.25
             this.rules = rules
             bookingPeriodStart = Date(now)
             bookingPeriodEnd = Date(now + 10 * day)
@@ -179,10 +180,10 @@ class LotteryWinPushNavigationTest {
                     .performScrollTo().assertExists()
                 compose.onNodeWithText("I have read and agree to the campsite rules and policies.")
                     .performScrollTo().performClick()
-                compose.onNodeWithTag("reservationGuestCount").performScrollTo().performTextInput("2")
+                compose.onNodeWithTag("ReservationGuestCount").performScrollTo().performTextInput("2")
                 confirm.performScrollTo().performClick()
-                waitForText("RESERVATION CONFIRMED")
-                compose.onNodeWithText("DONE").performClick()
+                waitForText("Reservation confirmed")
+                compose.onNodeWithText("Done").performScrollTo().performClick()
                 waitForText("Reservation confirmed. View it in My Trips.")
                 val booking = await(bookings.get(Source.SERVER)).documents.single()
                 assertEquals(account.id, booking.getString("rulesAcknowledgment.entrantId"))

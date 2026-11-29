@@ -196,7 +196,10 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             totalPaid = (document.get("totalPaid") as? Number)?.toDouble()
                 ?.takeIf { it.isFinite() && it >= 0 },
             bookedNightlyPrice = (document.get("bookedNightlyPrice") as? Number)?.toDouble()
-                ?.takeIf { it.isFinite() && it >= 0 }
+                ?.takeIf { it.isFinite() && it >= 0 },
+            totalPriceCents = (document.get("totalPriceCents") as? Number)?.toLong()
+                ?.takeIf { it in 0..9_007_199_254_740_991L },
+            bookingTimeZone = document.get("bookingTimeZone") as? String
         )
     }
 

@@ -1,4 +1,4 @@
-// Exercises date selection and required rules acknowledgment in the booking UI.
+// Exercises date selection, party size, and required rules acknowledgment.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Column
@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
@@ -39,6 +40,11 @@ class LotteryBookingPickerUiTest {
         return LotteryBookingPickerController.dayStartMillis(december, dayOfMonth, utc)
     }
 
+    // AI Citation [AI-54]
+    // OpenAI, Codex, US 01.05.01, 2026-11-28. Tests valid and over-capacity guest selections.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
+    // See the team AI Documentation Google Doc.
     @Test
     // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
     // See the team AI Documentation Google Doc.
@@ -51,7 +57,8 @@ class LotteryBookingPickerUiTest {
                 rules = CampsiteBookingRules("No generators.", "v1")
             )
         )
-        var confirmedStay: Triple<Long, Long, String>? = null
+        var confirmedStay: Triple<Long, Long, Int>? = null
+        var confirmedVersion: String? = null
 
         composeTestRule.setContent {
             ZephyrCampsitesTheme {
@@ -60,8 +67,10 @@ class LotteryBookingPickerUiTest {
                         availability = availability.value,
                         timeZone = utc,
                         nowMillis = day(1),
-                        onConfirm = { checkIn, checkout, version ->
-                            confirmedStay = Triple(checkIn, checkout, version)
+                        maxGuests = 4,
+                        onConfirm = { checkIn, checkout, guests, version ->
+                            confirmedStay = Triple(checkIn, checkout, guests)
+                            confirmedVersion = version
                         },
                         onDecline = {}
                     )
@@ -73,6 +82,8 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithText("Choose a check-out date.", substring = true)
             .assertIsDisplayed()
         composeTestRule.onNodeWithTag("ReservationDate_${day(12)}").performClick()
+        val guests = composeTestRule.onNodeWithTag("ReservationGuestCount")
+        guests.performScrollTo().performTextReplacement("5")
         val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
         val checkbox = composeTestRule.onNodeWithText(
             "I have read and agree to the campsite rules and policies."
@@ -80,6 +91,8 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithText("No generators.").performScrollTo().assertIsDisplayed()
         confirm.assertIsNotEnabled()
         checkbox.performScrollTo().assertIsOff().performClick()
+        confirm.assertIsNotEnabled()
+        guests.performScrollTo().performTextReplacement("3")
         confirm.assertIsEnabled()
 
         composeTestRule.runOnIdle {
@@ -90,11 +103,12 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithText("No open fires.").performScrollTo().assertIsDisplayed()
         checkbox.assertIsOff()
         confirm.assertIsNotEnabled()
-        checkbox.performClick()
+        checkbox.performScrollTo().performClick()
         confirm.performScrollTo().performClick()
 
         composeTestRule.runOnIdle {
-            assertEquals(Triple(day(10), day(12), "v2"), confirmedStay)
+            assertEquals(Triple(day(10), day(12), 3), confirmedStay)
+            assertEquals("v2", confirmedVersion)
         }
     }
 
@@ -112,7 +126,7 @@ class LotteryBookingPickerUiTest {
                     availability = availability,
                     timeZone = utc,
                     nowMillis = day(1),
-                    onConfirm = { _, _, _ -> error("No reservation should be available") },
+                    onConfirm = { _, _, _, _ -> error("No reservation should be available") },
                     onDecline = {}
                 )
             }
@@ -149,18 +163,28 @@ class LotteryBookingPickerUiTest {
     // AI Citation [AI-55] (Bhav Saluja). Exercises failures in the real booking dialog.
     // See the team AI Documentation Google Doc.
     @Test
-    fun acknowledgmentSaveFailureShowsAnErrorAndKeepsTheDialogOpen() {
+    fun acknowledgmentSaveFailureKeepsTheDialogOpenForASuccessfulRetry() {
         val gateway = BookingGateway()
         val message = "Could not save your reservation and rules acknowledgment. Try again."
         gateway.saveError = message
-        openDialogAndSelectStay(gateway, onConfirmed = { error("Failed save reported success") })
+        var receipt: ReservationConfirmation? = null
+        openDialogAndSelectStay(gateway, onConfirmed = { receipt = it })
 
         val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
         confirm.performScrollTo().assertIsEnabled().performClick()
         composeTestRule.onNodeWithText(message).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("ReservationDatePicker").assertIsDisplayed()
         confirm.assertIsEnabled()
-        composeTestRule.runOnIdle { assertEquals(1, gateway.saveAttempts) }
+        composeTestRule.runOnIdle {
+            assertEquals(null, receipt)
+            assertEquals(1, gateway.saveAttempts)
+            gateway.saveError = null
+        }
+        confirm.performScrollTo().performClick()
+        composeTestRule.runOnIdle {
+            assertEquals(2, gateway.saveAttempts)
+            assertEquals("saved-reservation", receipt?.reservationId)
+        }
     }
 
     @Test
@@ -202,7 +226,10 @@ class LotteryBookingPickerUiTest {
         confirm.assertIsEnabled()
     }
 
-    private fun openDialogAndSelectStay(gateway: BookingGateway, onConfirmed: (ReservationReceipt) -> Unit) {
+    private fun openDialogAndSelectStay(
+        gateway: BookingGateway,
+        onConfirmed: (ReservationConfirmation) -> Unit
+    ) {
         composeTestRule.setContent {
             ZephyrCampsitesTheme {
                 ReservationDateSelectionDialog(
@@ -220,7 +247,7 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithText(ACKNOWLEDGMENT).performScrollTo().performClick()
         val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
         confirm.performScrollTo().assertIsNotEnabled()
-        val guests = composeTestRule.onNodeWithTag("reservationGuestCount")
+        val guests = composeTestRule.onNodeWithTag("ReservationGuestCount")
         guests.performScrollTo().performTextInput("2")
     }
 
@@ -275,13 +302,22 @@ class LotteryBookingPickerUiTest {
             campsiteId: String,
             start: Long,
             end: Long,
-            rulesVersion: String,
             numberOfGuests: Int,
-            onSuccess: (ConfirmedLotteryBooking) -> Unit,
+            bookingTimeZone: String,
+            rulesVersion: String,
+            onSuccess: (ReservationConfirmation) -> Unit,
             onError: (message: String, rulesChanged: Boolean) -> Unit
         ) {
             saveAttempts++
-            onError(checkNotNull(saveError), false)
+            val error = saveError
+            if (error != null) {
+                onError(error, false)
+            } else {
+                onSuccess(ReservationConfirmation(
+                    "saved-reservation", "Whispering Pines", start, end,
+                    numberOfGuests, 6525L, bookingTimeZone, cancelled = false
+                ))
+            }
         }
 
         fun finishRefresh() {

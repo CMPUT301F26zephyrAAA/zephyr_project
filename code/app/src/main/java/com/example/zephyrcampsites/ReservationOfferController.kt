@@ -26,9 +26,10 @@ interface ReservationBookingGateway {
         campsiteId: String,
         start: Long,
         end: Long,
-        rulesVersion: String,
         numberOfGuests: Int,
-        onSuccess: (ConfirmedLotteryBooking) -> Unit,
+        bookingTimeZone: String,
+        rulesVersion: String,
+        onSuccess: (ReservationConfirmation) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     )
 }
@@ -72,21 +73,23 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-    // AI Citation [AI-55] (Bhav Saluja). Passes the accepted rules version to Firebase.
+    // AI Citation [AI-54] [AI-55] (Bhav Saluja). Passes the accepted rules and returns the receipt.
     // See the team AI Documentation Google Doc.
-    /** Confirms a winning entrant's selected stay after they accept the campsite rules. */
+    /** Saves the selected stay with its acknowledgment and returns the confirmation. */
     override fun confirmBooking(
         lotteryId: String,
         campsiteId: String,
         start: Long,
         end: Long,
-        rulesVersion: String,
         numberOfGuests: Int,
-        onSuccess: (ConfirmedLotteryBooking) -> Unit,
+        bookingTimeZone: String,
+        rulesVersion: String,
+        onSuccess: (ReservationConfirmation) -> Unit,
         onError: (message: String, rulesChanged: Boolean) -> Unit
     ) {
         reservationOfferModel.confirmBooking(
-            lotteryId, campsiteId, start, end, rulesVersion, numberOfGuests, onSuccess, onError
+            lotteryId, campsiteId, start, end, numberOfGuests, bookingTimeZone,
+            rulesVersion, onSuccess, onError
         )
     }
 
