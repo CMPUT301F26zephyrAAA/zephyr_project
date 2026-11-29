@@ -2,10 +2,12 @@
 // OpenAI, ChatGPT assisted with entrant eligibility validation,
 // interrupted draw recovery, scheduling, and failure handling.
 // AI usage and citations documented in the GitHub Wiki.
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+const {FieldValue} = require("firebase-admin/firestore");
 
 // Connect the Cloud Function to our Firebase project.
 admin.initializeApp();
@@ -20,6 +22,7 @@ Object.assign(exports, require("./accountActions")(db));
 Object.assign(exports, require("./imageModeration")(db));
 Object.assign(exports, require("./sharedLotteries")(db));
 Object.assign(exports, require("./lotteryActions")(db));
+Object.assign(exports, require("./lotteryWinnerPush")(db, admin.messaging()));
 
 /**
  * Returns canonical, unique waiting-list registrations for a lottery.
@@ -159,7 +162,8 @@ async function claimLotteryDraw(lotteryId) {
     if (lottery.drawCompleted === true ||
         lottery.drawStatus !== "PENDING" ||
         !Number.isFinite(lottery.registrationEnd) ||
-        lottery.registrationEnd > Date.now()) {
+        lottery.registrationEnd > Date.now() ||
+        await lotteryOwnerRevoked(transaction, lottery)) {
       return null;
     }
 
@@ -174,6 +178,30 @@ async function claimLotteryDraw(lotteryId) {
   });
 }
 
+
+/**
+ * Reads the owner revocation within the draw transaction.
+ * @param {FirebaseFirestore.Transaction} transaction Current draw transaction.
+ * @param {Object} lottery Saved lottery.
+ * @return {Promise<boolean>} Whether this campsite's owner was revoked.
+ */
+async function lotteryOwnerRevoked(transaction, lottery) {
+  const campsiteId = lottery.campsiteId;
+  if (
+    typeof campsiteId !== "string" || !campsiteId || campsiteId.includes("/")
+  ) {
+    return false;
+  }
+  const site = await transaction.get(db.collection("campsite").doc(campsiteId));
+  const ownerId = site.get("ownerID");
+  if (typeof ownerId !== "string" || !ownerId || ownerId.includes("/")) {
+    return false;
+  }
+  const flag = await transaction.get(
+      db.collection("revokedCampsiteOwners").doc(ownerId),
+  );
+  return flag.exists;
+}
 
 /**
  * Releases a lottery claim if the draw fails.
@@ -271,8 +299,179 @@ async function recoverExpiredLotteryDraw(lotteryId) {
 }
 
 
-// Export the helper so we can test the winner selection separately.
+// AI Citation [AI-44]
+// Anthropic, Claude Code assisted with the US 01.03.02 not-selected
+// notification saved by the lottery draw.
+// AI usage and citation documented in the team AI Documentation.
+// Limits keep each notification small, so a long name cannot make the
+// draw's write fail. The lottery limit matches saveLotterySettings.
+const MAX_LOTTERY_NAME_LENGTH = 200;
+const MAX_CAMPSITE_NAME_LENGTH = 100;
+const MAX_LISTED_CAMPSITES = 3;
+
+/**
+ * Shortens text to a maximum number of characters, ending with "…".
+ *
+ * @param {string} text Text to shorten.
+ * @param {number} maxLength Maximum number of characters.
+ * @return {string} The text, shortened if needed.
+ */
+function shorten(text, maxLength) {
+  // Count characters, not UTF-16 units, so emoji are not split.
+  const characters = Array.from(text);
+  if (characters.length <= maxLength) {
+    return text;
+  }
+  return characters.slice(0, maxLength - 1).join("").trimEnd() + "…";
+}
+
+/**
+ * Joins campsite names for a sentence, such as "A, B, and C".
+ *
+ * Lists at most three names, each shortened, and counts the rest.
+ *
+ * @param {Array<string>} names Campsite names.
+ * @return {string} Names joined for the message.
+ */
+function joinCampsiteNames(names) {
+  const listed = names.slice(0, MAX_LISTED_CAMPSITES)
+      .map((name) => shorten(name, MAX_CAMPSITE_NAME_LENGTH));
+  const remaining = names.length - listed.length;
+  if (remaining > 0) {
+    return `${listed.join(", ")}, and ${remaining} more ` +
+      (remaining === 1 ? "campsite" : "campsites");
+  }
+  if (listed.length <= 2) {
+    return listed.join(" and ");
+  }
+  return listed.slice(0, -1).join(", ") + ", and " + listed[listed.length - 1];
+}
+
+/**
+ * Builds the message sent to entrants who were not selected.
+ *
+ * @param {string} lotteryName Lottery name.
+ * @param {Array<string>} campsiteNames Names of the lottery's campsites.
+ * @return {string} Notification message.
+ */
+function notSelectedMessage(lotteryName, campsiteNames) {
+  const campsites = campsiteNames.length > 0 ?
+    joinCampsiteNames(campsiteNames) : "your campsite";
+  const name = shorten(lotteryName, MAX_LOTTERY_NAME_LENGTH);
+  return `You were not selected in the "${name}" lottery for ` +
+    `${campsites}. You are on the backup list in case a spot opens up.`;
+}
+
+// Entrants handled per read and per batch write. Each batch stays near
+// 1 MB at most, far below Firestore's 10 MiB request limit.
+const NOTIFICATION_BATCH_SIZE = 300;
+
+/**
+ * Sends the in-app notification to each entrant who was not selected.
+ *
+ * Runs after the draw is saved, so the number of entrants or the length
+ * of names can never stop the draw from completing. The draw marks the
+ * lottery with notSelectedNotified: false, and this sets it to true once
+ * every notification is written. Each entrant's record has a fixed ID, so
+ * a retry after a partial send rewrites the same records without
+ * duplicates. Entrants who opted out are recorded as intended recipients
+ * but not delivered the notification.
+ *
+ * @param {string} lotteryId ID of the completed lottery.
+ * @return {Promise<number>} Number of notifications written.
+ */
+async function sendNotSelectedNotifications(lotteryId) {
+  const lotteryRef = db.collection("lottery").doc(lotteryId);
+  const [lotteryDoc, resultDoc] = await db.getAll(
+      lotteryRef,
+      db.collection("lotteryDrawResults").doc(lotteryId),
+  );
+  if (!lotteryDoc.exists || !resultDoc.exists ||
+      lotteryDoc.get("drawStatus") !== "COMPLETED" ||
+      lotteryDoc.get("notSelectedNotified") !== false) {
+    return 0;
+  }
+  const lottery = lotteryDoc.data();
+
+  // The saved result decides who lost.
+  const backupIds = [...new Set(
+      (resultDoc.get("backupIds") || []).filter((id) =>
+        typeof id === "string" && id.trim() !== "" && !id.includes("/")),
+  )];
+
+  // Older lotteries only have campsiteId.
+  const campsiteIds = [...new Set(
+      (Array.isArray(lottery.campsiteIds) && lottery.campsiteIds.length > 0 ?
+        lottery.campsiteIds : [lottery.campsiteId])
+          .filter((id) => typeof id === "string" && id.trim() !== ""),
+  )];
+  const campsites = campsiteIds.length > 0 ?
+      await db.getAll(...campsiteIds.map(
+          (id) => db.collection("campsite").doc(id),
+      )) : [];
+  const campsiteNames = campsites
+      .map((campsite) => campsite.get("name"))
+      .filter((name) => typeof name === "string" && name.trim() !== "")
+      .map((name) => name.trim());
+
+  const hasLotteryName = typeof lottery.lotteryName === "string" &&
+      lottery.lotteryName.trim() !== "";
+  const lotteryName = hasLotteryName ?
+      shorten(lottery.lotteryName.trim(), MAX_LOTTERY_NAME_LENGTH) :
+      "Campsite lottery";
+
+  // saveLotterySettings requires these, so a fallback means an older or
+  // malformed record. Log it and still send the notification.
+  if (!hasLotteryName) {
+    logger.warn(`Lottery ${lotteryId} has no name for its notification.`);
+  }
+  if (campsiteNames.length < campsiteIds.length || campsiteIds.length === 0) {
+    logger.warn(
+        `Lottery ${lotteryId} is missing campsite names for its notification.`,
+    );
+  }
+
+  const message = notSelectedMessage(lotteryName, campsiteNames);
+  for (let i = 0; i < backupIds.length; i += NOTIFICATION_BATCH_SIZE) {
+    const ids = backupIds.slice(i, i + NOTIFICATION_BATCH_SIZE);
+    const profiles = await db.getAll(
+        ...ids.map((id) => db.collection("accounts").doc(id)),
+    );
+    const batch = db.batch();
+    for (const profile of profiles) {
+      // A missing preference counts as enabled, as in lotteryNotifications.js.
+      const preference = profile.get("notificationsEnabled");
+      const enabled = profile.exists &&
+        profile.get("deletionPending") !== true &&
+        (preference === undefined || preference === null ||
+          preference === true);
+      batch.set(
+          db.collection("lotteryNotifications")
+              .doc(`${lotteryId}-not-selected-${profile.id}`),
+          {
+            lotteryId,
+            lotteryName,
+            campsiteId: campsiteIds[0] || "",
+            // Keeps draw results out of every owner's sent history.
+            senderAccountId: "system",
+            message,
+            allEntrants: false,
+            intendedRecipientIds: [profile.id],
+            deliveredRecipientIds: enabled ? [profile.id] : [],
+            sentAt: FieldValue.serverTimestamp(),
+          },
+      );
+    }
+    await batch.commit();
+  }
+
+  await lotteryRef.update({notSelectedNotified: true});
+  return backupIds.length;
+}
+
+// Export the helpers so we can test them separately.
 exports.selectWinners = selectWinners;
+exports.notSelectedMessage = notSelectedMessage;
 
 /**
  * Atomically saves winners, backups, and completed lottery results.
@@ -317,7 +516,8 @@ async function saveLotteryDraw(
     // Check that registration has ended and the winner count is unchanged.
     if (!Number.isFinite(lottery.registrationEnd) ||
         lottery.registrationEnd > Date.now() ||
-        lottery.numberOfWinners !== numberOfWinners) {
+        lottery.numberOfWinners !== numberOfWinners ||
+        await lotteryOwnerRevoked(transaction, lottery)) {
       throw new Error("Lottery settings changed during the draw");
     }
 
@@ -434,12 +634,14 @@ async function saveLotteryDraw(
       completedAt: completedAt,
     });
 
-    // Mark the lottery as completed.
+    // Mark the lottery as completed. Losers' notifications are sent after
+    // this transaction commits, so their size cannot affect the draw.
     transaction.update(lotteryRef, {
       drawCompleted: true,
       drawCompletedAt: completedAt,
       drawStatus: "COMPLETED",
       drawStartedAt: 0,
+      ...(backups.length > 0 ? {notSelectedNotified: false} : {}),
     });
   });
 }
@@ -486,6 +688,27 @@ exports.automaticLotteryDraw = onSchedule(
         } catch (error) {
           logger.error(
               `Failed to recover lottery ${document.id}:`,
+              error,
+          );
+        }
+      }
+
+      // Finish not-selected notifications that an earlier run did not.
+      const unsentSnapshot = await db.collection("lottery")
+          .where("drawStatus", "==", "COMPLETED")
+          .where("notSelectedNotified", "==", false)
+          .get();
+
+      for (const document of unsentSnapshot.docs) {
+        try {
+          const sent = await sendNotSelectedNotifications(document.id);
+          logger.info(
+              `Lottery ${document.id}: ${sent} not-selected ` +
+              "notifications sent.",
+          );
+        } catch (error) {
+          logger.error(
+              `Failed to send notifications for lottery ${document.id}:`,
               error,
           );
         }
@@ -584,6 +807,21 @@ exports.automaticLotteryDraw = onSchedule(
             } catch (releaseError) {
               logger.error("Failed to release lottery claim:", releaseError);
             }
+            continue;
+          }
+
+          // The draw is saved. A failed send is retried on the next run.
+          try {
+            const sent = await sendNotSelectedNotifications(document.id);
+            logger.info(
+                `Lottery ${document.id}: ${sent} not-selected ` +
+                "notifications sent.",
+            );
+          } catch (error) {
+            logger.error(
+                `Failed to send notifications for lottery ${document.id}:`,
+                error,
+            );
           }
         }
       }

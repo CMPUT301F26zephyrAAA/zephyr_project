@@ -6,11 +6,11 @@ const {test} = require("node:test");
 const {sharedLotteryHandlers} = require("../sharedLotteries");
 const accountActions = require("../accountActions");
 
-/** Callable error shape used by the Firestore fixture. */
+/** Test stand-in for an error returned by a Firebase callable. */
 class TestHttpsError extends Error {
-  /**
-   * @param {string} code Firebase error code.
-   * @param {string} message Callable error message.
+  /** Creates an error with a callable status code.
+   * @param {string} code Callable status.
+   * @param {string} message Error message.
    */
   constructor(code, message) {
     super(message);
@@ -20,8 +20,8 @@ class TestHttpsError extends Error {
 
 const timestamp = (ms) => ({toMillis: () => ms});
 
-/**
- * @return {Object} Firestore fixture and callable handlers.
+/** Creates an isolated in-memory booking database.
+ * @return {Object} Test records and production callable handlers.
  */
 function fixture() {
   const rows = {
@@ -35,15 +35,17 @@ function fixture() {
       bookingPeriodStart: timestamp(30), bookingPeriodEnd: timestamp(100)},
   };
   let pending = Promise.resolve();
+  let nextDocumentId = 0;
   const snapshot = (path) => ({
     id: path.split("/")[1],
+    ref: path,
     exists: path in rows,
     data: () => rows[path],
     get: (key) => rows[path]?.[key],
   });
   const db = {
     collection: (name) => ({
-      doc: (id) => name + "/" + id,
+      doc: (id = "generated-" + ++nextDocumentId) => name + "/" + id,
       where: (key, op, value) => ({name, key, op, value}),
     }),
     runTransaction: (handler) => {
@@ -57,7 +59,7 @@ function fixture() {
               .filter(([path, data]) => path.startsWith(name + "/") &&
                 (op === "==" ? data[key] === value : data[key] >= value))
               .map(([path]) => snapshot(path));
-          return {docs};
+          return {docs, empty: docs.length === 0};
         };
         const response = await handler({
           get,
@@ -104,10 +106,8 @@ const settings = {
 };
 const stay = {lotteryId: "shared", campsiteId: "2", start: 30, end: 45};
 
-/**
- * Sets up a shared lottery and draw result.
- * @param {Object} f Firestore fixture.
- * @return {Promise<void>} Completion of fixture setup.
+/** Seeds a completed draw with winners and a backup.
+ * @param {Object} f Booking fixture.
  */
 async function draw(f) {
   await f.saveLotterySettings(request("owner", settings));
@@ -125,7 +125,7 @@ async function draw(f) {
   }
 }
 
-test("owner saves multiple campsites they own", async () => {
+test("shared lottery requires ownership of all linked campsites", async () => {
   const f = fixture();
   await assert.rejects(f.saveLotterySettings(request("owner", {
     ...settings, campsiteIds: ["1", "3"],
@@ -201,21 +201,28 @@ test("campsite edits are checked and lock at registration", async () => {
 test("availability requires a winner, linked site, and dates", async () => {
   const f = fixture();
   await draw(f);
-  await assert.rejects(f.confirmLotteryBooking(request("backup", stay)),
+  await assert.rejects(
+      f.confirmLotteryBooking(
+          request("backup", stay),
+      ),
       {code: "permission-denied"});
   await assert.rejects(
-      f.confirmLotteryBooking(request("a", {...stay, campsiteId: "4"})),
+      f.confirmLotteryBooking(
+          request("a", {...stay, campsiteId: "4"}),
+      ),
       {code: "invalid-argument"});
   await assert.rejects(
-      f.confirmLotteryBooking(request("a", {...stay, end: 61})),
+      f.confirmLotteryBooking(
+          request("a", {...stay, end: 61}),
+      ),
       {code: "invalid-argument"});
   const check = await f.confirmLotteryBooking(
       request("a", {...stay, checkOnly: true}),
   );
   assert.deepEqual(check, {available: true});
-  assert.equal(
-      Object.keys(f.rows).some((key) => key.startsWith("reservation/")), false,
-  );
+  const hasBooking = Object.keys(f.rows).some((key) =>
+    key.startsWith("reservation/"));
+  assert.equal(hasBooking, false);
 });
 
 test("availability returns only active booked ranges within the " +
@@ -274,36 +281,46 @@ test("one reservation per offer and no overlaps on the same site", async () => {
       await f.confirmLotteryBooking(request("a", stay)), {reservationId},
   );
   await assert.rejects(
-      f.confirmLotteryBooking(request("a", {...stay, campsiteId: "1"})),
+      f.confirmLotteryBooking(
+          request("a", {...stay, campsiteId: "1"}),
+      ),
       {code: "already-exists"});
   await assert.rejects(
-      f.confirmLotteryBooking(request("b", {...stay, start: 40})),
+      f.confirmLotteryBooking(
+          request("b", {...stay, start: 40}),
+      ),
       {code: "already-exists"});
   await f.confirmLotteryBooking(request("b", {...stay, start: 45, end: 60}));
   await f.confirmLotteryBooking(request("c", {...stay, campsiteId: "1"}));
 });
 
-test("confirmation rechecks dates and ignores cancelled stays", async () => {
+test("confirmation rechecks availability and ignores cancels", async () => {
   const f = fixture();
   await draw(f);
   await f.confirmLotteryBooking(request("a", {...stay, checkOnly: true}));
   const {reservationId} = await f.confirmLotteryBooking(request("b", stay));
   await assert.rejects(
       f.confirmLotteryBooking(request("a", stay)),
-      {code: "already-exists"});
+      {code: "already-exists"},
+  );
   f.rows["reservation/" + reservationId].cancelled = true;
   await f.confirmLotteryBooking(request("a", stay));
   await assert.rejects(
-      f.confirmLotteryBooking(request("b", {...stay, campsiteId: "1"})),
+      f.confirmLotteryBooking(
+          request("b", {...stay, campsiteId: "1"}),
+      ),
       {code: "already-exists"});
 });
 
-test("booking enforces campsite availability and declined offers", async () => {
+test("booking enforces site availability and offer declines", async () => {
   const f = fixture();
   await draw(f);
   f.rows["campsite/2"].bookingPeriodStart = timestamp(35);
   f.rows["campsite/2"].bookingPeriodEnd = timestamp(50);
-  await assert.rejects(f.confirmLotteryBooking(request("a", stay)),
+  await assert.rejects(
+      f.confirmLotteryBooking(
+          request("a", stay),
+      ),
       {code: "failed-precondition"});
   const validStay = {...stay, start: 35, end: 50, checkOnly: true};
   await f.confirmLotteryBooking(request("a", validStay));
@@ -315,7 +332,7 @@ test("booking enforces campsite availability and declined offers", async () => {
       {code: "permission-denied"});
 });
 
-test("past legacy stays do not consume a new winning offer", async () => {
+test("past legacy reservations leave new offers valid", async () => {
   const f = fixture();
   await draw(f);
   f.rows["reservation/old"] = {
@@ -348,7 +365,7 @@ test("linked legacy stays consume the offer when they overlap", async () => {
       });
 });
 
-test("decline rejects a booking on a secondary campsite", async () => {
+test("a booking on a secondary campsite cannot be declined", async () => {
   const f = fixture();
   await draw(f);
   await f.confirmLotteryBooking(request("a", stay));
@@ -369,7 +386,7 @@ test("decline rejects a booking on a secondary campsite", async () => {
   assert.equal(f.rows["lotteryDrawResults/shared"].declinedIds, undefined);
 });
 
-test("create rejects overlaps on a secondary campsite", async () => {
+test("create rejects overlap with a secondary campsite", async () => {
   const f = fixture();
   const {createLottery} = require("../lotteryActions")(f.db);
   const base = Date.now() + 100000;
@@ -416,7 +433,7 @@ test("edit checks a shared lottery's secondary campsite", async () => {
   assert.deepEqual(f.rows["lottery/shared"].campsiteIds, ["1", "2"]);
 });
 
-test("both edit callables lock dates after registration opens", async () => {
+test("both edit callables enforce the registration cutoff", async () => {
   const f = fixture();
   const {updateLottery} = require("../lotteryActions")(f.db);
   const base = Date.now();
@@ -436,4 +453,88 @@ test("both edit callables lock dates after registration opens", async () => {
   await assert.rejects(f.saveLotterySettings(request("owner", change)),
       {code: "failed-precondition"});
   assert.equal(f.rows["lottery/shared"].registrationEnd, base + 10000);
+});
+
+test("revocation prevents bookings and preserves history", async () => {
+  const f = fixture();
+  await draw(f);
+  const {reservationId} = await f.confirmLotteryBooking(request("a", stay));
+  const saved = f.rows["reservation/" + reservationId];
+  f.rows["revokedCampsiteOwners/auth_owner"] = {revoked: true};
+  const newStay = {...stay, campsiteId: "1"};
+  await assert.rejects(
+      f.listLotteryBookingAvailability(request("b", newStay)),
+      {code: "failed-precondition"},
+  );
+  await assert.rejects(
+      f.confirmLotteryBooking(request("b", {...newStay, checkOnly: true})),
+      {code: "failed-precondition"},
+  );
+  await assert.rejects(
+      f.confirmLotteryBooking(request("b", newStay)),
+      {code: "failed-precondition"},
+  );
+  await assert.rejects(
+      f.saveLotterySettings(request("owner", {...settings, create: false})),
+      {code: "permission-denied"},
+  );
+  const retry = await f.confirmLotteryBooking(request("a", stay));
+  assert.deepEqual(retry, {reservationId});
+  assert.deepEqual(f.rows["reservation/" + reservationId], saved);
+  const reservations = Object.keys(f.rows).filter((key) =>
+    key.startsWith("reservation/"),
+  );
+  assert.equal(reservations.length, 1);
+});
+
+test("revocation cancels active records and notifies entrants", async () => {
+  const f = fixture();
+  const now = Date.now();
+  f.rows["accounts/auth_a"] = {};
+  f.rows["accounts/auth_b"] = {notificationsEnabled: false};
+  const lottery = {campsiteId: "1", bookingEnd: now + 60000,
+    drawStatus: "COMPLETED", drawCompleted: true, entrantCount: 2};
+  f.rows["lottery/active"] = lottery;
+  const drawResult = {winnerIds: ["auth_a", "auth_b"]};
+  f.rows["lotteryDrawResults/active"] = drawResult;
+  const entry = {
+    lotteryId: "active", accountId: "auth_a", drawStatus: "WINNER",
+  };
+  f.rows["waitingList/active_auth_a"] = entry;
+  const booking = {campsiteId: "1", accountId: "auth_a",
+    bookedPeriodEnd: timestamp(now + 60000), cancelled: false};
+  f.rows["reservation/current"] = booking;
+  f.rows["reservation/past"] = {
+    ...booking, bookedPeriodEnd: timestamp(now - 1),
+  };
+  f.rows["reservation/optout"] = {...booking, accountId: "auth_b"};
+  f.rows["reservation/other"] = {...booking, campsiteId: "3"};
+  const {removeOwnerPrivileges} = accountActions(f.db);
+  const revoke = {
+    auth: {uid: "admin", token: {admin: true}},
+    data: {ownerId: "auth_owner", reason: "Policy violation"},
+  };
+  await removeOwnerPrivileges.run(revoke);
+  await removeOwnerPrivileges.run(revoke);
+  assert.equal(f.rows["accounts/auth_owner"].ownerPrivilegesRevoked, true);
+  assert.equal(booking.cancelled, true);
+  assert.equal(booking.accountId, "auth_a");
+  assert.equal(f.rows["reservation/optout"].cancelled, true);
+  assert.equal(f.rows["reservation/past"].cancelled, false);
+  assert.equal(f.rows["reservation/other"].cancelled, false);
+  assert.equal(lottery.drawStatus, "CANCELLED");
+  assert.equal(lottery.entrantCount, 2);
+  assert.equal(f.rows["waitingList/active_auth_a"], entry);
+  assert.deepEqual(drawResult.winnerIds, ["auth_a", "auth_b"]);
+  const notices = Object.entries(f.rows).filter(([path]) =>
+    path.startsWith("lotteryNotifications/"),
+  ).map(([, notice]) => notice);
+  assert.equal(notices.length, 2);
+  for (const notice of notices) {
+    assert.deepEqual(notice.deliveredRecipientIds, ["auth_a"]);
+    assert.match(notice.message, /owner's profile has been shut down/);
+    assert.match(notice.message, /has been cancelled/);
+  }
+  const lotteryNotice = notices.find((notice) => notice.lotteryId === "active");
+  assert.match(lotteryNotice.message, /No draw will take place/);
 });

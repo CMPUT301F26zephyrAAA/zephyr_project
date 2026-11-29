@@ -382,8 +382,18 @@ test("rules deny direct lottery creates and settings changes", async () => {
     registrationEnd: values.bookingEnd + day,
   })).status, 403);
   assert.equal((await patch(owner, path, {
+    numberOfWinners: values.numberOfWinners + 1,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
+    waitlistCapacity: 50,
+  })).status, 403);
+  assert.equal((await patch(owner, path, {
     lotteryName: "Renamed directly",
   })).status, 403);
-  assert.equal((await patch(owner, path, {numberOfWinners: 2})).status, 403);
-  assert.equal((await patch(owner, path, {waitlistCapacity: 4})).status, 403);
+
+  const unopenedLottery = await seed({campsiteId: site, campsiteIds: [site]});
+  assert.equal((await patch(owner, `lottery/${unopenedLottery}`, {
+    numberOfWinners: 2,
+    waitlistCapacity: 50,
+  })).status, 403);
 });

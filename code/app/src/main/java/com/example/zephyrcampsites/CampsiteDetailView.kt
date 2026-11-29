@@ -4,6 +4,7 @@ package com.example.zephyrcampsites
 // status display and decline confirmation UI.
 // AI usage and citation documented in the GitHub Wiki.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 
 import android.content.Intent
 import androidx.compose.foundation.Image
@@ -326,6 +327,15 @@ class CampsiteDetailView {
                         onError = onError,
                     )
                 },
+                removeReview = { selected, onResult, onError ->
+                    moderationModel.removeAdminReview(
+                        campsiteId = ratingsCampsiteId,
+                        adminAccountId = requireNotNull(moderationAccountId),
+                        selected = selected,
+                        onResult = onResult,
+                        onError = onError,
+                    )
+                },
                 onBack = { showingRatings = false },
             )
             return
@@ -398,9 +408,13 @@ class CampsiteDetailView {
                 )
             }
         }
+        // AI Citation [AI-44] Anthropic, Claude Code, refreshing the draw result. See the AI Documentation.
+        // Reloads the entrant's result when the draw finishes while this page is open.
         LaunchedEffect(
             showEntrantActions,
             lottery?.id,
+            lottery?.drawStatus,
+            lottery?.drawCompleted,
             accountId,
             reservationOfferController
         ) {
@@ -822,7 +836,7 @@ class CampsiteDetailView {
                                     enabled = !removing,
                                     modifier = Modifier.fillMaxWidth().testTag("ViewCampsiteRatings"),
                                 ) {
-                                    Text("View Ratings")
+                                    Text("View Ratings and Reviews")
                                 }
                             }
                             Button(
