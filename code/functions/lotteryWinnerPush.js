@@ -1,3 +1,4 @@
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Registers private FCM tokens and sends draw and promotion winner pushes.
 // AI Citation [AI-53]
 // OpenAI, Codex, US 01.03.01, 2026-11-28.

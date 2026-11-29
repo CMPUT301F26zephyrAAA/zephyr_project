@@ -1,3 +1,4 @@
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Lists in-app and push notification records for verified administrators.
 // OpenAI Codex, 2026-11-28, US 03.08.01. Generated the admin log endpoint.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");

@@ -1,3 +1,4 @@
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Shows notification history, combined filters, and notification details in admin mode.
 // OpenAI Codex, 2026-11-28, US 03.08.01. Generated the Compose notification log screen.
 package com.example.zephyrcampsites

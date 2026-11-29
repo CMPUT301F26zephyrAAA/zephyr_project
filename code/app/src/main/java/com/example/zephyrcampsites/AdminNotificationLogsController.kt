@@ -1,3 +1,4 @@
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Validates and applies the administrator's combined notification log filters.
 // OpenAI Codex, 2026-11-28, US 03.08.01. Generated the combined filter logic.
 package com.example.zephyrcampsites
