@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +49,7 @@ import java.util.TimeZone
 internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
     val model = remember(accountId) { AdminNotificationLogsModel() }
     var logs by remember(model) { mutableStateOf<List<AdminNotificationLog>>(emptyList()) }
-    var filters by remember(model) { mutableStateOf(AdminNotificationLogFilters()) }
+    var filters by remember(model) { mutableStateOf(AdminNotificationLogFilters.recent()) }
     var loading by remember(model) { mutableStateOf(true) }
     var error by remember(model) { mutableStateOf<String?>(null) }
     var showFilters by remember(model) { mutableStateOf(false) }
@@ -68,7 +70,7 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
         val currentRequest = request
         loading = true
         error = null
-        model.search(filters, nextPage) { request == currentRequest }.addOnCompleteListener { task ->
+        model.load(filters, nextPage).addOnCompleteListener { task ->
             if (request != currentRequest) {
                 return@addOnCompleteListener
             }
@@ -87,6 +89,8 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
                         "The notification logs service could not be found."
                     FirebaseFunctionsException.Code.UNAVAILABLE ->
                         "The notification logs service is temporarily unavailable. Try again."
+                    FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+                        "The notification search index is being prepared. Try again later."
                     else -> "Unable to load notification logs."
                 }
             }
@@ -156,6 +160,14 @@ private fun NotificationLogFiltersDialog(
     var draft by remember { mutableStateOf(filters) }
     var chooseStatus by remember { mutableStateOf(false) }
     var chooseDates by remember { mutableStateOf(false) }
+    var chooseSender by remember { mutableStateOf<Boolean?>(null) }
+    chooseSender?.let { sender ->
+        NotificationLogAccountPicker(sender, onBack = { chooseSender = null }) { account ->
+            draft = if (sender) draft.copy(sender = account) else draft.copy(recipient = account)
+            chooseSender = null
+        }
+        return
+    }
     // The calendar returns UTC midnight. Preserve the selected day for local-time filtering.
     val dateFormat = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
@@ -184,16 +196,19 @@ private fun NotificationLogFiltersDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                NotificationFilterField("Sender", draft.sender) { draft = draft.copy(sender = it) }
-                NotificationFilterField("Recipient name or ID", draft.recipient) {
-                    draft = draft.copy(recipient = it)
+                OutlinedButton(onClick = { chooseSender = true }) {
+                    Text(draft.sender?.let { "Sender: ${it.name}" } ?: "Any sender")
+                }
+                OutlinedButton(onClick = { chooseSender = false }) {
+                    Text(draft.recipient?.let { "Recipient: ${it.name}" } ?: "Any recipient")
                 }
                 OutlinedButton(onClick = { chooseDates = true }) {
                     Text(
                         if (draft.from.isBlank() && draft.through.isBlank()) {
                             "Select date range"
                         } else {
-                            "${draft.from} – ${draft.through}"
+                            if (draft.through.isBlank()) "From ${draft.from}"
+                            else "${draft.from} - ${draft.through}"
                         }
                     )
                 }
@@ -231,13 +246,60 @@ private fun NotificationLogFiltersDialog(
 }
 
 @Composable
-private fun NotificationFilterField(label: String, value: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+private fun NotificationLogAccountPicker(
+    sender: Boolean,
+    onBack: () -> Unit,
+    onSelect: (NotificationLogAccount?) -> Unit
+) {
+    val model = remember { AccountsModel() }
+    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    DisposableEffect(model) {
+        val listener = model.observeAccounts(
+            onSuccess = {
+                accounts = it
+                loading = false
+                failed = false
+            },
+            onError = {
+                loading = false
+                failed = true
+            }
+        )
+        onDispose { listener.remove() }
+    }
+    val choices = remember(accounts, query, sender) {
+        val profiles = accounts.filter { it.id.isNotBlank() }.map {
+            NotificationLogAccount(it.id, it.name.ifBlank { "Unnamed User" })
+        }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        val candidates = if (sender) listOf(NotificationLogAccount("system", "System")) + profiles
+        else profiles
+        candidates.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = onBack,
+        title = { Text(if (sender) "Choose sender" else "Choose recipient") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search by name") },
+                    singleLine = true
+                )
+                if (loading) Text("Loading profiles…")
+                if (failed) Text("Unable to load profiles.")
+                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                    items(choices, key = { it.id }) { account ->
+                        TextButton(onClick = { onSelect(account) }) { Text(account.name) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSelect(null) }) { Text("Any account") } },
+        dismissButton = { TextButton(onClick = onBack) { Text("Back") } }
     )
 }
 

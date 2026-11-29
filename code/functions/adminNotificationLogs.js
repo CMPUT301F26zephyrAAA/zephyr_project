@@ -31,14 +31,30 @@ module.exports = (db) => {
     if (request.auth.token.admin !== true) {
       throw new HttpsError("permission-denied", "Admin access is required.");
     }
-    const {cursor = {}} = request.data || {};
+    const {cursor = {}, fromMillis, untilMillis} = request.data || {};
     if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) {
       throw new HttpsError("invalid-argument", "Invalid log continuation.");
+    }
+    for (const boundary of [fromMillis, untilMillis]) {
+      if (boundary !== undefined && (!Number.isSafeInteger(boundary) ||
+          boundary < -62135596800000 || boundary > 253402300799999)) {
+        throw new HttpsError("invalid-argument", "Invalid log date range.");
+      }
+    }
+    if (fromMillis !== undefined && untilMillis !== undefined &&
+        fromMillis >= untilMillis) {
+      throw new HttpsError("invalid-argument", "Invalid log date range.");
     }
     const pages = await Promise.all(COLLECTIONS.map(async (collection) => {
       const after = cursor[collection];
       let query = db.collection(collection).orderBy("sentAt", "desc")
           .orderBy(FieldPath.documentId(), "desc").limit(PAGE_SIZE);
+      if (fromMillis !== undefined) {
+        query = query.where("sentAt", ">=", Timestamp.fromMillis(fromMillis));
+      }
+      if (untilMillis !== undefined) {
+        query = query.where("sentAt", "<", Timestamp.fromMillis(untilMillis));
+      }
       if (after !== undefined) {
         const {id, seconds, nanos} = after || {};
         if (typeof id !== "string" || !id || id.includes("/") ||
@@ -60,8 +76,31 @@ module.exports = (db) => {
       return seconds || nanos || a.source - b.source;
     });
     const page = records.slice(0, PAGE_SIZE);
+    // An inbox confirmation supersedes the older unverified device audit.
+    const duplicates = new Set();
+    const legacy = page.filter(({doc, source}) => source === 2 &&
+      doc.get("status") === "device-unverified" &&
+      typeof doc.get("reservationId") === "string" &&
+      /^[a-f0-9]{64}$/.test(doc.get("reservationId")));
+    if (legacy.length) {
+      const inbox = db.collection(COLLECTIONS[0]);
+      const refs = legacy.map(({doc}) =>
+        inbox.doc("reservation-confirmed-" + doc.get("reservationId")));
+      const confirmations = await db.getAll(...refs);
+      confirmations.forEach((confirmation, index) => {
+        const {doc} = legacy[index];
+        if (confirmation.exists &&
+            confirmation.get("type") === "reservation_confirmation" &&
+            confirmation.get("reservationId") === doc.get("reservationId") &&
+            confirmation.get("deliveredRecipientIds")?.includes(
+                doc.get("recipientAccountId"))) {
+          duplicates.add(doc.ref.path);
+        }
+      });
+    }
+    const visiblePage = page.filter(({doc}) => !duplicates.has(doc.ref.path));
     const ids = new Set();
-    for (const {doc} of page) {
+    for (const {doc} of visiblePage) {
       const data = doc.data();
       const participants = [
         data.senderAccountId, data.recipientAccountId,
@@ -90,7 +129,7 @@ module.exports = (db) => {
         }
       }
     }
-    const logs = page.map(({doc, source}) => {
+    const logs = visiblePage.map(({doc, source}) => {
       const data = doc.data();
       const fields = LOG_FIELDS.filter((field) => data[field] !== undefined);
       return {

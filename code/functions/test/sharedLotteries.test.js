@@ -306,8 +306,10 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   const {reservationId} = await f.confirmLotteryBooking(request("a", stay));
   const saved = f.rows["reservation/" + reservationId];
   const audit = f.rows["reservationNotificationLogs/" + reservationId];
-  assert.equal(audit.status, "device-unverified");
-  assert.equal(audit.recipientAccountId, "auth_a");
+  assert.equal(audit, undefined);
+  const notice = f.rows["lotteryNotifications/reservation-confirmed-" +
+    reservationId];
+  assert.deepEqual(notice.deliveredRecipientIds, ["auth_a"]);
   assert.equal(saved.campsiteId, "2");
   assert.equal(saved.lotteryId, "shared");
   assert.equal(saved.status, "confirmed");

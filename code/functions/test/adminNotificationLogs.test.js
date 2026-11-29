@@ -21,12 +21,24 @@ const admin = {uid: "admin", token: {admin: true}};
 function fixture(rows = []) {
   let reads = 0;
   const db = {
+    async getAll(...refs) {
+      const documents = refs.filter(({collection}) => collection);
+      return documents.map(({collection, id}) => {
+        const row = rows.find((row) =>
+          row.collection === collection && row.id === id);
+        return {id, exists: !!row, get: (field) => row?.fields?.[field]};
+      });
+    },
     collection(name) {
       let after;
       let size;
+      const bounds = [];
       const compare = (a, b) => b.time.seconds - a.time.seconds ||
         b.time.nanoseconds - a.time.nanoseconds || b.id.localeCompare(a.id);
       const query = {
+        doc(id) {
+          return {collection: name, id};
+        },
         orderBy() {
           return query;
         },
@@ -39,18 +51,27 @@ function fixture(rows = []) {
           size = count;
           return query;
         },
+        where(field, comparison, value) {
+          assert.equal(field, "sentAt");
+          bounds.push({comparison, value});
+          return query;
+        },
         async get() {
           reads++;
           const docs = rows.filter((row) => row.collection === name)
+              .filter(({time}) => bounds.every(({comparison, value}) =>
+                comparison === ">=" ? time.toMillis() >= value.toMillis() :
+                  time.toMillis() < value.toMillis()))
               .sort(compare)
               .filter((row) => !after || compare(row, after) > 0)
               .slice(0, size)
-              .map(({id, time}) => ({
+              .map(({id, time, fields}) => ({
                 id,
                 ref: {path: name + "/" + id},
-                get: () => time,
+                get: (field) => field === "sentAt" ? time : fields?.[field],
                 data: () => ({
                   message: id, senderAccountId: "system", sentAt: time,
+                  ...fields,
                 }),
               }));
           return {docs};
@@ -139,4 +160,47 @@ test("pagination crosses all sources with no missing or duplicate records",
       }
       assert.equal(new Set(visited.map(({path}) => path)).size, rows.length);
       assert.deepEqual(visited, expected);
+    });
+
+test("date bounds include the start and exclude the end across sources",
+    async () => {
+      const rows = collections.flatMap((collection) =>
+        [99, 100, 101].map((second) => ({
+          collection, id: String(second), time: new Timestamp(second, 0),
+        })));
+      const {run} = fixture(rows);
+      const response = await run({auth: admin, data: {
+        fromMillis: 100000, untilMillis: 101000,
+      }});
+      assert.deepEqual(response.logs.map(({path}) => path),
+          collections.map((collection) => collection + "/100"));
+      assert.equal(response.cursor, null);
+      await assert.rejects(run({auth: admin, data: {
+        fromMillis: 101000, untilMillis: 100000,
+      }}), {code: "invalid-argument"});
+    });
+
+test("legacy device audit is hidden only when its inbox confirmation exists",
+    async () => {
+      const reservationId = "a".repeat(64);
+      const recipient = "auth_entrant";
+      const time = new Timestamp(100, 0);
+      const audit = {
+        collection: collections[2], id: reservationId, time,
+        fields: {reservationId, recipientAccountId: recipient,
+          status: "device-unverified"},
+      };
+      const confirmation = {
+        collection: collections[0],
+        id: "reservation-confirmed-" + reservationId,
+        time, fields: {reservationId, type: "reservation_confirmation",
+          deliveredRecipientIds: [recipient]},
+      };
+      for (const rows of [[audit], [audit, confirmation]]) {
+        const {run} = fixture(rows);
+        const {logs} = await run({auth: admin});
+        assert.equal(logs.length, 1);
+        const expected = rows.at(-1);
+        assert.equal(logs[0].path, expected.collection + "/" + expected.id);
+      }
     });

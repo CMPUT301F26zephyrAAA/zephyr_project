@@ -9,12 +9,18 @@ import java.util.Calendar
 import java.util.Locale
 
 internal data class AdminNotificationLogFilters(
-    val sender: String = "",
-    val recipient: String = "",
+    val sender: NotificationLogAccount? = null,
+    val recipient: NotificationLogAccount? = null,
     val from: String = "",
     val through: String = "",
     val delivery: NotificationDelivery? = null
 ) {
+    fun dateBounds(): Map<String, Long> = buildMap {
+        parseDay(from)?.let { put("fromMillis", it.timeInMillis) }
+        parseDay(through)?.apply { add(Calendar.DAY_OF_MONTH, 1) }
+            ?.let { put("untilMillis", it.timeInMillis) }
+    }
+
     val dateError: String?
         get() {
             val start = parseDay(from)
@@ -28,23 +34,6 @@ internal data class AdminNotificationLogFilters(
             }
         }
 
-    fun matching(logs: List<AdminNotificationLog>): List<AdminNotificationLog> {
-        val start = parseDay(from)?.timeInMillis
-        val end = parseDay(through)?.apply { add(Calendar.DAY_OF_MONTH, 1) }?.timeInMillis
-        val senderQuery = sender.trim()
-        val recipientQuery = recipient.trim()
-        return logs.filter { log ->
-            val time = log.sentAtMillis
-            log.sender.contains(senderQuery, ignoreCase = true) &&
-                (recipientQuery.isEmpty() ||
-                    log.recipient?.contains(recipientQuery, ignoreCase = true) == true ||
-                    log.recipientLabel.contains(recipientQuery, ignoreCase = true)) &&
-                (delivery == null || log.delivery == delivery) &&
-                (start == null || (time != null && time >= start)) &&
-                (end == null || (time != null && time < end))
-        }
-    }
-
     private fun parseDay(input: String): Calendar? {
         val value = input.trim()
         if (!DATE_PATTERN.matches(value)) {
@@ -55,7 +44,15 @@ internal data class AdminNotificationLogFilters(
         return Calendar.getInstance().apply { time = date }
     }
 
-    private companion object {
-        val DATE_PATTERN = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    companion object {
+        private val DATE_PATTERN = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+        fun recent(): AdminNotificationLogFilters {
+            val format = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+            val start = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -29) }
+            return AdminNotificationLogFilters(from = format.format(start.time))
+        }
     }
 }
+
+internal data class NotificationLogAccount(val id: String, val name: String)

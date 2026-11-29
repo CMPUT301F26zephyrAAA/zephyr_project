@@ -22,6 +22,8 @@ Object.assign(exports, require("./accountActions")(db));
 Object.assign(exports, require("./imageModeration")(db));
 Object.assign(exports, require("./adminMessageLogs")(db));
 Object.assign(exports, require("./adminNotificationLogs")(db));
+Object.assign(exports,
+    require("./indexedNotificationLogs").indexedNotificationHandlers(db));
 Object.assign(exports, require("./sharedLotteries")(db));
 Object.assign(exports, require("./lotteryActions")(db));
 Object.assign(exports, require("./lotteryWinnerPush")(db, admin.messaging()));

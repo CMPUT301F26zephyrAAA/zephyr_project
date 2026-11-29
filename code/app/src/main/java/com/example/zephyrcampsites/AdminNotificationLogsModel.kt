@@ -4,7 +4,6 @@
 package com.example.zephyrcampsites
 
 import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.functions.FirebaseFunctions
 
 internal enum class NotificationDelivery(val label: String) {
@@ -45,38 +44,36 @@ internal data class AdminNotificationLogPage(
 internal class AdminNotificationLogsModel(
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
 ) {
-    /** Continues through older pages until the search finds a match or exhausts the logs. */
-    fun search(
+    /** Loads a server-filtered page, with one row per recipient. */
+    fun load(
         filters: AdminNotificationLogFilters,
-        cursor: Map<*, *>?,
-        isCurrent: () -> Boolean
+        cursor: Map<*, *>?
     ): Task<AdminNotificationLogPage> {
-        return load(cursor).onSuccessTask { page ->
-            val matches = filters.matching(page.logs)
-            if (matches.isEmpty() && page.next != null && isCurrent()) {
-                search(filters, page.next, isCurrent)
-            } else {
-                Tasks.forResult(page.copy(logs = matches))
-            }
+        val request = buildMap<String, Any> {
+            putAll(filters.dateBounds())
+            filters.sender?.let { put("sender", it.id) }
+            filters.recipient?.let { put("recipient", it.id) }
+            filters.delivery?.let { put("delivery", it.name) }
+            cursor?.let { put("cursor", it) }
         }
-    }
-
-    /** Loads one page in server order and expands records by recipient. */
-    fun load(cursor: Map<*, *>? = null): Task<AdminNotificationLogPage> {
-        return functions.getHttpsCallable("listAdminNotificationLogs")
-            .call(cursor?.let { mapOf("cursor" to it) } ?: emptyMap<String, Any>())
+        return functions.getHttpsCallable("searchAdminNotificationLogs").call(request)
             .continueWith { task ->
                 val response = task.getResult()!!.data as Map<*, *>
-                check(response.containsKey("cursor")) { "Notification log paging is unavailable." }
                 val names = response["names"] as? Map<*, *> ?: emptyMap<String, String>()
-                val rows = response["logs"] as List<*>
-                val logs = rows.flatMap { row ->
+                val logs = (response["logs"] as List<*>).map { row ->
                     val record = row as Map<*, *>
-                    when (record["channel"]) {
-                        "push" -> listOf(record.deviceLog("Push", names))
-                        "reservation-device" -> listOf(record.deviceLog("Reservation confirmation", names))
-                        else -> record.inAppLogs(names)
-                    }
+                    val recipient = record.stringField("recipientAccountId")
+                    val delivery = NotificationDelivery.entries.firstOrNull {
+                        it.name == record["delivery"]
+                    } ?: NotificationDelivery.UNKNOWN
+                    record.toLog(
+                        recipient,
+                        (names[recipient] as? String) ?: record.stringField("recipientName"),
+                        delivery,
+                        record.stringField("channel") ?: "Unknown",
+                        record.stringField("failureReason"),
+                        names
+                    )
                 }
                 AdminNotificationLogPage(logs, response["cursor"] as? Map<*, *>)
             }
@@ -85,48 +82,6 @@ internal class AdminNotificationLogsModel(
 
 private fun Map<*, *>.stringField(name: String) = (get(name) as? String)?.takeIf {
     it.isNotBlank()
-}
-
-private fun Map<*, *>.recipientIds(name: String) =
-    (get(name) as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }.orEmpty()
-
-private fun Map<*, *>.inAppLogs(profiles: Map<*, *>): List<AdminNotificationLog> {
-    val intended = recipientIds("intendedRecipientIds")
-    val delivered = recipientIds("deliveredRecipientIds").toSet()
-    val recipients: List<String?> = (intended + delivered).distinct().ifEmpty { listOf(null) }
-    val names = get("recipientNames") as? Map<*, *>
-    val failure = stringField("failureReason")
-    return recipients.map { recipient ->
-        val delivery = when {
-            failure != null -> NotificationDelivery.FAILED
-            recipient in delivered -> NotificationDelivery.IN_APP
-            recipient != null && get("deliveredRecipientIds") is List<*> ->
-                NotificationDelivery.SUPPRESSED
-            else -> NotificationDelivery.UNKNOWN
-        }
-        toLog(
-            recipient,
-            profiles[recipient] as? String
-                ?: (names?.get(recipient) as? String)?.takeUnless { it == "Unnamed entrant" },
-            delivery, "In-app", failure, profiles
-        )
-    }
-}
-
-private fun Map<*, *>.deviceLog(channel: String, profiles: Map<*, *>): AdminNotificationLog {
-    val delivery = when (stringField("status")) {
-        "device-unverified" -> NotificationDelivery.DEVICE_UNVERIFIED
-        "suppressed" -> NotificationDelivery.SUPPRESSED
-        "accepted" -> NotificationDelivery.PUSH_ACCEPTED
-        "failed" -> NotificationDelivery.FAILED
-        "pending" -> NotificationDelivery.PENDING
-        else -> NotificationDelivery.UNKNOWN
-    }
-    val recipient = stringField("recipientAccountId")
-    return toLog(
-        recipient, profiles[recipient] as? String, delivery, channel,
-        stringField("failureReason"), profiles
-    )
 }
 
 private fun Map<*, *>.toLog(

@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "adminNotificationSearch",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "keys", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "sentAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "messages",
       "queryScope": "COLLECTION",
       "fields": [
