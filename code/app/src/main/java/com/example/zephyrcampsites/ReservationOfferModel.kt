@@ -136,25 +136,36 @@ class ReservationOfferModel(
         start: Long,
         end: Long,
         checkOnly: Boolean,
-        onSuccess: (String?) -> Unit,
-        onError: (String) -> Unit
+        onSuccess: (ConfirmedLotteryBooking?) -> Unit,
+        onError: (String) -> Unit,
+        numberOfGuests: Int? = null
     ) {
         functions.getHttpsCallable("confirmLotteryBooking")
             .call(
-                mapOf(
-                    "lotteryId" to lotteryId,
-                    "campsiteId" to campsiteId,
-                    "start" to start,
-                    "end" to end,
-                    "checkOnly" to checkOnly
-                )
+                buildMap {
+                    put("lotteryId", lotteryId)
+                    put("campsiteId", campsiteId)
+                    put("start", start)
+                    put("end", end)
+                    put("checkOnly", checkOnly)
+                    if (numberOfGuests != null) {
+                        put("numberOfGuests", numberOfGuests)
+                    }
+                }
             )
             .addOnSuccessListener { response ->
-                val reservationId = (response.data as? Map<*, *>)?.get("reservationId") as? String
-                if (!checkOnly && reservationId.isNullOrBlank()) {
+                val details = response.data as? Map<*, *>
+                val id = details?.get("reservationId") as? String
+                if (checkOnly) {
+                    onSuccess(null)
+                } else if (id.isNullOrBlank()) {
                     onError("Could not verify the reservation confirmation. Check My Trips.")
                 } else {
-                    onSuccess(reservationId)
+                    onSuccess(ConfirmedLotteryBooking(
+                        id = id,
+                        numberOfGuests = (details["numberOfGuests"] as? Number)?.toInt(),
+                        bookedNightlyPrice = (details["bookedNightlyPrice"] as? Number)?.toDouble()
+                    ))
                 }
             }
             .addOnFailureListener { onError(it.message ?: "Could not check the booking.") }
@@ -280,3 +291,10 @@ class ReservationOfferModel(
     }
 
 }
+
+/** Confirmed values returned by the booking transaction. */
+data class ConfirmedLotteryBooking(
+    val id: String,
+    val numberOfGuests: Int?,
+    val bookedNightlyPrice: Double?
+)

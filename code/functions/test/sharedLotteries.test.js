@@ -437,3 +437,44 @@ test("both edit callables lock dates after registration opens", async () => {
       {code: "failed-precondition"});
   assert.equal(f.rows["lottery/shared"].registrationEnd, base + 10000);
 });
+
+// Receipt data is saved with the confirmation and returned on a duplicate call.
+test("confirmation snapshots party size and nightly price", async () => {
+  const f = fixture();
+  await draw(f);
+  Object.assign(f.rows["campsite/2"], {maxOccupancy: 4, pricePerNight: 51.25});
+  const booking = request("a", {...stay, numberOfGuests: 3, totalPaid: 1,
+    bookedNightlyPrice: 1});
+  const result = await f.confirmLotteryBooking(booking);
+  const saved = f.rows["reservation/" + result.reservationId];
+  assert.equal(saved.numberOfGuests, 3);
+  assert.equal(saved.bookedNightlyPrice, 51.25);
+  assert.equal(saved.totalPaid, undefined);
+  f.rows["campsite/2"].pricePerNight = 92;
+  assert.deepEqual(await f.confirmLotteryBooking(booking), result);
+  assert.equal(result.numberOfGuests, 3);
+  assert.equal(result.bookedNightlyPrice, 51.25);
+});
+
+test("invalid or oversized parties do not create reservations", async () => {
+  const f = fixture();
+  await draw(f);
+  f.rows["campsite/2"].maxOccupancy = 4;
+  for (const numberOfGuests of [0, null, "2", 1.5, 5]) {
+    await assert.rejects(f.confirmLotteryBooking(request("a", {
+      ...stay, numberOfGuests,
+    })), {code: "invalid-argument"});
+  }
+  assert.ok(!Object.keys(f.rows).some((key) => key.startsWith("reservation/")));
+});
+
+test("availability checks never save receipt fields", async () => {
+  const f = fixture();
+  await draw(f);
+  f.rows["campsite/2"].maxOccupancy = 2;
+  assert.deepEqual(await f.confirmLotteryBooking(request("a", {
+    ...stay, numberOfGuests: 2, checkOnly: true,
+  })), {available: true});
+  assert.ok(!Object.keys(f.rows).some((key) => key.startsWith("reservation/")));
+});
+

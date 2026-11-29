@@ -4,6 +4,8 @@ package com.example.zephyrcampsites
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -14,8 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
@@ -26,7 +30,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ReservationCsvDownload(
     receipt: ReservationReceipt,
-    openOutput: ((Uri) -> OutputStream?)? = null
+    openOutput: ((Uri) -> OutputStream?)? = null,
+    confirmationStyle: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
@@ -82,12 +88,21 @@ internal fun ReservationCsvDownload(
                 message = failureMessage
             }
         },
-        modifier = Modifier.testTag("downloadReservationCsv")
+        colors = if (confirmationStyle) {
+            ButtonDefaults.outlinedButtonColors(
+                containerColor = ReservationActionGreen,
+                contentColor = Color.White
+            )
+        } else {
+            ButtonDefaults.outlinedButtonColors()
+        },
+        shape = if (confirmationStyle) RoundedCornerShape(5.dp) else ButtonDefaults.outlinedShape,
+        modifier = modifier.testTag("downloadReservationCsv")
     ) {
-        Text("Download CSV")
+        Text(if (confirmationStyle) "DOWNLOAD CSV" else "Download CSV")
     }
     message?.let {
-        Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        Text(it, color = if (failed) MaterialTheme.colorScheme.error else if (confirmationStyle) Color.Black else MaterialTheme.colorScheme.onSurface)
     }
 }
 

@@ -3,6 +3,7 @@
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,22 +114,30 @@ internal fun OwnerLotteriesView(
                 now < lottery.registrationStart -> "Registration upcoming"
                 else -> "Registration open"
             }
-            OwnerLotteryCard(lottery.lotteryName, status) { onOpenLottery(lottery.id) }
+            LotteryStatusCard(lottery.lotteryName, status) { onOpenLottery(lottery.id) }
         }
     }
 }
 
 @Composable
-private fun OwnerLotteryCard(name: String, status: String, onClick: () -> Unit) {
+internal fun LotteryStatusCard(
+    name: String,
+    status: String,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: (() -> Unit)? = null
+) {
     Surface(
-        onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = containerColor,
+        contentColor = contentColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(
                 start = 14.dp,
                 top = 9.dp,
                 end = 10.dp,
@@ -139,11 +148,13 @@ private fun OwnerLotteryCard(name: String, status: String, onClick: () -> Unit) 
                 Text(name, style = MaterialTheme.typography.titleSmall)
                 Text(status, style = MaterialTheme.typography.labelSmall)
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.BottomEnd)
-            )
+            if (onClick != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
         }
     }
 }

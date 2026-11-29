@@ -99,7 +99,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
         onRemoved: () -> Unit = onBack,
@@ -185,7 +185,7 @@ class CampsiteDetailView {
             lottery = lottery,
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
-            lotteryCampsiteNames = lotteryCampsiteNames,
+            lotteryCampsites = lotteryCampsites,
             ratingController = ratingController,
             onRateCampsite = onRateCampsite,
             removing = removing,
@@ -253,7 +253,7 @@ class CampsiteDetailView {
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
         reservationOfferController: ReservationOfferController? = null,
-        lotteryCampsiteNames: Map<String, String> = emptyMap(),
+        lotteryCampsites: List<Campsite> = emptyList(),
         previewOwnerMode: Boolean = false,
         ratingController: RatingController? = null,
         onRateCampsite: ((String) -> Unit)? = null,
@@ -370,9 +370,19 @@ class CampsiteDetailView {
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var justConfirmed by remember(lottery?.id, accountId) { mutableStateOf(false) }
+        var confirmationReceipt by remember(lottery?.id, accountId) {
+            mutableStateOf<ReservationReceipt?>(null)
+        }
         val notifyReservation = rememberReservationConfirmationNotifier(
             accountId.orEmpty(), account?.notificationsEnabled == true
         )
+        confirmationReceipt?.let { receipt ->
+            ReservationConfirmedDialog(
+                receipt = receipt,
+                notificationsEnabled = account?.notificationsEnabled == true,
+                onDone = { confirmationReceipt = null }
+            )
+        }
         var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
         val reservationsModel = remember { ReservationsModel() }
 
@@ -664,11 +674,9 @@ class CampsiteDetailView {
                                             lottery = lottery,
                                             campsite = campsite,
                                             controller = reservationOfferController,
-                                            otherCampsiteNames = lottery.participatingCampsiteIds()
-                                                .filter { it != campsite.id }
-                                                .map { lotteryCampsiteNames[it] ?: it }
-                                                .distinct(),
+                                            lotteryCampsites = lotteryCampsites,
                                             onConfirmed = { receipt ->
+                                                confirmationReceipt = receipt
                                                 justConfirmed = true
                                                 notifyReservation(receipt)
                                             },

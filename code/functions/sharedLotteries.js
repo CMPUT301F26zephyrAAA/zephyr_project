@@ -250,7 +250,13 @@ function sharedLotteryHandlers(db, {
    * @return {Promise<Object>} Availability or reservation ID.
    */
   async function confirmLotteryBooking(request) {
-    const {lotteryId, campsiteId, start, end} = request.data || {};
+    const {lotteryId, campsiteId, start, end, numberOfGuests} = request.data ||
+        {};
+    // Older app versions omit the party size. Preserve their booking flow.
+    if (numberOfGuests !== undefined &&
+        (!Number.isSafeInteger(numberOfGuests) || numberOfGuests < 1)) {
+      fail("invalid-argument", "Enter a valid number of guests.");
+    }
     if (!validId(lotteryId) || !validId(campsiteId) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
             start >= end) {
@@ -284,7 +290,12 @@ function sharedLotteryHandlers(db, {
             existing.get("bookedPeriodEnd").toMillis() === end &&
             existing.get("cancelled") === false) {
           if (request.data.checkOnly !== true) {
-            return {reservationId};
+            if (numberOfGuests === undefined) return {reservationId};
+            return {
+              reservationId,
+              numberOfGuests: existing.get("numberOfGuests") ?? null,
+              bookedNightlyPrice: existing.get("bookedNightlyPrice") ?? null,
+            };
           }
         }
         fail("already-exists", "This winning offer has already been used.");
@@ -297,6 +308,15 @@ function sharedLotteryHandlers(db, {
             "lottery period.");
       }
 
+      const maxOccupancy = site.get("maxOccupancy");
+      if (numberOfGuests !== undefined &&
+          (!Number.isSafeInteger(maxOccupancy) ||
+            numberOfGuests > maxOccupancy)) {
+        fail("invalid-argument", "The party size exceeds campsite capacity.");
+      }
+      const nightlyPrice = site.get("pricePerNight");
+      const bookedNightlyPrice = Number.isFinite(nightlyPrice) &&
+          nightlyPrice >= 0 ? nightlyPrice : null;
       const siteStart = site.get("bookingPeriodStart")?.toMillis?.();
       const siteEnd = site.get("bookingPeriodEnd")?.toMillis?.();
       if (siteStart > 1 && siteEnd > siteStart &&
@@ -338,8 +358,15 @@ function sharedLotteryHandlers(db, {
         bookedPeriodStart: Timestamp.fromMillis(start),
         bookedPeriodEnd: Timestamp.fromMillis(end),
         cancelled: false, status: "confirmed",
+        numberOfGuests: numberOfGuests ?? null,
+        bookedNightlyPrice,
       });
-      return {reservationId};
+      if (numberOfGuests === undefined) return {reservationId};
+      return {
+        reservationId,
+        numberOfGuests: numberOfGuests ?? null,
+        bookedNightlyPrice,
+      };
     });
   }
 

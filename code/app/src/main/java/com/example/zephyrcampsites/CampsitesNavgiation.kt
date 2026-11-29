@@ -372,7 +372,7 @@ internal fun CampsitesNavigation(
                 null
             },
             lottery = campsiteLottery,
-            lotteryCampsiteNames = campsiteModel.campsites.associate { it.id to it.name },
+            lotteryCampsites = campsiteModel.campsites.toList(),
             waitingListController = waitingListController,
             reservationOfferController = reservationOfferController,
             ratingController = ratingController,
@@ -812,6 +812,8 @@ internal fun CampsitesNavigation(
                                     accountId = entrant.id,
                                     accountsController = accountsController,
                                     reservationsController = reservationsController,
+                                    lotteryModel = lotteryModel,
+                                    waitingListModel = waitingListModel,
                                     campsiteForId = { id ->
                                         campsiteModel.campsites.firstOrNull { it.id == id }
                                     },

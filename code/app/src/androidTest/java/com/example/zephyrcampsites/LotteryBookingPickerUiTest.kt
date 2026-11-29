@@ -1,6 +1,7 @@
 package com.example.zephyrcampsites
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -84,4 +85,26 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithTag("NoAvailableReservationDates").assertIsDisplayed()
         composeTestRule.onNodeWithText("Decline").assertIsDisplayed()
     }
+    @Test
+    fun rulesDialogRequiresAcknowledgmentBeforeConfirming() {
+        val campsite = Campsite("1").apply { rules = "Quiet hours begin at 10 PM." }
+        var confirmationCount = 0
+        composeTestRule.setContent {
+            ReservationRulesDialog(
+                campsite = campsite,
+                confirming = false,
+                error = null,
+                onDismiss = {},
+                onConfirm = { confirmationCount++ }
+            )
+        }
+
+        composeTestRule.onNodeWithText("Quiet hours begin at 10 PM.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("CONFIRM").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("I have read and agree to the campsite rules and policies.")
+            .performClick()
+        composeTestRule.onNodeWithText("CONFIRM").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, confirmationCount) }
+    }
+
 }

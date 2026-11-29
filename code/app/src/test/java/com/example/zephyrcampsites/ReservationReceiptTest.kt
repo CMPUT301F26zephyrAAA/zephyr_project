@@ -48,6 +48,17 @@ class ReservationReceiptTest {
     }
 
     @Test
+    fun bookedNightlyPriceRemainsStableWhenTheListingChanges() {
+        campsite.pricePerNight = 90.0
+        val receipt = ReservationReceipt(
+            booking.copy(totalPaid = null, bookedNightlyPrice = 42.5), campsite, utc
+        )
+        assertTrue(receipt.csv().contains("Total Paid (CAD),Booked Nightly Price (CAD)"))
+        assertTrue(receipt.csv().endsWith(",\"3\",\"\",\"42.50\"\r\n"))
+        assertTrue(receipt.notificationText().contains("Booked Nightly Price: 42.50"))
+    }
+
+    @Test
     fun spreadsheetFormulasAreEscapedAndTheFilenameIsSafe() {
         campsite.name = "  =1+1"
         campsite.location = "\t@SUM(1)"

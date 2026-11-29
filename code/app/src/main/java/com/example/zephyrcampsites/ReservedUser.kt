@@ -15,6 +15,7 @@ import java.util.Date
  * @property lotteryId ID of the lottery that produced the reservation, if recorded.
  * @property numberOfGuests Saved party size, if supplied by the booking flow.
  * @property totalPaid Saved payment amount in CAD, if available.
+ * @property bookedNightlyPrice Nightly CAD rate saved at confirmation, if available.
  */
 data class ReservedUser(
     override val id: String = "",
@@ -25,7 +26,8 @@ data class ReservedUser(
     val cancelled: Boolean = false,
     val lotteryId: String? = null,
     val numberOfGuests: Int? = null,
-    val totalPaid: Double? = null
+    val totalPaid: Double? = null,
+    val bookedNightlyPrice: Double? = null
 ) : DataHolder(id)
 
 /** Matches an explicit offer link or an overlapping stay from a legacy reservation. */

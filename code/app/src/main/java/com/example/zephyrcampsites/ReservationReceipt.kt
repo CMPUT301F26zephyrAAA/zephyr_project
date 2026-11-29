@@ -14,33 +14,45 @@ internal class ReservationReceipt(
     timeZone: TimeZone = TimeZone.getDefault()
 ) {
     val id = reservation.id
-    private val name = campsite?.name?.takeIf { it.isNotBlank() }.orEmpty()
+    val campsiteName = campsite?.name?.takeIf { it.isNotBlank() }.orEmpty()
     private val location = campsite?.location?.takeIf { it.isNotBlank() }.orEmpty()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CANADA).apply {
         this.timeZone = timeZone
     }
+    private val confirmationDates = SimpleDateFormat("MM/dd/yy", Locale.CANADA).apply {
+        this.timeZone = timeZone
+    }
+    val confirmationCheckIn = reservation.bookedPeriodStart?.let(confirmationDates::format).orEmpty()
+    val confirmationCheckout = reservation.bookedPeriodEnd?.let(confirmationDates::format).orEmpty()
+    val guestCount = reservation.numberOfGuests
+    val totalPaid = reservation.totalPaid
     private val checkIn = reservation.bookedPeriodStart?.let(dateFormat::format).orEmpty()
     private val checkout = reservation.bookedPeriodEnd?.let(dateFormat::format).orEmpty()
     private val guests = reservation.numberOfGuests?.toString().orEmpty()
     private val total = price(reservation.totalPaid)
-    private val nightly = price(campsite?.pricePerNight)
+    private val nightly = price(reservation.bookedNightlyPrice ?: campsite?.pricePerNight)
+    private val nightlyLabel = if (reservation.bookedNightlyPrice != null) {
+        "Booked Nightly Price"
+    } else {
+        "Listed Nightly Price"
+    }
     val filename = "reservation-${id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)}.csv"
 
     /** Returns a CSV with UTF-8 text, escaped fields and CRLF record endings. */
     fun csv(): String {
         val headers = "Reservation ID,Campsite Name,Location,Check-in,Check-out,Guests," +
-            "Total Paid (CAD),Listed Nightly Price (CAD)"
-        val fields = listOf(id, name, location, checkIn, checkout, guests, total, nightly)
+            "Total Paid (CAD),$nightlyLabel (CAD)"
+        val fields = listOf(id, campsiteName, location, checkIn, checkout, guests, total, nightly)
         return "$headers\r\n${fields.joinToString(",") { csvField(it) }}\r\n"
     }
 
     /** Returns the details for the expanded Android notification. */
     fun notificationText(): String = listOf(
-        "${name.ifEmpty { "Campsite unavailable" }} · ${location.ifEmpty { "Location unavailable" }}",
+        "${campsiteName.ifEmpty { "Campsite unavailable" }} · ${location.ifEmpty { "Location unavailable" }}",
         "$checkIn to $checkout",
         "Guests: ${guests.ifEmpty { "Not recorded" }}",
         "Total paid: ${total.ifEmpty { "Not recorded" }}",
-        "Listed nightly price: ${nightly.ifEmpty { "Unavailable" }}",
+        "$nightlyLabel: ${nightly.ifEmpty { "Unavailable" }}",
         "Reservation ID: $id"
     ).joinToString("\n")
 

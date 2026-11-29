@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
-private const val MY_TRIPS_ACTIVE_TAB = 1
+private const val MY_TRIPS_LOTTERIES_TAB = 0
 private const val MY_TRIPS_PAST_TAB = 2
 
 
@@ -44,6 +44,8 @@ fun MyTripsNavigation(
     accountId: String,
     accountsController: AccountsController,
     reservationsController: ReservationsController,
+    lotteryModel: LotteryModel,
+    waitingListModel: WaitingListModel,
     campsiteForId: (String) -> Campsite?,
     imageContent: @Composable (Campsite) -> Unit,
     onOpenCampsite: (Int) -> Unit,
@@ -52,10 +54,7 @@ fun MyTripsNavigation(
 ) {
     val chatModel = remember { ReservationChatModel() }
     var selectedTab by rememberSaveable(accountId) {
-        mutableIntStateOf(MY_TRIPS_ACTIVE_TAB)
-    }
-    var showLotteriesInfo by rememberSaveable(accountId) {
-        mutableStateOf(false)
+        mutableIntStateOf(MY_TRIPS_LOTTERIES_TAB)
     }
 
     var selectedReservationId by rememberSaveable(accountId) {
@@ -218,60 +217,48 @@ fun MyTripsNavigation(
             Text("Back")
         }
 
-        when {
-            loadError != null -> {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(loadError)
-                    Button(onClick = { retry++ }) { Text("Retry") }
-                }
-            }
-
-            loadedReservations == null -> {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            else -> {
-                Box(modifier = Modifier.weight(1f)) {
-                    ReservationsView(
-                        activeReservations = reservationsController
-                            .filterActiveReservations(loadedReservations, now),
-                        pastReservations = reservationsController
-                            .filterPastReservations(loadedReservations, now),
-                        selectedTab = selectedTab,
-                        onSelectedTabChange = { selectedTab = it },
+        Box(modifier = Modifier.weight(1f)) {
+            ReservationsView(
+                activeReservations = reservationsController
+                    .filterActiveReservations(loadedReservations.orEmpty(), now),
+                pastReservations = reservationsController
+                    .filterPastReservations(loadedReservations.orEmpty(), now),
+                selectedTab = selectedTab,
+                onSelectedTabChange = { selectedTab = it },
+                campsiteForId = campsiteForId,
+                onViewDetails = { selectedReservationId = it.id },
+                lotteriesContent = {
+                    JoinedLotteriesView(
+                        accountId = accountId,
+                        waitingListModel = waitingListModel,
+                        lotteryModel = lotteryModel,
                         campsiteForId = campsiteForId,
-                        onViewDetails = { selectedReservationId = it.id },
-                        onLotteriesClick = { showLotteriesInfo = true },
-                        unreadIndicator = { booking, ownerId -> ReservationUnreadBadge(booking, ownerId, chatModel) },
-                        imageContent = imageContent
+                        onOpenCampsite = onOpenCampsite
                     )
-                }
-            }
+                },
+                reservationsStateContent = when {
+                    loadError != null -> ({
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(loadError)
+                            Button(onClick = { retry++ }) { Text("Retry") }
+                        }
+                    })
+                    loadedReservations == null -> ({
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    })
+                    else -> null
+                },
+                unreadIndicator = { booking, ownerId ->
+                    ReservationUnreadBadge(booking, ownerId, chatModel)
+                },
+                imageContent = imageContent
+            )
         }
     }
-
-    if (showLotteriesInfo) {
-        AlertDialog(
-            onDismissRequest = { showLotteriesInfo = false },
-            title = { Text("Lotteries") },
-            text = {
-                Text("Open a campsite from Browse Campsites to view its lottery.")
-            },
-            confirmButton = {
-                TextButton(onClick = { showLotteriesInfo = false }) {
-                    Text("OK")
-                }
-            }
-        )
-    }
 }
+

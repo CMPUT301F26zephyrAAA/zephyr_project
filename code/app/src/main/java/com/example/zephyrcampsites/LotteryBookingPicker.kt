@@ -11,32 +11,44 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,11 +61,11 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
-private val AvailableReservationDateColor = Color(0xFFE8F2E6)
-private val CheckoutReservationDateColor = Color(0xFFCDE9D2)
-private val BookedReservationDateColor = Color(0xFFF9DEDC)
-private val BlockedReservationDateColor = Color(0xFFE2E2E2)
-private val SelectedReservationDateColor = Color(0xFF2F6841)
+private val AvailableReservationDateColor = ReservationActionGreen
+private val CheckoutReservationDateColor = ReservationActionGreen
+private val BookedReservationDateColor = Color(0xFFEA4040)
+private val BlockedReservationDateColor = Color.White
+private val SelectedReservationDateColor = Color(0xFFF18A00)
 
 /** Identifies the month currently shown in the winning entrant's calendar. */
 internal data class ReservationBookingMonth(val year: Int, val monthIndex: Int) {
@@ -230,17 +242,23 @@ internal object LotteryBookingPickerController {
     }
 }
 
-/** Opens the full-screen reservation-date flow from a winning entrant's campsite. */
+/** Opens the winning entrant's booking and campsite selection. */
 @Composable
 internal fun LotteryBookingPicker(
     lottery: Lottery,
     campsite: Campsite,
     controller: ReservationOfferController,
-    otherCampsiteNames: List<String> = emptyList(),
+    lotteryCampsites: List<Campsite> = emptyList(),
     onConfirmed: (ReservationReceipt) -> Unit,
     onDecline: () -> Unit
 ) {
-    var open by remember(lottery.id, campsite.id) { mutableStateOf(false) }
+    var open by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(false) }
+    var selectedId by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(campsite.id) }
+    val campsiteIds = lottery.participatingCampsiteIds()
+    val options = (listOf(campsite) + lotteryCampsites)
+        .filter { it.id == campsite.id || it.id in campsiteIds }
+        .distinctBy { it.id }
+    val selected = options.firstOrNull { it.id == selectedId } ?: campsite
 
     Button(
         onClick = { open = true },
@@ -251,42 +269,48 @@ internal fun LotteryBookingPicker(
     }
 
     if (open) {
-        ReservationDateSelectionDialog(
-            lottery = lottery,
-            campsite = campsite,
-            controller = controller,
-            otherCampsiteNames = otherCampsiteNames,
-            onDismiss = { open = false },
-            onConfirmed = { receipt ->
-                open = false
-                onConfirmed(receipt)
-            },
-            onDecline = {
-                open = false
-                onDecline()
-            }
-        )
+        key(selected.id) {
+            ReservationDateSelectionDialog(
+                lottery = lottery,
+                campsite = selected,
+                campsiteOptions = options,
+                onSelectCampsite = { selectedId = it },
+                controller = controller,
+                onDismiss = { open = false },
+                onConfirmed = {
+                    open = false
+                    onConfirmed(it)
+                },
+                onDecline = {
+                    open = false
+                    onDecline()
+                }
+            )
+        }
     }
 }
 
-/** Renders the winner's calendar and refreshes date availability from Firebase. */
+/** Presents the live calendar and requires a separate rules confirmation before booking. */
 @Composable
 private fun ReservationDateSelectionDialog(
     lottery: Lottery,
     campsite: Campsite,
+    campsiteOptions: List<Campsite>,
+    onSelectCampsite: (String) -> Unit,
     controller: ReservationOfferController,
-    otherCampsiteNames: List<String>,
     onDismiss: () -> Unit,
     onConfirmed: (ReservationReceipt) -> Unit,
     onDecline: () -> Unit
 ) {
     val timeZone = remember { TimeZone.getDefault() }
-    var availability by remember(lottery.id, campsite.id) {
-        mutableStateOf<LotteryBookingAvailability?>(null)
-    }
-    var loading by remember(lottery.id, campsite.id) { mutableStateOf(true) }
-    var error by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
-    var confirming by remember(lottery.id, campsite.id) { mutableStateOf(false) }
+    var availability by remember { mutableStateOf<LotteryBookingAvailability?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var bookingError by remember { mutableStateOf<String?>(null) }
+    var confirming by remember { mutableStateOf(false) }
+    var guests by rememberSaveable { mutableStateOf("") }
+    var pendingStay by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val guestCount = guests.toIntOrNull()?.takeIf { it in 1..campsite.maxOccupancy }
 
     fun refreshAvailability() {
         controller.getBookingAvailability(
@@ -295,23 +319,23 @@ private fun ReservationDateSelectionDialog(
             onSuccess = { result ->
                 availability = result
                 loading = false
-                error = null
+                loadError = null
             },
             onError = { message ->
                 loading = false
-                error = message
+                loadError = message
             }
         )
     }
 
-    DisposableEffect(lottery.id) {
+    DisposableEffect(lottery.id, campsite.id) {
         val listener = controller.listenForBookingAvailabilityChanges(
             lotteryId = lottery.id,
             onChanged = ::refreshAvailability,
             onError = { message ->
                 if (availability == null) {
                     loading = false
-                    error = message
+                    loadError = message
                 }
             }
         )
@@ -326,96 +350,141 @@ private fun ReservationDateSelectionDialog(
     }
 
     val currentAvailability = availability
-
     Dialog(
         onDismissRequest = { if (!confirming) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .testTag("ReservationDatePicker"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(onClick = onDismiss, enabled = !confirming) {
-                Text("‹ Back")
-            }
-            Text(
-                text = "Select Reservation Dates",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(campsite.name.ifBlank { "Campsite" }, style = MaterialTheme.typography.titleMedium)
-
-            when {
-                loading && currentAvailability == null -> {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(280.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
+        MaterialTheme(colorScheme = lightColorScheme(primary = ReservationActionGreen)) {
+            Column(
+                modifier = Modifier.fillMaxSize().background(Color.White).padding(16.dp)
+                    .testTag("ReservationDatePicker"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Choose a campsite:", color = ReservationActionGreen)
+                Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
+                    campsiteOptions.forEach { option ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().selectable(
+                                selected = option.id == campsite.id,
+                                enabled = !confirming,
+                                role = Role.RadioButton,
+                                onClick = { onSelectCampsite(option.id) }
+                            ).padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = option.id == campsite.id,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = ReservationActionGreen)
+                            )
+                            Text(
+                                text = option.name.ifBlank { "Campsite ${option.id}" },
+                                modifier = Modifier.padding(start = 8.dp),
+                                color = Color.Black
+                            )
+                        }
                     }
                 }
-
-                currentAvailability == null -> {
-                    Text(error ?: "Unable to load available dates.", color = MaterialTheme.colorScheme.error)
-                    Button(onClick = {
-                        loading = true
-                        refreshAvailability()
-                    }) {
-                        Text("Retry")
+                Text("Choose dates:", color = ReservationActionGreen)
+                when {
+                    loading && currentAvailability == null -> {
+                        Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
                     }
-                }
-
-                else -> {
-                    ReservationDateSelectionContent(
+                    currentAvailability == null -> {
+                        Text(loadError ?: "Unable to load available dates.", color = MaterialTheme.colorScheme.error)
+                        Button(onClick = {
+                            loading = true
+                            refreshAvailability()
+                        }) { Text("Retry") }
+                    }
+                    else -> ReservationDateSelectionContent(
                         availability = currentAvailability,
                         timeZone = timeZone,
-                        otherCampsiteNames = otherCampsiteNames,
+                        otherCampsiteNames = campsiteOptions.filter { it.id != campsite.id }.map { it.name },
                         confirming = confirming,
-                        confirmationError = error,
-                        onConfirm = { checkInMillis, checkoutMillis ->
-                            confirming = true
-                            error = null
-                            controller.checkOrConfirmBooking(
-                                lotteryId = lottery.id,
-                                campsiteId = campsite.id,
-                                start = checkInMillis,
-                                end = checkoutMillis,
-                                checkOnly = false,
-                                onSuccess = { reservationId ->
-                                    if (reservationId != null) {
-                                        onConfirmed(
-                                            ReservationReceipt(
-                                                ReservedUser(
-                                                    id = reservationId,
-                                                    campsiteId = campsite.id,
-                                                    bookedPeriodStart = Date(checkInMillis),
-                                                    bookedPeriodEnd = Date(checkoutMillis)
-                                                ),
-                                                campsite,
-                                                timeZone
-                                            )
-                                        )
-                                    }
-                                },
-                                onError = { message ->
-                                    confirming = false
-                                    error = message
-                                    refreshAvailability()
-                                }
+                        confirmationError = loadError,
+                        canConfirm = guestCount != null,
+                        bookingFields = {
+                            OutlinedTextField(
+                                value = guests,
+                                onValueChange = { guests = it },
+                                label = { Text("Number of Guests:") },
+                                supportingText = { Text("Maximum guests: ${campsite.maxOccupancy}") },
+                                placeholder = { Text("0") },
+                                isError = guests.isNotEmpty() && guestCount == null,
+                                singleLine = true,
+                                enabled = !confirming,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.width(190.dp).testTag("reservationGuestCount")
                             )
+                        },
+                        onConfirm = { checkIn, checkout ->
+                            bookingError = null
+                            pendingStay = checkIn to checkout
                         },
                         onDecline = onDecline
                     )
                 }
             }
-            if (currentAvailability != null && loading) {
-                Text("Updating availability…", style = MaterialTheme.typography.labelMedium)
-            }
         }
+    }
+
+    pendingStay?.let { (checkIn, checkout) ->
+        ReservationRulesDialog(
+            campsite = campsite,
+            confirming = confirming,
+            error = bookingError,
+            onDismiss = { pendingStay = null },
+            onConfirm = book@{
+                val guestsToBook = guestCount ?: return@book
+                val latestAvailability = availability ?: return@book
+                if (!LotteryBookingPickerController.isAvailableStay(
+                        checkIn, checkout, latestAvailability, timeZone
+                    )
+                ) {
+                    bookingError = "These dates are no longer available. Cancel and choose new dates."
+                    return@book
+                }
+                confirming = true
+                bookingError = null
+                controller.checkOrConfirmBooking(
+                    lotteryId = lottery.id,
+                    campsiteId = campsite.id,
+                    start = checkIn,
+                    end = checkout,
+                    checkOnly = false,
+                    numberOfGuests = guestsToBook,
+                    onSuccess = { booking ->
+                        if (booking != null) {
+                            onConfirmed(
+                                ReservationReceipt(
+                                    ReservedUser(
+                                        id = booking.id,
+                                        campsiteId = campsite.id,
+                                        bookedPeriodStart = Date(checkIn),
+                                        bookedPeriodEnd = Date(checkout),
+                                        numberOfGuests = booking.numberOfGuests,
+                                        bookedNightlyPrice = booking.bookedNightlyPrice
+                                    ),
+                                    campsite,
+                                    timeZone
+                                )
+                            )
+                        } else {
+                            confirming = false
+                            bookingError = "Could not verify your reservation. Check My Trips."
+                        }
+                    },
+                    onError = { message ->
+                        confirming = false
+                        bookingError = message
+                        refreshAvailability()
+                    }
+                )
+            }
+        )
     }
 }
 
@@ -429,7 +498,9 @@ internal fun ReservationDateSelectionContent(
     confirmationError: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
     onConfirm: (Long, Long) -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    canConfirm: Boolean = true,
+    bookingFields: @Composable () -> Unit = {}
 ) {
     var checkInMillis by remember(availability) { mutableLongStateOf(0L) }
     var checkoutMillis by remember(availability) { mutableLongStateOf(0L) }
@@ -462,81 +533,92 @@ internal fun ReservationDateSelectionContent(
             timeZone,
             nowMillis
         )
-    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val dateFormat = remember(timeZone) {
+        SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).apply { this.timeZone = timeZone }
+    }
 
     if (!LotteryBookingPickerController.hasAnyAvailableCheckIn(availability, timeZone, nowMillis)) {
         NoAvailableDates(otherCampsiteNames, onDecline)
         return
     }
 
-    Text(
-        if (choosingCheckout) {
-            "Choose a check-out date. A booked date can still be a valid check-out boundary."
-        } else {
-            "Choose a check-in date. Booked and owner-blocked dates are unavailable."
-        }
-    )
-    ReservationMonthHeader(
-        visibleMonth = visibleMonth,
-        timeZone = timeZone,
-        onPreviousMonth = {
-            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, -1)
-        },
-        onNextMonth = {
-            visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, 1)
-        }
-    )
-    ReservationCalendar(
-        month = visibleMonth,
-        checkInDays = checkInDays,
-        checkoutDays = checkoutDays,
-        choosingCheckout = choosingCheckout,
-        availability = availability,
-        checkInMillis = checkInMillis,
-        checkoutMillis = checkoutMillis,
-        timeZone = timeZone,
-        onSelectDay = { selectedDay ->
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text(
+                if (choosingCheckout) {
+                    "Choose a check-out date. A booked date can still be a valid check-out boundary."
+                } else {
+                    "Choose a check-in date. Booked and owner-blocked dates are unavailable."
+                }
+            )
+            ReservationMonthHeader(
+                visibleMonth = visibleMonth,
+                timeZone = timeZone,
+                onPreviousMonth = {
+                    visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, -1)
+                },
+                onNextMonth = {
+                    visibleMonth = LotteryBookingPickerController.shiftMonth(visibleMonth, 1)
+                }
+            )
+            ReservationCalendar(
+                month = visibleMonth,
+                checkInDays = checkInDays,
+                checkoutDays = checkoutDays,
+                choosingCheckout = choosingCheckout,
+                availability = availability,
+                checkInMillis = checkInMillis,
+                checkoutMillis = checkoutMillis,
+                timeZone = timeZone,
+                onSelectDay = { selectedDay ->
+                    if (choosingCheckout) {
+                        checkoutMillis = selectedDay
+                    } else {
+                        checkInMillis = selectedDay
+                        checkoutMillis = 0L
+                    }
+                }
+            )
+            ReservationLegend()
+            if (checkInMillis > 0L) {
+                Text(
+                    if (checkoutMillis > checkInMillis) {
+                        "Check-in: ${dateFormat.format(checkInMillis)}\n" +
+                            "Check-out: ${dateFormat.format(checkoutMillis)}"
+                    } else {
+                        "Check-in: ${dateFormat.format(checkInMillis)}\nSelect a check-out date."
+                    }
+                )
+            }
             if (choosingCheckout) {
-                checkoutMillis = selectedDay
-            } else {
-                checkInMillis = selectedDay
-                checkoutMillis = 0L
+                TextButton(onClick = {
+                    checkInMillis = 0L
+                    checkoutMillis = 0L
+                }) {
+                    Text("Change check-in date")
+                }
             }
+            bookingFields()
+            confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    )
-    ReservationLegend()
-    if (checkInMillis > 0L) {
-        Text(
-            if (checkoutMillis > checkInMillis) {
-                "Check-in: ${dateFormat.format(checkInMillis)}\n" +
-                    "Check-out: ${dateFormat.format(checkoutMillis)}"
-            } else {
-                "Check-in: ${dateFormat.format(checkInMillis)}\nSelect a check-out date."
-            }
-        )
-    }
-    if (choosingCheckout) {
-        TextButton(onClick = {
-            checkInMillis = 0L
-            checkoutMillis = 0L
-        }) {
-            Text("Change check-in date")
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Button(
+                onClick = { onConfirm(checkInMillis, checkoutMillis) },
+                enabled = isSelectionComplete && !confirming && canConfirm,
+                shape = RoundedCornerShape(5.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen),
+                modifier = Modifier.testTag("ConfirmReservation")
+            ) { Text("CONTINUE", color = Color.White) }
+            Button(
+                onClick = onDecline,
+                enabled = !confirming,
+                shape = RoundedCornerShape(5.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BookedReservationDateColor)
+            ) { Text("DECLINE", color = Color.White) }
         }
-    }
-    confirmationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    Button(
-        onClick = { onConfirm(checkInMillis, checkoutMillis) },
-        enabled = isSelectionComplete && !confirming,
-        modifier = Modifier.fillMaxWidth().testTag("ConfirmReservation")
-    ) {
-        Text(if (confirming) "Confirming…" else "Confirm Reservation")
-    }
-    OutlinedButton(
-        onClick = onDecline,
-        enabled = !confirming,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text("Decline")
     }
 }
 
@@ -628,7 +710,7 @@ private fun ReservationCalendar(
                     ) {
                         Text(
                             text = dayOfMonth.toString(),
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected || isSelectable || isBooked || isCheckInDay) Color.White else Color.Black,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -645,13 +727,11 @@ private fun ReservationLegend() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ReservationLegendItem("Check-in", AvailableReservationDateColor)
-        Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Check-out", CheckoutReservationDateColor)
+        ReservationLegendItem("Available", AvailableReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
         ReservationLegendItem("Booked", BookedReservationDateColor)
         Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Blocked", BlockedReservationDateColor)
+        ReservationLegendItem("Selected", SelectedReservationDateColor)
     }
 }
 
@@ -687,7 +767,7 @@ private fun NoAvailableDates(otherCampsiteNames: List<String>, onDecline: () -> 
             if (otherCampsiteNames.isEmpty()) {
                 "You can no longer make a reservation for this lottery."
             } else {
-                "Use Back to check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
+                "Check ${otherCampsiteNames.joinToString()} before declining this lottery offer."
             },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall

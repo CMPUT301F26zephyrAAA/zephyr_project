@@ -46,10 +46,13 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
         start: Long,
         end: Long,
         checkOnly: Boolean,
-        onSuccess: (String?) -> Unit,
-        onError: (String) -> Unit
+        onSuccess: (ConfirmedLotteryBooking?) -> Unit,
+        onError: (String) -> Unit,
+        numberOfGuests: Int? = null
     ) {
-        reservationOfferModel.checkOrConfirmBooking(lotteryId, campsiteId, start, end, checkOnly, onSuccess, onError)
+        reservationOfferModel.checkOrConfirmBooking(
+            lotteryId, campsiteId, start, end, checkOnly, onSuccess, onError, numberOfGuests
+        )
     }
 
     fun getEntrantDrawStatus(
