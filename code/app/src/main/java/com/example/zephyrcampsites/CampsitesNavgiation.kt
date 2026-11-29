@@ -1262,7 +1262,12 @@ internal fun CampsitesNavigation(
                 }
 
                 composable(GeneralScreen.MessageLogs.route) {
-                    AdminContent { MessageLogsScreen(onBack) }
+                    AdminContent {
+                        // AI Citation [AI-52] (Bhav Saluja)
+                        // OpenAI, Codex, November 28, 2026. Connected the verified admin route.
+                        // See Bhav's entry in the team's AI Documentation Google Doc.
+                        account?.let { MessageLogsScreen(it.id, onBack) }
+                    }
                 }
 
                 composable(GeneralScreen.MakeAdmin.route) {

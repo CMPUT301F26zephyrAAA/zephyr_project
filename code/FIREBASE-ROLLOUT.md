@@ -129,3 +129,29 @@ and Storage emulator configuration above.
 
 OpenAI Codex assisted on 2026-11-28 with the US 03.07.01 admin profile UI,
 owner revocation callable, Firebase rules, and regression tests.
+
+## Admin reservation message logs (US 03.12.01)
+
+The Admin menu reads owner-to-entrant reservation messages through
+`listAdminMessageLogs`. Existing chat history supplies the reservation,
+owner, entrant, and campsite even when those records later become
+unavailable. The callable checks the Firebase Auth admin claim. Participant
+chat permissions stay in the existing Firestore rules.
+
+1. Compare the target project's indexes with `firestore.indexes.json` and
+   add the descending collection-group index on `messages.sentAt`.
+   Keep the existing collection indexes, including the unread-chat index.
+   Wait for the new index to finish building.
+2. From `code/`, deploy `functions:listAdminMessageLogs`, then distribute
+   the app build that opens Message Logs from the Admin menu.
+3. Verify an authorized admin can inspect an owner message and an ordinary
+   participant cannot open the admin log. Check that the participant
+   can still read their own reservation chat.
+
+Local verification uses the Auth, Firestore, and Functions emulators with
+`firebase.notifications.test.json` and project `demo-zephyr-notifications`.
+From `code/functions/`, run
+`node --test test/adminMessageLogs.integration.test.js` with
+`FIRESTORE_EMULATOR_HOST=127.0.0.1:8082` and
+`FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`. For the Android navigation test,
+reverse ports 8082, 9099, and 5001 and pass `adminMessageLogsEmulator=true`.
