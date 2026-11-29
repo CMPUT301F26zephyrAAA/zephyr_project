@@ -4,7 +4,9 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function admin() {
-      return request.auth != null && request.auth.token.get('admin', false) == true;
+      let accountId = request.auth == null ? '' : 'auth_' + request.auth.uid;
+      return request.auth != null && request.auth.token.get('admin', false) == true &&
+        !firestore.exists(/databases/(default)/documents/revokedAdmins/$(accountId));
     }
 
     function owns(accountId) {

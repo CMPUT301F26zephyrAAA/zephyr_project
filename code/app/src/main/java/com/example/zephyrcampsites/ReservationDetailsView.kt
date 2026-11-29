@@ -1,4 +1,4 @@
-
+// Displays an entrant's reservation details and available actions.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.background
@@ -10,7 +10,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,7 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
+import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
 
@@ -42,6 +41,7 @@ private val BackButtonGrey = Color(0xFFD9D9D9)
  * @param numberOfGuests Number of guests, if available.
  * @param totalPaid Formatted total payment, if available.
  * @param userRating Entrant's saved rating, if available.
+ * @param currentTime Time shared with the Trips list to determine the reservation's status.
  */
 // AI Citation [AI-21]
 // OpenAI, ChatGPT assisted with active and past
@@ -60,28 +60,28 @@ fun ReservationDetailsView(
     onBack: () -> Unit,
     numberOfGuests: Int? = null,
     totalPaid: String? = null,
-    userRating: String? = null
+    userRating: String? = null,
+    currentTime: Date = Date()
 ) {
-    val dateFormat = remember {
-        SimpleDateFormat("MM/dd/yy", Locale.getDefault())
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps saved dates and prices in My Trips.
+    // See the team AI Documentation Google Doc.
+    val receipt = ReservationReceipt(reservation, campsite)
+    val startDate = receipt.confirmationCheckIn.ifEmpty { "N/A" }
+    val endDate = receipt.confirmationCheckout.ifEmpty { "N/A" }
+    val paidAmount = totalPaid?.takeIf { it.isNotBlank() }
+    val savedCost = reservation.totalPriceCents?.let {
+        NumberFormat.getCurrencyInstance(Locale.CANADA).format(it / 100.0)
+    }
+    val priceText = if (paidAmount == null && savedCost != null) {
+        "Reservation Cost: $savedCost"
+    } else {
+        "Total Paid: " + (paidAmount ?: "N/A")
     }
 
-    val startDate = reservation.bookedPeriodStart
-        ?.let { dateFormat.format(it) } ?: "N/A"
-
-    val endDate = reservation.bookedPeriodEnd
-        ?.let { dateFormat.format(it) } ?: "N/A"
-
-    val now = Date()
-
-    val status = when {
-        reservation.cancelled -> "Cancelled"
-        reservation.bookedPeriodStart == null ||
-                reservation.bookedPeriodEnd == null -> "N/A"
-        !reservation.bookedPeriodEnd.after(now) -> "Completed"
-        reservation.bookedPeriodStart.after(now) -> "Upcoming"
-        else -> "Ongoing"
-    }
+    val status = reservation.displayStatus(currentTime, campsite?.ownerID)
+    val closed = reservation.isClosed()
+    val canCancel = !isPast && canCancelReservation(reservation, currentTime)
 
     Column(
         modifier = Modifier
@@ -156,8 +156,7 @@ fun ReservationDetailsView(
                 )
 
                 Text(
-                    text = "Total Paid: " +
-                            (totalPaid?.takeIf { it.isNotBlank() } ?: "N/A"),
+                    text = priceText,
                     fontSize = 15.sp
                 )
 
@@ -169,11 +168,22 @@ fun ReservationDetailsView(
                     )
                 )
 
-                if (reservation.canDownloadReceipt()) {
-                    ReservationCsvDownload(ReservationReceipt(reservation, campsite))
+                // AI Citation [AI-56] (Bhav Saluja).
+                // OpenAI, Codex, US 01.07.01, 2026-11-29. Shows the booked policy and refund state.
+                // See the team AI Documentation Google Doc.
+                if (reservation.isOwnerRejected(campsite?.ownerID)) {
+                    Text("Refund status: ${reservation.displayRefundStatus()}", fontSize = 15.sp)
+                }
+                if (canCancel) {
+                    Text("Cancellation policy", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(reservation.cancellationPolicyText(campsite), fontSize = 15.sp)
                 }
 
-                if (isPast) {
+                if (reservation.canDownloadReceipt()) {
+                    ReservationCsvDownload(receipt)
+                }
+
+                if (isPast && !closed) {
                     Text(
                         text = "Your Rating: " +
                                 (userRating
@@ -215,11 +225,13 @@ fun ReservationDetailsView(
                         Text("VIEW MAP", fontSize = 13.sp)
                     }
 
-                    if (!reservation.cancelled) {
+                    if (!closed) {
                         MessageOwnerButton(onMessageOwner, Modifier.weight(1f))
                     }
                 }
 
+            }
+            if (canCancel) {
                 Button(
                     onClick = onCancelReservation,
                     modifier = Modifier
@@ -236,7 +248,8 @@ fun ReservationDetailsView(
                         fontSize = 14.sp
                     )
                 }
-            } else if (!reservation.cancelled) {
+            }
+            if (isPast && !closed) {
                 MessageOwnerButton(onMessageOwner)
                 Button(
                     onClick = onRateCampsite,
@@ -288,4 +301,10 @@ private fun MessageOwnerButton(onClick: () -> Unit, modifier: Modifier = Modifie
     ) {
         Text("MESSAGE OWNER", fontSize = 12.sp)
     }
+}
+
+/** Returns the acknowledged policy, with the current campsite text as a legacy fallback. */
+internal fun ReservedUser.cancellationPolicyText(campsite: Campsite?): String {
+    return (bookedPolicy ?: campsite?.rulesAndPoliciesText().orEmpty())
+        .ifBlank { "No cancellation policy provided." }
 }

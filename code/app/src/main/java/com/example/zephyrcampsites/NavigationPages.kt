@@ -1,3 +1,4 @@
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Shared navigation pages and layouts for role-specific screens.
 package com.example.zephyrcampsites
@@ -104,12 +105,12 @@ internal fun LotteryListAction(
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier.padding(8.dp),
 ) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.padding(8.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFF2E7D32),
@@ -134,6 +135,8 @@ internal fun LotteryListItem(label: String, onClick: () -> Unit) {
 @Composable
 internal fun MakeAdminScreen(onBack: () -> Unit) {
     FeaturePage("Make Admin", onBack)
+internal fun NotificationLogsScreen(onBack: () -> Unit) {
+    FeaturePage("Notification Logs", onBack)
 }
 
 @Composable

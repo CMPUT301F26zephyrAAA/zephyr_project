@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -25,7 +26,9 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import java.net.HttpURLConnection
 import java.net.URI
+import java.text.NumberFormat
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -190,6 +193,86 @@ class OwnerReservationChatNavigationTest {
         }
     }
 
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Exercises the My Trips cancellation route.
+    // See the team AI Documentation Google Doc.
+    @Test
+    fun entrantCancelsThroughMyTripsAndReturnsToPastReservations() {
+        val app = emulatorApp()
+        val auth = FirebaseAuth.getInstance(app)
+        val firestore = FirebaseFirestore.getInstance(app)
+        val functions = FirebaseFunctions.getInstance(app)
+        val suffix = UUID.randomUUID().toString().take(8)
+        val ownerEmail = "owner-$suffix@example.test"
+        val entrantEmail = "entrant-$suffix@example.test"
+        val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
+            name = "Pine Lake $suffix"
+            ownerID = createProfile(auth, firestore, ownerEmail, "Casey Morgan")
+            rules = "Check out before noon."
+        }
+        await(firestore.document("campsite/${campsite.id}").set(campsite))
+        val entrantId = createProfile(auth, firestore, entrantEmail, "Taylor North")
+        val now = Instant.now()
+        val day = TimeUnit.DAYS.toSeconds(1)
+        val cancelledBooking = "upcoming-$suffix"
+        val rejectedBooking = "rejected-$suffix"
+        val ongoingBooking = "ongoing-$suffix"
+        val reservation = firestore.document("reservation/$cancelledBooking")
+        seedConfirmedBooking(
+            cancelledBooking, campsite.id, entrantId, now.plusSeconds(8 * day),
+            acknowledged = true, savedPricing = true
+        )
+        seedConfirmedBooking(
+            rejectedBooking, campsite.id, entrantId, now.plusSeconds(4 * day),
+            savedPricing = true
+        )
+        seedConfirmedBooking(ongoingBooking, campsite.id, entrantId, now.minusSeconds(day))
+        await(auth.signInWithEmailAndPassword(ownerEmail, TEST_PASSWORD))
+        await(functions.getHttpsCallable("rejectOwnerReservation").call(
+            mapOf("reservationId" to rejectedBooking)
+        ))
+        await(auth.signInWithEmailAndPassword(entrantEmail, TEST_PASSWORD))
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRole("Entrant")
+            waitFor("My Trips")
+            compose.onNodeWithText("My Trips").performClick()
+            compose.onNodeWithTag("reservationsTab").performClick()
+            waitFor("Status: Ongoing")
+            compose.onNodeWithTag("viewReservationDetails_$ongoingBooking").performScrollTo().performClick()
+            compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+            pressBack()
+            compose.onNodeWithTag("reservationsTab").assertIsSelected()
+
+            compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
+            compose.onNodeWithText("Quiet hours start at 10 pm.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("cancelReservationButton").performClick()
+            compose.onNodeWithText("Keep reservation").performClick()
+            assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
+            compose.onNodeWithTag("cancelReservationButton").performClick()
+            compose.onNodeWithText("Cancel reservation").performClick()
+            waitFor("Status: Cancelled")
+            val savedCost = NumberFormat.getCurrencyInstance(Locale.CANADA).format(130.50)
+            compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Number of Guests: 3").performScrollTo().assertIsDisplayed()
+
+            val saved = await(reservation.get(Source.SERVER))
+            assertEquals(true, saved.getBoolean("cancelled"))
+            assertEquals(entrantId, saved.getString("cancelledBy"))
+            assertNotNull(saved.getTimestamp("cancelledAt"))
+            assertEquals(13050L, saved.getLong("totalPriceCents"))
+            assertEquals(65.25, checkNotNull(saved.getDouble("bookedNightlyPrice")), 0.0)
+            assertEquals("America/Edmonton", saved.getString("bookingTimeZone"))
+            compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+            pressBack()
+            compose.onNodeWithTag("pastReservationsTab").assertIsSelected()
+            compose.onNodeWithTag("viewReservationDetails_$rejectedBooking").performScrollTo().performClick()
+            waitFor("Status: Rejected")
+            compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Refund status: Not processed").performScrollTo().assertIsDisplayed()
+        }
+    }
+
     private fun emulatorApp(): FirebaseApp {
         assumeTrue(InstrumentationRegistry.getArguments().getString("ownerChatEmulator") == "true")
         val app = FirebaseApp.getInstance()
@@ -252,7 +335,8 @@ class OwnerReservationChatNavigationTest {
         campsiteId: String,
         entrantId: String,
         checkIn: Instant,
-        acknowledged: Boolean = false
+        acknowledged: Boolean = false,
+        savedPricing: Boolean = false
     ) {
         val path = "projects/demo-zephyr-notifications/databases/(default)/documents"
         val uri = URI("http://127.0.0.1:8082/v1/$path/reservation/$bookingId")
@@ -264,6 +348,12 @@ class OwnerReservationChatNavigationTest {
             .put("cancelled", JSONObject().put("booleanValue", false))
             .put("bookedPeriodStart", JSONObject().put("timestampValue", checkIn.toString()))
             .put("bookedPeriodEnd", JSONObject().put("timestampValue", checkOut.toString()))
+        if (savedPricing) {
+            fields.put("numberOfGuests", JSONObject().put("integerValue", "3"))
+            fields.put("totalPriceCents", JSONObject().put("integerValue", "13050"))
+            fields.put("bookedNightlyPrice", JSONObject().put("doubleValue", 65.25))
+            fields.put("bookingTimeZone", JSONObject().put("stringValue", "America/Edmonton"))
+        }
         if (acknowledged) {
             val rulesReceipt = JSONObject()
                 .put("entrantId", JSONObject().put("stringValue", entrantId))

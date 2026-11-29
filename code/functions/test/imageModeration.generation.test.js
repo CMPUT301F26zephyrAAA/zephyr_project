@@ -1,3 +1,4 @@
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {test} = require("node:test");
@@ -7,9 +8,10 @@ const build = require("../imageModeration");
  * Simulates an overwrite immediately after the pending audit commits.
  * @param {boolean} replace Whether a new Storage generation should be written.
  * @param {Object} initialAudit Optional pre-existing removal audit.
+ * @param {boolean} revoked Whether the admin has a revocation marker.
  * @return {Object} Callable and observable fake state.
  */
-function fixture(replace, initialAudit = {}) {
+function fixture(replace, initialAudit = {}, revoked = false) {
   const path = "/campsites/site/photo.jpg";
   const parent = {imagePath: path};
   const records = {...initialAudit};
@@ -26,7 +28,13 @@ function fixture(replace, initialAudit = {}) {
   });
   const db = {
     collection: (name) => ({
-      doc: () => name === "campsite" ? parentRef : audit,
+      doc: (id) => {
+        if (name === "revokedAdmins") {
+          assert.equal(id, "auth_admin");
+          return {get: async () => ({exists: revoked})};
+        }
+        return name === "campsite" ? parentRef : audit;
+      },
     }),
     runTransaction: async (run) => {
       let created = false;
@@ -114,4 +122,12 @@ test("an explicit selection can replace a legacy pending attempt", async () => {
   assert.equal(state.reads(), 1);
   assert.deepEqual(state.deletes, ["17000000000000001"]);
   assert.equal(state.records.status, "REMOVED");
+});
+
+test("rejects a revoked admin before touching Storage", async () => {
+  const state = fixture(false, {}, true);
+  await assert.rejects(state.run, {code: "permission-denied"});
+  assert.equal(state.reads(), 0);
+  assert.deepEqual(state.deletes, []);
+  assert.deepEqual(state.records, {});
 });

@@ -1,3 +1,4 @@
+// Displays the entrant's Trips tabs and reservation cards.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.BorderStroke
@@ -22,18 +23,20 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Displays an entrant's active and past campsite reservations.
  * Provides navigation between Lotteries, Reservations, and Past Reservations.
  * Reservation cards show campsite details and allow the entrant to open the selected reservation.
  * @param activeReservations Active and upcoming reservations.
- * @param pastReservations Completed reservations sorted newest first.
+ * @param pastReservations Completed, cancelled, and rejected reservations sorted newest first.
  * @param campsiteForId Returns an already loaded campsite for a campsite ID.
  * @param onViewDetails Called when the entrant selects VIEW DETAILS.
  * @param lotteriesContent Displays the entrant’s joined lotteries.
  * @param unreadIndicator Displays unread message status for a reservation and its campsite owner.
  * @param imageContent Composable used to display an existing campsite image.
+ * @param currentTime Time used to display the same status as reservation details.
  */
 // AI Citation [AI-18], [AI-19]
 // OpenAI, ChatGPT assisted with Compose reservation
@@ -60,7 +63,8 @@ import java.util.Locale
         ) {
             Text("Campsite image")
         }
-    }
+    },
+    currentTime: Date = Date()
 ) {
     val reservations = if (selectedTab == 1) {
         activeReservations
@@ -176,6 +180,7 @@ import java.util.Locale
                         reservation = reservation,
                         campsite = campsite,
                         imageContent = imageContent,
+                        currentTime = currentTime,
                         unreadIndicator = { unreadIndicator(reservation, campsite?.ownerID.orEmpty()) },
                         onViewDetails = {
                             onViewDetails(reservation)
@@ -194,17 +199,21 @@ import java.util.Locale
  * @param imageContent Composable used to display the campsite image.
  * @param onViewDetails Called when VIEW DETAILS is selected.
  * @param unreadIndicator Displays unread status above the reservation information.
+ * @param currentTime Time used to derive the displayed reservation status.
  */
 @Composable
 private fun ReservationCard(
     reservation: ReservedUser,
     campsite: Campsite?,
+    currentTime: Date,
     imageContent: @Composable (Campsite) -> Unit,
     unreadIndicator: @Composable () -> Unit,
     onViewDetails: () -> Unit
 ) {
-    val dateFormat = remember {
-        SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    val dateFormat = remember(reservation.bookingTimeZone) {
+        SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).apply {
+            reservation.bookingTimeZone?.let { timeZone = TimeZone.getTimeZone(it) }
+        }
     }
 
     val startDate = reservation.bookedPeriodStart
@@ -213,16 +222,10 @@ private fun ReservationCard(
     val endDate = reservation.bookedPeriodEnd
         ?.let { dateFormat.format(it) } ?: "N/A"
 
-    val now = Date()
-
-    val status = when {
-        reservation.cancelled -> "Cancelled"
-        reservation.bookedPeriodEnd == null -> "Unavailable"
-        !reservation.bookedPeriodEnd.after(now) -> "Completed"
-        reservation.bookedPeriodStart != null &&
-                !reservation.bookedPeriodStart.after(now) -> "Ongoing"
-        else -> "Upcoming"
-    }
+    // AI Citation [AI-56] (Bhav Saluja).
+    // OpenAI, Codex, US 01.07.01, 2026-11-29. Shows owner rejection on reservation cards.
+    // See the team AI Documentation Google Doc.
+    val status = reservation.displayStatus(currentTime, campsite?.ownerID)
 
     Card(
         modifier = Modifier

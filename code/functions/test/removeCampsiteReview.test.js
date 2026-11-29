@@ -20,13 +20,15 @@ const ratingPath = "campsite/pine-lake/ratings/auth_entrant";
 /**
  * Runs the real callable with in-memory records and records every write.
  * @param {Object} fields Selected feedback fields.
+ * @param {boolean} revoked Whether admin access has been revoked.
  * @return {Object} Callable runner and observed writes.
  */
-function moderation(fields) {
+function moderation(fields, revoked = false) {
   const writes = [];
   const db = {
     collection: (path) => ({
-      doc: (id) => document(`${path}/${id}`),
+      doc: (id) => path === "revokedAdmins" ?
+        {get: async () => ({exists: revoked})} : document(`${path}/${id}`),
     }),
     runTransaction: (work) => work({
       getAll: (...refs) => {
@@ -93,6 +95,12 @@ test("rejects unauthenticated and non-admin requests", async () => {
   assert.deepEqual(writes, []);
 });
 
+test("rejects an admin token after server-side revocation", async () => {
+  const {run, writes} = moderation(data, true);
+  await assert.rejects(run(admin), {code: "permission-denied"});
+  assert.deepEqual(writes, []);
+});
+
 test("rejects edited or already removed reviews", async () => {
   for (const fields of [
     {...data, review: "Edited"},
@@ -104,4 +112,19 @@ test("rejects edited or already removed reviews", async () => {
     await assert.rejects(run(admin), {code: "failed-precondition"});
     assert.deepEqual(writes, []);
   }
+});
+
+test("the role callable rejects self-removal", async () => {
+  const {run} = require("../adminRoles")({
+    collection: (name) => {
+      assert.equal(name, "revokedAdmins");
+      return {doc: () => ({get: async () => ({exists: false})})};
+    },
+  }, {
+    getUser: async () => ({customClaims: {admin: true}}),
+  });
+  await assert.rejects(run({
+    auth: admin,
+    data: {accountId: "auth_moderator", enabled: false},
+  }), {code: "failed-precondition"});
 });

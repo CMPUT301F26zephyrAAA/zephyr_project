@@ -5,6 +5,7 @@
 // Verifies US 02.04.04 against the saveLotterySettings and
 // confirmLotteryBooking callables and the lottery Firestore rules,
 // on local emulators only.
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");

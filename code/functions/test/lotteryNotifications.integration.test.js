@@ -702,6 +702,8 @@ test("owner rejection uses callable; entrants cancel", async () => {
   assert.equal(rejectedSaved.cancelled, true);
   assert.equal(rejectedSaved.cancelledBy, owner.accountId);
   assert.equal(rejectedSaved.status, "cancelled");
+  assert.equal(rejectedSaved.rejectedByOwner, true);
+  assert.equal(rejectedSaved.refundStatus, "not_processed");
   assert.equal(
       rejectedSaved.cancellationReason,
       "The access road is closed.",
@@ -709,6 +711,142 @@ test("owner rejection uses callable; entrants cancel", async () => {
   assert.ok((await legacyLottery.get()).get("availabilityUpdatedAt"));
   assert.ok((await sharedLottery.get()).get("availabilityUpdatedAt"));
 });
+
+// AI Citation [AI-56] (Bhav Saluja).
+// OpenAI, Codex, US 01.07.01, 2026-11-29. Tests cancellation and rebooking.
+// See the team AI Documentation Google Doc.
+test("entrant cancellation releases only its dates and stays in history",
+    async () => {
+      const {owner, reviewer, winner} = accounts;
+      const site = "cancellation-site-" + suffix;
+      const otherSite = "cancellation-other-" + suffix;
+      const sharedId = "cancellation-shared-" + suffix;
+      const legacy = db.doc("lottery/cancellation-legacy-" + suffix);
+      const shared = db.doc("lottery/" + sharedId);
+      const day = 86400000;
+      const start = (Math.floor(Date.now() / day) + 3) * day;
+      const end = start + day;
+      const otherEnd = end + day;
+      const other = db.doc("reservation/cancellation-other-" + suffix);
+      const started = db.doc("reservation/cancellation-started-" + suffix);
+      const ended = db.doc("reservation/cancellation-ended-" + suffix);
+      const fixture = {
+        accountId: reviewer.accountId,
+        campsiteId: site,
+        status: "confirmed",
+        cancelled: false,
+        bookedPeriodStart: Timestamp.fromMillis(start),
+        bookedPeriodEnd: Timestamp.fromMillis(end),
+      };
+      await Promise.all([
+        db.doc("campsite/" + site).set({
+          ownerID: owner.accountId,
+          name: "Pine Lake",
+          maxOccupancy: 4,
+          pricePerNight: 65.25,
+          rules: "Quiet hours start at 10 pm.",
+        }),
+        legacy.set({campsiteId: site}),
+        shared.set({
+          campsiteId: otherSite,
+          campsiteIds: [otherSite, site],
+          bookingStart: start,
+          bookingEnd: otherEnd,
+          drawCompleted: true,
+        }),
+        db.doc("lotteryDrawResults/" + sharedId).set({
+          winnerIds: [reviewer.accountId, winner.accountId],
+        }),
+        ...[reviewer, winner].map(({accountId}) =>
+          db.doc("waitingList/" + sharedId + "_" + accountId).set({
+            lotteryId: sharedId, accountId, drawStatus: "WINNER",
+          }),
+        ),
+        other.set({
+          ...fixture,
+          accountId: accounts.allowed.accountId,
+          bookedPeriodStart: Timestamp.fromMillis(end),
+          bookedPeriodEnd: Timestamp.fromMillis(otherEnd),
+        }),
+        started.set({
+          ...fixture,
+          accountId: reviewer.accountId,
+          bookedPeriodStart: Timestamp.fromMillis(Date.now() - 1000),
+          bookedPeriodEnd: Timestamp.fromMillis(start),
+        }),
+        ended.set({
+          ...fixture,
+          bookedPeriodStart: Timestamp.fromMillis(Date.now() - 2000),
+          bookedPeriodEnd: Timestamp.fromMillis(Date.now() - 1000),
+        }),
+      ]);
+
+      const availability = () => call(
+          "listLotteryBookingAvailability", winner,
+          {lotteryId: sharedId, campsiteId: site},
+      );
+      const book = (entrant, numberOfGuests, rulesVersion) =>
+        call("confirmLotteryBooking", entrant, {
+          lotteryId: sharedId, campsiteId: site, start, end,
+          bookingTimeZone: "UTC", numberOfGuests,
+          rulesAccepted: true, rulesVersion,
+        });
+      const rulesVersion = (await availability()).result.rules.version;
+      const booked = await book(reviewer, 3, rulesVersion);
+      assert.ok(booked.result?.reservationId, JSON.stringify(booked));
+      const upcoming = db.doc("reservation/" + booked.result.reservationId);
+      const originalRules = (await upcoming.get()).get("rulesAcknowledgment");
+
+      const cancel = (user, booking) => call("cancelEntrantReservation", user, {
+        reservationId: booking.id,
+      });
+      assert.equal((await cancel(winner, upcoming)).error.status,
+          "PERMISSION_DENIED");
+      for (const reservation of [started, ended]) {
+        assert.equal((await cancel(reviewer, reservation)).error.status,
+            "FAILED_PRECONDITION");
+        assert.equal((await reservation.get()).get("cancelled"), false);
+      }
+      // Other reservations on the campsite keep their dates.
+      const before = (await availability()).result;
+      assert.ok(before.bookedPeriods.some((row) => row.start === start));
+      assert.ok(before.bookedPeriods.some((row) => row.start === end));
+
+      const {result} = await cancel(reviewer, upcoming);
+      assert.ok(result.cancelledAtMillis < start);
+      const saved = (await upcoming.get()).data();
+      assert.equal(saved.status, "cancelled");
+      assert.equal(saved.cancelled, true);
+      assert.equal(saved.cancelledBy, reviewer.accountId);
+      assert.equal(saved.cancelledAt.toMillis(), result.cancelledAtMillis);
+      assert.ok(saved.bookedPeriodStart.isEqual(fixture.bookedPeriodStart));
+      assert.ok(saved.bookedPeriodEnd.isEqual(fixture.bookedPeriodEnd));
+      assert.equal(saved.numberOfGuests, 3);
+      assert.equal(saved.totalPriceCents, 6525);
+      assert.equal(saved.bookedNightlyPrice, 65.25);
+      assert.equal(saved.bookingTimeZone, "UTC");
+      assert.deepEqual(saved.rulesAcknowledgment, originalRules);
+
+      const received = (await inbox(reviewer)).result;
+      const receipt = received.find((notice) =>
+        notice.confirmation?.reservationId === upcoming.id,
+      )?.confirmation;
+      assert.deepEqual(receipt, {...booked.result, cancelled: true});
+
+      const legacyUpdated = (await legacy.get()).get("availabilityUpdatedAt");
+      const sharedUpdated = (await shared.get()).get("availabilityUpdatedAt");
+      assert.ok(legacyUpdated.isEqual(sharedUpdated));
+      assert.deepEqual((await cancel(reviewer, upcoming)).result, result);
+      assert.ok((await shared.get()).get("availabilityUpdatedAt")
+          .isEqual(sharedUpdated));
+
+      const after = (await availability()).result;
+      assert.ok(after.bookedPeriods.every((row) => row.start !== start));
+      assert.ok(after.bookedPeriods.some((row) => row.start === end));
+      const rebooked = await book(winner, 2, after.rules.version);
+      assert.ok(rebooked.result?.reservationId, JSON.stringify(rebooked));
+      assert.equal(rebooked.result.totalPriceCents, 6525);
+    });
 
 test("owner rejection denies a deletion-pending account", async () => {
   const site = "pending-owner-" + suffix;
