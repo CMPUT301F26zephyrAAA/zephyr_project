@@ -521,10 +521,16 @@ internal fun CampsitesNavigation(
                                         null
                                     },
                                     onBackClick = onBack,
-                                    onWaitlistClick = {
-                                        navHostController.navigate(
-                                            "$OWNER/lotteryWaitlist/${Uri.encode(lotteryId)}"
-                                        )
+                                    onWaitlistClick = if (
+                                        isOwnerGraph && ownsCampsite(campsiteId)
+                                    ) {
+                                        {
+                                            navHostController.navigate(
+                                                "$OWNER/lotteryWaitlist/${Uri.encode(lotteryId)}"
+                                            )
+                                        }
+                                    } else {
+                                        null
                                     },
                                     campsiteNames = lotteryController.getLotteryById(lotteryId)
                                         ?.participatingCampsiteIds().orEmpty().map { id ->

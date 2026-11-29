@@ -7,19 +7,29 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.firestore
 import com.google.firebase.functions.FirebaseFunctions
 
+/** Source of live waitlist changes for the owner waitlist screen. */
+internal interface LotteryWaitlistSource {
+    fun observeWaitlist(
+        lotteryId: String,
+        onSuccess: (List<WaitingUser>) -> Unit,
+        onError: (String) -> Unit
+    ): ListenerRegistration?
+}
+
 /**
  * Reads live waitlist registrations for a selected lottery.
  *
  * Firestore rules verify that the signed-in account owns the selected lottery
- * before the listener may read entrant display names or lottery results.
+ * before the listener may observe its registrations. The callable separately
+ * verifies ownership before returning entrant names and results.
  *
  * @param firestore Database that stores lottery registrations.
  */
 internal class LotteryWaitlistModel(
     private val firestore: FirebaseFirestore = Firebase.firestore,
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
-) {
-    private val lotteries = firestore.collection("lottery")
+) : LotteryWaitlistSource {
+    private val waitingLists = firestore.collection("waitingList")
 
     /**
      * Observes all registrations for a lottery in joining order.
@@ -29,7 +39,7 @@ internal class LotteryWaitlistModel(
      * @param onError Receives validation, authorization, or listener failures.
      * @return The active listener, or null when the lottery ID is invalid.
      */
-    fun observeWaitlist(
+    override fun observeWaitlist(
         lotteryId: String,
         onSuccess: (List<WaitingUser>) -> Unit,
         onError: (String) -> Unit
@@ -40,16 +50,17 @@ internal class LotteryWaitlistModel(
         }
 
         var requestVersion = 0
-        return lotteries
-            .document(lotteryId)
+        return waitingLists
+            .whereEqualTo("lotteryId", lotteryId)
             .addSnapshotListener { _, exception ->
                 if (exception != null) {
                     onError(exception.message ?: "Unable to load the waitlist.")
                     return@addSnapshotListener
                 }
 
-                // The public lottery document changes when entrants join, leave, or receive
-                // results. The callable then rechecks ownership before returning names.
+                // Observe the registrations themselves, so joins, withdrawals, and draw-status
+                // changes refresh this view. The callable rechecks ownership before returning
+                // profile-derived display names.
                 val version = ++requestVersion
                 functions.getHttpsCallable("getOwnerLotteryWaitlist")
                     .call(mapOf("lotteryId" to lotteryId))

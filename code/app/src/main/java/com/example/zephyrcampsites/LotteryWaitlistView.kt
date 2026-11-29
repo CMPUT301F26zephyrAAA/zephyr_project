@@ -49,15 +49,16 @@ import java.util.TimeZone
 internal fun OwnerLotteryWaitlistScreen(
     lottery: Lottery,
     onBack: () -> Unit,
-    model: LotteryWaitlistModel = remember { LotteryWaitlistModel() }
+    model: LotteryWaitlistSource = remember { LotteryWaitlistModel() }
 ) {
     var entrants by remember(lottery.id) { mutableStateOf<List<WaitingUser>>(emptyList()) }
     var loading by remember(lottery.id) { mutableStateOf(true) }
     var errorMessage by remember(lottery.id) { mutableStateOf("") }
     var searchQuery by remember(lottery.id) { mutableStateOf("") }
     var statusFilter by remember(lottery.id) { mutableStateOf(LotteryWaitlistFilter.ALL) }
+    var retryAttempt by remember(lottery.id) { mutableStateOf(0) }
 
-    DisposableEffect(lottery.id) {
+    DisposableEffect(lottery.id, retryAttempt) {
         val listener = model.observeWaitlist(
             lotteryId = lottery.id,
             onSuccess = { updatedEntrants ->
@@ -128,10 +129,23 @@ internal fun OwnerLotteryWaitlistScreen(
 
         when {
             loading -> Text("Loading waitlist…")
-            errorMessage.isNotEmpty() -> Text(
-                text = "Unable to load the waitlist. $errorMessage",
-                color = MaterialTheme.colorScheme.error
-            )
+            errorMessage.isNotEmpty() -> {
+                Text(
+                    text = "Unable to load the waitlist. $errorMessage",
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        loading = true
+                        errorMessage = ""
+                        retryAttempt++
+                    },
+                    modifier = Modifier.testTag("lotteryWaitlist.retry")
+                ) {
+                    Text("Retry")
+                }
+            }
 
             entrants.isEmpty() -> Text("No entrants have joined this waitlist yet.")
             visibleEntrants.isEmpty() -> Text("No entrants match this filter.")

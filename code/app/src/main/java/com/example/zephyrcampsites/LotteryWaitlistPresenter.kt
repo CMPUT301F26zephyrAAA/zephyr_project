@@ -1,6 +1,8 @@
 // Provides pure display and filtering helpers for the owner lottery waitlist.
 package com.example.zephyrcampsites
 
+import java.util.Locale
+
 /** Filters available waitlist rows for the owner-facing list. */
 internal fun filteredWaitlistEntrants(
     entrants: List<WaitingUser>,
@@ -19,7 +21,19 @@ internal fun filteredWaitlistEntrants(
 internal fun WaitingUser.waitlistStatusLabel(): String = when (drawStatus) {
     "WINNER" -> "Winner"
     "BACKUP" -> if (backupPosition > 0) "Backup #$backupPosition" else "Backup"
-    else -> "Waiting"
+    "WAITING" -> "Waiting"
+    else -> drawStatus.toDisplayStatus()
+}
+
+/** Converts a persisted status value into a readable label without hiding new states. */
+private fun String.toDisplayStatus(): String {
+    val words = trim()
+        .lowercase(Locale.US)
+        .split(Regex("[_\\s-]+"))
+        .filter(String::isNotBlank)
+    return words.joinToString(" ") { word ->
+        word.replaceFirstChar { letter -> letter.titlecase(Locale.US) }
+    }.ifBlank { "Unknown" }
 }
 
 /** Selects the status segment used to filter a lottery's waitlist. */

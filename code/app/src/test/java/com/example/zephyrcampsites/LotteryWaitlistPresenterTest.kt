@@ -32,6 +32,16 @@ class LotteryWaitlistPresenterTest {
         assertTrue(LotteryWaitlistFilter.ALL.matches(registration("Daniel", "WAITING")))
     }
 
+    @Test
+    fun `formats declined and unknown statuses instead of presenting them as waiting`() {
+        assertEquals("Declined", registration("Daniel", "DECLINED").waitlistStatusLabel())
+        assertEquals(
+            "Offer Expired",
+            registration("Chris", "OFFER_EXPIRED").waitlistStatusLabel()
+        )
+        assertEquals("Unknown", registration("Robin", "").waitlistStatusLabel())
+    }
+
     private fun registration(
         name: String,
         drawStatus: String,

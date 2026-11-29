@@ -84,6 +84,13 @@ service cloud.firestore {
       return /databases/$(database)/documents/waitingList/$(lotteryId + '_' + accountId);
     }
 
+    // Allows an entrant to check their own canonical registration path before it exists.
+    // This keeps first-time joins from failing while never revealing another entrant's path.
+    function isOwnRegistrationPath(registrationId) {
+      return request.auth != null &&
+        registrationId.matches('[^/]+_auth_' + request.auth.uid);
+    }
+
     // Owners can read registrations for their own lottery without accessing profiles.
     function ownsLottery(lotteryId) {
       let lotteryPath = lotteryRecord(lotteryId);
@@ -169,10 +176,11 @@ service cloud.firestore {
     }
 
     match /waitingList/{registrationId} {
-      // Only the entrant, current campsite owner, or admin can read a registration.
-      // Names remain in account profiles and are exposed to owners only by the callable.
-      allow read: if verifiedAccount(resource.data.accountId) ||
-        ownsLottery(resource.data.lotteryId) || notificationAdmin();
+      // The requesting entrant can get their canonical path even when it is not yet present.
+      // Current campsite owners and admins can read existing registrations.
+      allow get: if isOwnRegistrationPath(registrationId) || notificationAdmin() ||
+        ownsLottery(resource.data.lotteryId);
+      allow list: if notificationAdmin() || ownsLottery(resource.data.lotteryId);
       allow create: if validRegistration(request.resource.data, registrationId) &&
         verifiedJoin(request.resource.data);
       allow delete: if validRegistration(resource.data, registrationId) &&
