@@ -44,14 +44,8 @@ internal data class AdminNotificationLogFilters(
         return Calendar.getInstance().apply { time = date }
     }
 
-    companion object {
+    private companion object {
         private val DATE_PATTERN = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
-
-        fun recent(): AdminNotificationLogFilters {
-            val format = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-            val start = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -29) }
-            return AdminNotificationLogFilters(from = format.format(start.time))
-        }
     }
 }
 

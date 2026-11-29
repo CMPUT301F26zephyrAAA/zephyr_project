@@ -49,7 +49,7 @@ import java.util.TimeZone
 internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
     val model = remember(accountId) { AdminNotificationLogsModel() }
     var logs by remember(model) { mutableStateOf<List<AdminNotificationLog>>(emptyList()) }
-    var filters by remember(model) { mutableStateOf(AdminNotificationLogFilters.recent()) }
+    var filters by remember(model) { mutableStateOf(AdminNotificationLogFilters()) }
     var loading by remember(model) { mutableStateOf(true) }
     var error by remember(model) { mutableStateOf<String?>(null) }
     var showFilters by remember(model) { mutableStateOf(false) }

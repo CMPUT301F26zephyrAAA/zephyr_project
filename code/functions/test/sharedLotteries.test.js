@@ -58,7 +58,11 @@ function fixture() {
   });
   const db = {
     collection: (name) => ({
-      doc: (id = "generated-" + ++nextDocumentId) => name + "/" + id,
+      doc: (id = "generated-" + ++nextDocumentId) => {
+        const path = name + "/" + id;
+        return name === "revokedAdmins" ? {get: async () => snapshot(path)} :
+          path;
+      },
       where: (key, op, value) => ({name, key, op, value}),
     }),
     runTransaction: (handler) => {
