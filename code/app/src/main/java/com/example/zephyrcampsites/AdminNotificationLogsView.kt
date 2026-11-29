@@ -2,6 +2,7 @@
 // OpenAI Codex, 2026-11-28, US 03.08.01. Generated the Compose notification log screen.
 package com.example.zephyrcampsites
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,10 +60,15 @@ internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
             } else {
                 val code = generateSequence(task.exception as Throwable?) { it.cause }
                     .filterIsInstance<FirebaseFunctionsException>().firstOrNull()?.code
+                Log.w("NotificationLogs", "listAdminNotificationLogs failed: $code", task.exception)
                 error = when (code) {
                     FirebaseFunctionsException.Code.PERMISSION_DENIED,
                     FirebaseFunctionsException.Code.UNAUTHENTICATED ->
                         "Administrator access is required to view notification logs."
+                    FirebaseFunctionsException.Code.NOT_FOUND ->
+                        "The notification logs service could not be found."
+                    FirebaseFunctionsException.Code.UNAVAILABLE ->
+                        "The notification logs service is temporarily unavailable. Try again."
                     else -> "Unable to load notification logs."
                 }
             }
