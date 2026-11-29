@@ -53,7 +53,7 @@ function bookingRules(site) {
   return {text, version};
 }
 
-// AI Citation [AI-54]. Counts consecutive local calendar dates for the quote.
+// AI Citation [AI-54]. Counts nights using the picker's day boundary.
 // See Bhav's entry in the team AI Documentation Google Doc.
 /**
  * Counts calendar nights when both timestamps start a day in the picker zone.
@@ -74,23 +74,52 @@ function calendarNights(start, end, timeZone) {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      fractionalSecondDigits: 3,
+      hourCycle: "h23",
     });
   } catch {
     return 0;
   }
-  // Check for the first instant of each local date, including midnight skips.
-  if (formatter.format(start) === formatter.format(start - 1) ||
-      formatter.format(end) === formatter.format(end - 1)) {
-    return 0;
-  }
-  const utcDayFor = (millis) => {
+  const wallMillis = (millis) => {
     const dateParts = Object.fromEntries(formatter.formatToParts(millis)
         .map(({type, value}) => [type, value]));
     const date = new Date(0);
     date.setUTCFullYear(dateParts.year, dateParts.month - 1, dateParts.day);
+    date.setUTCHours(dateParts.hour, dateParts.minute, dateParts.second,
+        dateParts.fractionalSecond);
     return date.getTime();
   };
-  return (utcDayFor(end) - utcDayFor(start)) / MILLIS_PER_DAY;
+  const offsetAt = (millis) => wallMillis(millis) - millis;
+  const dayStart = (wallMidnight) => {
+    // Offsets on either side of the date bracket a midnight transition.
+    const before = wallMidnight - offsetAt(wallMidnight - MILLIS_PER_DAY);
+    const after = wallMidnight - offsetAt(wallMidnight + MILLIS_PER_DAY);
+    let first = Math.min(before, after);
+    let last = Math.max(before, after);
+    if (wallMillis(first) >= wallMidnight) {
+      return first; // Prefer the earlier instant when midnight repeats.
+    }
+    // When midnight is skipped, find the instant the local date begins.
+    while (first < last) {
+      const middle = first + Math.floor((last - first) / 2);
+      if (wallMillis(middle) >= wallMidnight) {
+        last = middle;
+      } else {
+        first = middle + 1;
+      }
+    }
+    return first;
+  };
+  const startDay = Math.floor(wallMillis(start) / MILLIS_PER_DAY);
+  const endDay = Math.floor(wallMillis(end) / MILLIS_PER_DAY);
+  if (start !== dayStart(startDay * MILLIS_PER_DAY) ||
+      end !== dayStart(endDay * MILLIS_PER_DAY)) {
+    return 0;
+  }
+  return endDay - startDay;
 }
 /**
  * Builds the shared lottery handlers.

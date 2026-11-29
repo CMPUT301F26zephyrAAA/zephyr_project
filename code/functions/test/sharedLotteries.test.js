@@ -345,6 +345,53 @@ test("a spring daylight-saving stay is one calendar night", async () => {
       6525);
 });
 
+// AI Citation [AI-54]. Verifies agreement with the Android booking calendar.
+// See Bhav's entry in the team AI Documentation Google Doc.
+test("Havana uses the first valid time when midnight is skipped", async () => {
+  const f = fixture();
+  await draw(f);
+  const start = Date.parse("2027-03-14T05:00:00Z");
+  const end = Date.parse("2027-03-15T04:00:00Z");
+  Object.assign(f.rows["lottery/shared"], {
+    bookingStart: start, bookingEnd: end,
+  });
+  Object.assign(f.rows["campsite/2"], {
+    bookingPeriodStart: timestamp(start), bookingPeriodEnd: timestamp(end),
+  });
+  const receipt = await f.confirmLotteryBooking(request("a", {
+    ...stay, start, end, bookingTimeZone: "America/Havana", numberOfGuests: 1,
+  }));
+  assert.equal(receipt.totalPriceCents, 6525);
+});
+
+test("only the first Havana midnight is a booking boundary", async () => {
+  const f = fixture();
+  await draw(f);
+  const previousDay = Date.parse("2027-11-06T04:00:00Z");
+  const firstMidnight = Date.parse("2027-11-07T04:00:00Z");
+  const secondMidnight = Date.parse("2027-11-07T05:00:00Z");
+  const nextDay = Date.parse("2027-11-08T05:00:00Z");
+  assert.equal(nextDay - firstMidnight, 25 * 60 * 60 * 1000);
+  Object.assign(f.rows["lottery/shared"], {
+    bookingStart: previousDay, bookingEnd: nextDay,
+  });
+  Object.assign(f.rows["campsite/2"], {
+    bookingPeriodStart: timestamp(previousDay),
+    bookingPeriodEnd: timestamp(nextDay),
+  });
+  const book = (start, end) => f.confirmLotteryBooking(request("a", {
+    ...stay, start, end, bookingTimeZone: "America/Havana", numberOfGuests: 1,
+  }));
+
+  await assert.rejects(book(secondMidnight, nextDay),
+      {code: "invalid-argument"});
+  await assert.rejects(book(previousDay, secondMidnight),
+      {code: "invalid-argument"});
+  const receipt = await book(firstMidnight, nextDay);
+  assert.equal(receipt.totalPriceCents, 6525);
+  assert.equal(receipt.start, firstMidnight);
+});
+
 test("a failed commit can be retried without a duplicate booking", async () => {
   const f = fixture();
   await draw(f);

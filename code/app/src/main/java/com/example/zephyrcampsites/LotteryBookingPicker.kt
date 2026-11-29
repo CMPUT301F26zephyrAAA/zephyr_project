@@ -56,6 +56,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
+private const val MILLIS_PER_DAY = 86_400_000L
 private val AvailableReservationDateColor = Color(0xFFE8F2E6)
 private val CheckoutReservationDateColor = Color(0xFFCDE9D2)
 private val BookedReservationDateColor = Color(0xFFF9DEDC)
@@ -104,22 +105,36 @@ internal object LotteryBookingPickerController {
         }.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
     }
 
+    // AI Citation [AI-54]. Uses the same local day boundary as Firebase.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     fun dayStartMillis(month: ReservationBookingMonth, dayOfMonth: Int, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
+        val wallMidnight = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(month.year, month.monthIndex, dayOfMonth, 0, 0, 0)
         }.timeInMillis
+
+        // Offsets on either side of the date bracket a midnight transition.
+        val before = wallMidnight - timeZone.getOffset(wallMidnight - MILLIS_PER_DAY)
+        val after = wallMidnight - timeZone.getOffset(wallMidnight + MILLIS_PER_DAY)
+        var first = minOf(before, after)
+        var last = maxOf(before, after)
+        if (first + timeZone.getOffset(first) >= wallMidnight) {
+            return first // Prefer the earlier instant when midnight repeats.
+        }
+        // When midnight is skipped, find the instant the local date begins.
+        while (first < last) {
+            val middle = first + (last - first) / 2
+            if (middle + timeZone.getOffset(middle) >= wallMidnight) {
+                last = middle
+            } else {
+                first = middle + 1
+            }
+        }
+        return first
     }
 
-    fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
-            timeInMillis = timeMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
+    fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long =
+        dayStartWithOffset(timeMillis, timeZone, 0)
 
     /** Returns the days that can start a one-night stay in the displayed month. */
     fun availableDayStarts(
@@ -128,7 +143,7 @@ internal object LotteryBookingPickerController {
         timeZone: TimeZone,
         nowMillis: Long = System.currentTimeMillis()
     ): Set<Long> {
-        val firstFutureDay = nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone)
+        val firstFutureDay = nextDayStart(nowMillis, timeZone)
         return buildSet {
             for (day in 1..daysInMonth(month, timeZone)) {
                 val start = dayStartMillis(month, day, timeZone)
@@ -209,14 +224,17 @@ internal object LotteryBookingPickerController {
         timeZone: TimeZone,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (checkInMillis >= checkoutMillis) {
+        val firstFutureDay = nextDayStart(nowMillis, timeZone)
+        if (checkInMillis < firstFutureDay || checkInMillis >= checkoutMillis ||
+            checkInMillis != dayStartMillis(checkInMillis, timeZone) ||
+            checkoutMillis != dayStartMillis(checkoutMillis, timeZone)
+        ) {
             return false
         }
         var night = checkInMillis
         while (night < checkoutMillis) {
             val nextNight = nextDayStart(night, timeZone)
-            if (night < nextDayStart(dayStartMillis(nowMillis, timeZone), timeZone) ||
-                night < availability.bookingStartMillis ||
+            if (night < availability.bookingStartMillis ||
                 nextNight > availability.bookingEndMillis ||
                 availability.bookedPeriods.any { period ->
                     night < period.endMillis && period.startMillis < nextNight
@@ -229,11 +247,16 @@ internal object LotteryBookingPickerController {
         return true
     }
 
-    private fun nextDayStart(dayStart: Long, timeZone: TimeZone): Long {
-        return Calendar.getInstance(timeZone).apply {
-            timeInMillis = dayStart
-            add(Calendar.DAY_OF_MONTH, 1)
-        }.timeInMillis
+    private fun nextDayStart(timeMillis: Long, timeZone: TimeZone): Long =
+        dayStartWithOffset(timeMillis, timeZone, 1)
+
+    private fun dayStartWithOffset(timeMillis: Long, timeZone: TimeZone, dayOffset: Int): Long {
+        val calendar = Calendar.getInstance(timeZone).apply { timeInMillis = timeMillis }
+        return dayStartMillis(
+            ReservationBookingMonth(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH)),
+            calendar.get(Calendar.DAY_OF_MONTH) + dayOffset,
+            timeZone
+        )
     }
 }
 
