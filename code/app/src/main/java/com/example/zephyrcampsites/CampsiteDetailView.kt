@@ -29,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -492,15 +494,41 @@ class CampsiteDetailView {
         }
         Scaffold(
             bottomBar = {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (canRemoveCampsite && campsite != null) {
+                        Button(
+                            onClick = { showRemoveConfirmation = true },
+                            enabled = !removing,
+                            modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = lerp(
+                                    MaterialTheme.colorScheme.error,
+                                    MaterialTheme.colorScheme.errorContainer,
+                                    0.5f,
+                                ),
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            ),
+                        ) {
+                            Text(
+                                if (removing) {
+                                    "Removing..."
+                                } else {
+                                    "Remove Campsite"
+                                }
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = onBack,
                         enabled = !removing,
-                        modifier = Modifier.testTag("DetailsBack"),
+                        modifier = Modifier
+                            .then(if (showAdminActions) Modifier.fillMaxWidth() else Modifier)
+                            .testTag("DetailsBack"),
                     ) {
                         Text("BACK")
                     }
@@ -873,19 +901,6 @@ class CampsiteDetailView {
                                 ) {
                                     Text("View Ratings and Reviews")
                                 }
-                            }
-                            Button(
-                                onClick = { showRemoveConfirmation = true },
-                                enabled = !removing,
-                                modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
-                            ) {
-                                Text(
-                                    if (removing) {
-                                        "Removing..."
-                                    } else {
-                                        "REMOVE CAMPSITE"
-                                    }
-                                )
                             }
                         } else if (showOwnerView && account?.id == campsite.ownerID) {
                             ownerControls(

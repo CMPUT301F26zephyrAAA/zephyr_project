@@ -98,11 +98,11 @@ class AdminCampsiteViewTest {
                     showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
         compose.onNodeWithText("CANCEL").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(1, requests) }
     }
@@ -153,7 +153,7 @@ class AdminCampsiteViewTest {
                     showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.onNodeWithText("Removal failed.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("RemoveCampsite").assertIsEnabled()

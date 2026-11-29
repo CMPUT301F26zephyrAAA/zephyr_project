@@ -22,12 +22,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -244,57 +246,61 @@ class AdminBrowseProfileView {
         BackHandler(enabled = isDeleting) {}
 
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "PROFILE DETAILS",
-                style = MaterialTheme.typography.headlineMedium,
-            )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = "PROFILE DETAILS",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            AdminProfileImage(targetAccount.imagePath, loadImage, targetAccount.compressedImage)
-            Text(
-                text =
-                    "Name: ${if(targetAccount.name.isBlank()) { "N/A" } else { targetAccount.name }}",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                text =
-                    "Email: ${if(targetAccount.email.isBlank()) { "N/A" } else { targetAccount.email }}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text =
-                    "Phone Number: ${if(targetAccount.phoneNumber.isBlank()) { "N/A" } else { targetAccount.phoneNumber }}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = "Roles: ${targetAccount.userType.joinToString()}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = "Device ID: ${targetAccount.id}",
-                style = MaterialTheme.typography.bodySmall,
-            )
+                AdminProfileImage(targetAccount.imagePath, loadImage, targetAccount.compressedImage)
+                Text(
+                    text =
+                        "Name: ${if(targetAccount.name.isBlank()) { "N/A" } else { targetAccount.name }}",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text =
+                        "Email: ${if(targetAccount.email.isBlank()) { "N/A" } else { targetAccount.email }}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text =
+                        "Phone Number: ${if(targetAccount.phoneNumber.isBlank()) { "N/A" } else { targetAccount.phoneNumber }}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = "Roles: ${targetAccount.userType.joinToString()}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = "Device ID: ${targetAccount.id}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
 
-            if (errorMessage.isNotEmpty()) {
-                Text(text = errorMessage, color = MaterialTheme.colorScheme.error)
-            }
+                if (errorMessage.isNotEmpty()) {
+                    Text(text = errorMessage, color = MaterialTheme.colorScheme.error)
+                }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            if (ownerRemoved) {
-                Text("Owner privileges removed.")
-            } else if (canRemoveOwner) {
-                Button(
-                    onClick = { showOwnerConfirmation = true },
-                    enabled = !isDeleting,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Remove Owner Privileges")
+                if (ownerRemoved) {
+                    Text("Owner privileges removed.")
+                } else if (canRemoveOwner) {
+                    Button(
+                        onClick = { showOwnerConfirmation = true },
+                        enabled = !isDeleting,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text("Remove Owner Privileges")
+                    }
                 }
             }
 
@@ -303,8 +309,14 @@ class AdminBrowseProfileView {
                 onClick = { showDeleteConfirmation = true },
                 enabled = !isDeleting,
                 modifier = Modifier.fillMaxWidth().testTag("AdminDeleteProfileButton"),
-                colors =
-                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = lerp(
+                        MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.errorContainer,
+                        0.5f,
+                    ),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
             ) {
                 Text("Remove Profile")
             }

@@ -192,13 +192,13 @@ class AdminProfileViewTest {
                 )
         }
         compose.onNodeWithText("Remove Owner Privileges").assertDoesNotExist()
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle {
             assertEquals(0, model.deletions)
             assertFalse(returned)
         }
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithTag("ConfirmRemoveProfile").performClick()
         compose.runOnIdle {
             assertEquals(1, model.deletions)
@@ -223,7 +223,7 @@ class AdminProfileViewTest {
                     {},
                 )
         }
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithTag("ConfirmRemoveProfile").performClick()
         compose.onNodeWithText("Permission denied").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertFalse(returned) }
