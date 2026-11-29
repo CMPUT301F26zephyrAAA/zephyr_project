@@ -1,3 +1,4 @@
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 // Tests receipt formatting, eligibility, output failures and notification opt-in.
 package com.example.zephyrcampsites
 

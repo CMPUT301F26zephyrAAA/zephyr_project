@@ -1,3 +1,4 @@
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 // Saves a reservation receipt using Android's document picker.
 package com.example.zephyrcampsites
 

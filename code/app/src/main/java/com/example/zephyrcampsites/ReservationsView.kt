@@ -39,6 +39,7 @@ import java.util.Locale
 // OpenAI, ChatGPT assisted with Compose reservation
 // UI structure, tabs, test tags, and accessibility.
 // AI usage and citations documented in the GitHub Wiki.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 @Composable fun ReservationsView(
     activeReservations: List<ReservedUser>,
     pastReservations: List<ReservedUser>,

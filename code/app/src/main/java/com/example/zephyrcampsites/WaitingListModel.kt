@@ -16,7 +16,7 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
     private val waitingList = firestore.collection("waitingList")
     private val lotteries = firestore.collection("lottery")
 
-
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     /**
      * Observes the lottery IDs registered to an entrant.
      *

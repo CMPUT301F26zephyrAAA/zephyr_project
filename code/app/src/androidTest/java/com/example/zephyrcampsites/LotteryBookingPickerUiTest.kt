@@ -120,6 +120,8 @@ class LotteryBookingPickerUiTest {
         composeTestRule.onNodeWithTag("NoAvailableReservationDates").assertIsDisplayed()
         composeTestRule.onNodeWithText("Decline").assertIsDisplayed()
     }
+
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     @Test
     fun rulesDialogRequiresAcknowledgmentBeforeConfirming() {
         val campsite = Campsite("1").apply { rules = "Quiet hours begin at 10 PM." }

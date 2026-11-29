@@ -25,6 +25,7 @@ data class ReservedUser(
     val bookedPeriodEnd: Date? = null,
     val cancelled: Boolean = false,
     val lotteryId: String? = null,
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     val numberOfGuests: Int? = null,
     val totalPaid: Double? = null,
     val bookedNightlyPrice: Double? = null

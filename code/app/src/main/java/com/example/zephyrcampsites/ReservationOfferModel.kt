@@ -17,6 +17,7 @@ data class BookedReservationPeriod(
 
 // AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
 // See the team AI Documentation Google Doc.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 /**
  * Policy returned for the selected campsite.
  * @property text Rules and cancellation policy to show to the entrant.

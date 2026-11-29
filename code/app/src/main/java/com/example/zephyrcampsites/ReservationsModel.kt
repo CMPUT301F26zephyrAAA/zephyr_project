@@ -138,7 +138,7 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
 
         val cancelled = document.get("cancelled") as? Boolean
             ?: return null
-
+        // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
         return ReservedUser(
             id = document.id,
             accountId = accountId,

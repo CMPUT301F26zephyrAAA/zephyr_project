@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
@@ -250,6 +251,7 @@ internal fun LotteryBookingPicker(
     onConfirmed: (ReservationReceipt) -> Unit,
     onDecline: () -> Unit
 ) {
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     var open by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(false) }
     var selectedId by rememberSaveable(lottery.id, campsite.id) { mutableStateOf(campsite.id) }
     val campsiteIds = lottery.participatingCampsiteIds()
@@ -266,6 +268,7 @@ internal fun LotteryBookingPicker(
         Text("View Available Dates")
     }
 
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
     if (open) {
         key(selected.id) {
             ReservationDateSelectionDialog(
@@ -390,6 +393,7 @@ internal fun ReservationDateSelectionDialog(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
+            // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
             if (campsiteOptions.isEmpty()) {
                 Text(campsite.name.ifBlank { "Campsite" }, style = MaterialTheme.typography.titleMedium)
             } else {
@@ -445,6 +449,7 @@ internal fun ReservationDateSelectionDialog(
                                 (!requiresGuests || guestCount != null) &&
                                 availability?.rules?.version == rulesVersion
                             ) {
+                                // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
                                 confirming = true
                                 confirmationError = null
                                 controller.confirmBooking(

@@ -1,3 +1,4 @@
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 // Displays the booking rules and the receipt shown after Firebase confirms a stay.
 package com.example.zephyrcampsites
 

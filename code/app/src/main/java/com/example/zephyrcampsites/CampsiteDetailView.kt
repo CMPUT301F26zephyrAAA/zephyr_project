@@ -6,6 +6,7 @@ package com.example.zephyrcampsites
 // AI usage and citation documented in the GitHub Wiki.
 // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 
 import android.content.Intent
 import androidx.compose.foundation.Image
