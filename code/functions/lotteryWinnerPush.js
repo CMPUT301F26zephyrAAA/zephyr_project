@@ -6,6 +6,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onDocumentCreated, onDocumentUpdated} =
   require("firebase-functions/v2/firestore");
 const {FieldValue} = require("firebase-admin/firestore");
+const {createHash} = require("node:crypto");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
 
@@ -210,10 +211,16 @@ function lotteryWinnerPushHandlers(db, messaging) {
       return;
     }
     const {resultRef, lottery, expiresAt, body} = offer;
+    // OpenAI Codex, 2026-11-28, US 03.08.01. Generated push audit writes.
+    const logId = createHash("sha256").update(JSON.stringify([
+      lotteryId, accountId, completedAt, win.promotedAt ?? completedAt,
+    ])).digest("hex");
+    const auditRef = db.collection("lotteryPushNotificationLogs").doc(logId);
     const token = await db.runTransaction(async (transaction) => {
-      const [account, registration, result, receipt] = await transaction.getAll(
-          accounts.doc(accountId), tokenRef, resultRef, receiptRef,
-      );
+      const [account, registration, result, receipt, audit] =
+        await transaction.getAll(
+            accounts.doc(accountId), tokenRef, resultRef, receiptRef, auditRef,
+        );
       const pending = (registration.get("pendingWins") ?? []).some((entry) =>
         entry.lotteryId === lotteryId && entry.completedAt === completedAt &&
         entry.promotedAt === win.promotedAt,
@@ -250,6 +257,18 @@ function lotteryWinnerPushHandlers(db, messaging) {
           pendingWins: FieldValue.arrayUnion(win),
         }, {merge: true});
       }
+      if (!audit.exists) {
+        transaction.create(auditRef, {
+          lotteryId,
+          lotteryName: lottery.lotteryName ?? "",
+          campsiteId: lottery.campsiteId ?? "",
+          senderAccountId: "system",
+          recipientAccountId: accountId,
+          message: body,
+          sentAt: FieldValue.serverTimestamp(),
+          status: "pending",
+        });
+      }
       return currentToken;
     });
     const ttl = expiresAt - Date.now();
@@ -268,6 +287,15 @@ function lotteryWinnerPushHandlers(db, messaging) {
         android: {priority: "high", ttl},
       });
     } catch (error) {
+      await db.runTransaction(async (transaction) => {
+        const audit = await transaction.get(auditRef);
+        if (audit.get("status") !== "accepted") {
+          transaction.update(auditRef, {
+            status: "failed",
+            failureReason: error.code ?? "messaging/unknown-error",
+          });
+        }
+      });
       if (!INVALID_TOKEN_ERRORS.has(error.code)) {
         throw error;
       }
@@ -281,6 +309,10 @@ function lotteryWinnerPushHandlers(db, messaging) {
     await db.batch()
         .set(receiptRef, {sentTo: FieldValue.arrayUnion(accountId)},
             {merge: true})
+        .update(auditRef, {
+          status: "accepted",
+          failureReason: FieldValue.delete(),
+        })
         .update(tokenRef, removePending)
         .commit();
   }

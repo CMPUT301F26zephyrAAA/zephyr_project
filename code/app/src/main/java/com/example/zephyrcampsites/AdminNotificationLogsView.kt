@@ -1,0 +1,221 @@
+// Shows notification history, combined filters, and notification details in admin mode.
+// OpenAI Codex, 2026-11-28, US 03.08.01. Generated the Compose notification log screen.
+package com.example.zephyrcampsites
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.text.DateFormat
+import java.util.Date
+
+@Composable
+internal fun NotificationLogsScreen(accountId: String, onBack: () -> Unit) {
+    val model = remember(accountId) { AdminNotificationLogsModel() }
+    var logs by remember(model) { mutableStateOf<List<AdminNotificationLog>>(emptyList()) }
+    var filters by remember(model) { mutableStateOf(AdminNotificationLogFilters()) }
+    var loading by remember(model) { mutableStateOf(true) }
+    var error by remember(model) { mutableStateOf<String?>(null) }
+    var showFilters by remember(model) { mutableStateOf(false) }
+    var selected by remember(model) { mutableStateOf<AdminNotificationLog?>(null) }
+    var request by remember(model) { mutableStateOf(0) }
+
+    LaunchedEffect(model, request) {
+        loading = true
+        error = null
+        logs = emptyList()
+        selected = null
+        model.load().addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                logs = task.result
+            } else {
+                val code = generateSequence(task.exception as Throwable?) { it.cause }
+                    .filterIsInstance<FirebaseFunctionsException>().firstOrNull()?.code
+                error = when (code) {
+                    FirebaseFunctionsException.Code.PERMISSION_DENIED,
+                    FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                        "Administrator access is required to view notification logs."
+                    else -> "Unable to load notification logs."
+                }
+            }
+            loading = false
+        }
+    }
+
+    val matches = remember(logs, filters) { filters.matching(logs) }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedButton(onClick = onBack) { Text("Back") }
+        Text("Notification Logs", style = MaterialTheme.typography.headlineMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showFilters = true }) { Text("Filters") }
+            if (filters != AdminNotificationLogFilters()) {
+                TextButton(onClick = { filters = AdminNotificationLogFilters() }) {
+                    Text("Clear filters")
+                }
+            }
+        }
+        val loadError = error
+        when {
+            loading -> CircularProgressIndicator()
+            loadError != null -> {
+                Text(loadError, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { request++ }) { Text("Retry") }
+            }
+            matches.isEmpty() -> Text("No matching notification logs.")
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(matches, key = { it.key }) { log ->
+                    OutlinedCard(
+                        onClick = { selected = log },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(log.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("From ${log.sender} to ${log.recipientLabel}")
+                            Text("${log.displayTimestamp()} · ${log.delivery.label}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (showFilters) {
+        NotificationLogFiltersDialog(filters, onDismiss = { showFilters = false }) {
+            filters = it
+            showFilters = false
+        }
+    }
+    selected?.let { NotificationLogDetails(it) { selected = null } }
+}
+
+@Composable
+private fun NotificationLogFiltersDialog(
+    filters: AdminNotificationLogFilters,
+    onDismiss: () -> Unit,
+    onApply: (AdminNotificationLogFilters) -> Unit
+) {
+    var draft by remember { mutableStateOf(filters) }
+    var chooseStatus by remember { mutableStateOf(false) }
+    val error = draft.dateError
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Filter notifications") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NotificationFilterField("Sender", draft.sender) { draft = draft.copy(sender = it) }
+                NotificationFilterField("Recipient name or ID", draft.recipient) {
+                    draft = draft.copy(recipient = it)
+                }
+                NotificationFilterField("From (YYYY-MM-DD)", draft.from) {
+                    draft = draft.copy(from = it)
+                }
+                NotificationFilterField("Through (YYYY-MM-DD)", draft.through) {
+                    draft = draft.copy(through = it)
+                }
+                Box {
+                    OutlinedButton(onClick = { chooseStatus = true }) {
+                        Text(draft.delivery?.label ?: "Any delivery status")
+                    }
+                    DropdownMenu(expanded = chooseStatus, onDismissRequest = { chooseStatus = false }) {
+                        (listOf(null) + NotificationDelivery.entries).forEach { status ->
+                            DropdownMenuItem(
+                                text = { Text(status?.label ?: "Any delivery status") },
+                                onClick = {
+                                    draft = draft.copy(delivery = status)
+                                    chooseStatus = false
+                                }
+                            )
+                        }
+                    }
+                }
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = error == null, onClick = { onApply(draft) }) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun NotificationFilterField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun NotificationLogDetails(log: AdminNotificationLog, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Notification details") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(log.message)
+                Text("Sender: ${log.sender}")
+                Text("Recipient: ${log.recipientLabel}")
+                if (log.recipientName != null && log.recipient != null) {
+                    Text("Recipient ID: ${log.recipient}")
+                }
+                Text("Timestamp: ${log.displayTimestamp()}")
+                Text("Delivery status: ${log.delivery.label}")
+                Text("Channel: ${log.channel}")
+                log.lotteryName?.let { Text("Lottery: $it") }
+                log.lotteryId?.let { Text("Lottery ID: $it") }
+                log.campsiteId?.let { Text("Campsite ID: $it") }
+                log.failure?.let { Text("Failure reason: $it") }
+                Text("Record: ${log.key.substringBefore(':')}")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+private fun AdminNotificationLog.displayTimestamp(): String =
+    sentAtMillis?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Unknown time"
