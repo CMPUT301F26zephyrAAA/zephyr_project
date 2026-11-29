@@ -1,3 +1,4 @@
+// Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
 // Verifies the deployed callable against disposable cloud Firebase fixtures.
 const assert = require("node:assert/strict");
 const {createHash, randomUUID} = require("node:crypto");
