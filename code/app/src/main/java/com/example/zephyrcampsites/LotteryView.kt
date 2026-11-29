@@ -358,6 +358,7 @@ class LotteryView (
         lotteryId: String,
         onEditClick: (() -> Unit)?,
         onBackClick: () -> Unit,
+        onWaitlistClick: (() -> Unit)? = null,
         onNotifyClick: (() -> Unit)? = null,
         campsiteNames: List<String> = emptyList()
     ) {
@@ -533,8 +534,8 @@ class LotteryView (
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { onWaitlistClick?.invoke() },
+                    enabled = onWaitlistClick != null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("VIEW WAITLIST")

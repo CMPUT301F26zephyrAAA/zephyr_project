@@ -631,6 +631,17 @@ internal fun CampsitesNavigation(
                                         null
                                     },
                                     onBackClick = onBack,
+                                    onWaitlistClick = if (
+                                        isOwnerGraph && ownsCampsite(campsiteId)
+                                    ) {
+                                        {
+                                            navHostController.navigate(
+                                                "$OWNER/lotteryWaitlist/${Uri.encode(lotteryId)}"
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     campsiteNames = lotteryController.getLotteryById(lotteryId)
                                         ?.participatingCampsiteIds().orEmpty().map { id ->
                                             campsiteModel.campsites.firstOrNull { it.id == id }
@@ -647,6 +658,28 @@ internal fun CampsitesNavigation(
                     }
 
                     if (isOwnerGraph) {
+                        composable(
+                            route = "$OWNER/lotteryWaitlist/{lotteryId}",
+                            arguments = listOf(
+                                navArgument("lotteryId") { type = NavType.StringType }
+                            )
+                        ) { entry ->
+                            val lotteryId = entry.arguments?.getString("lotteryId")
+                                ?: return@composable
+                            val lottery = lotteryController.getLotteryById(lotteryId)
+
+                            if (lottery == null) {
+                                FeaturePage("Lottery not found.", onBack)
+                            } else if (!ownsCampsite(lottery.campsiteId)) {
+                                FeaturePage(
+                                    "Only the campsite owner can view this waitlist.",
+                                    onBack
+                                )
+                            } else {
+                                OwnerLotteryWaitlistScreen(lottery, onBack)
+                            }
+                        }
+
                         composable("$OWNER/allLotteries") {
                             AccountContent { owner ->
                                 OwnerLotteriesView(
