@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -130,8 +131,13 @@ class ReservationConfirmationNavigationTest {
                 }
                 scenario.use {
                     if (!enabled) {
-                        waitForText("Entrant")
-                        compose.onNodeWithText("Entrant").performClick()
+                        // AI Citation [AI-25-Bhav]. Wait for the signed-in entrant role to be ready.
+                        // See Bhav's entry in the team AI Documentation.
+                        val entrantRole = hasText("Entrant") and isEnabled()
+                        compose.waitUntil(conditionDescription = "entrant role enabled", timeoutMillis = 20_000) {
+                            compose.onAllNodes(entrantRole).fetchSemanticsNodes().isNotEmpty()
+                        }
+                        compose.onNode(entrantRole).performClick()
                         waitForText("Browse Campsites")
                         compose.onNodeWithText("Browse Campsites").performClick()
                         val row = "CampsiteRow${campsite.id}"
