@@ -3,6 +3,7 @@
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -38,9 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
@@ -49,16 +54,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val BOOKING_CALENDAR_REFRESH_INTERVAL_MS = 30_000L
-private val AvailableDateColor = Color(0xFFE8F2E6)
-private val BookedDateColor = Color(0xFFF9DEDC)
-private val UnavailableDateColor = Color(0xFFE2E2E2)
-private val SelectedDateBorderColor = Color(0xFF395B3D)
-
-private enum class BookingCalendarDayStatus {
-    AVAILABLE,
-    BOOKED,
-    UNAVAILABLE
-}
+private val AVAILABLE_DATE_COLOR = Color(0xFFE8F2E6)
+private val BOOKED_DATE_COLOR = Color(0xFFF9DEDC)
+private val UNAVAILABLE_DATE_COLOR = Color(0xFFE2E2E2)
+private val SELECTED_DATE_BORDER_COLOR = Color(0xFF395B3D)
 
 /** Describes the year and zero-based month currently rendered in the calendar. */
 internal data class BookingCalendarMonth(val year: Int, val monthIndex: Int) {
@@ -438,9 +437,9 @@ internal fun OwnerBookingCalendarView(
                         BookingCalendarDay(
                             dayOfMonth = dayOfMonth,
                             status = when {
-                                dayStart !in bookableDayStarts -> BookingCalendarDayStatus.UNAVAILABLE
-                                dayStart in bookedDayStarts -> BookingCalendarDayStatus.BOOKED
-                                else -> BookingCalendarDayStatus.AVAILABLE
+                                dayStart !in bookableDayStarts -> CalendarDateStatus.UNAVAILABLE
+                                dayStart in bookedDayStarts -> CalendarDateStatus.BOOKED
+                                else -> CalendarDateStatus.AVAILABLE
                             },
                             isSelected = dayStart == selectedDate,
                             onClick = { onSelectDay(dayStart) },
@@ -451,7 +450,11 @@ internal fun OwnerBookingCalendarView(
             }
         }
 
-        CalendarLegend()
+        CalendarDateLegend(
+            CalendarDateStatus.AVAILABLE,
+            CalendarDateStatus.BOOKED,
+            CalendarDateStatus.UNAVAILABLE
+        )
 
         Text(
             text = "Monthly overview",
@@ -462,13 +465,21 @@ internal fun OwnerBookingCalendarView(
             CalendarStatCard(
                 label = "Booked days",
                 count = bookedDayStarts.size,
-                color = BookedDateColor,
+                color = accessibilityColor(BOOKED_DATE_COLOR, MaterialTheme.colorScheme.tertiaryContainer),
+                contentColor = accessibilityColor(
+                    MaterialTheme.colorScheme.onSurface,
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                ),
                 modifier = Modifier.weight(1f).testTag("BookedDaysCount")
             )
             CalendarStatCard(
                 label = "Available days",
                 count = availableDayCount,
-                color = AvailableDateColor,
+                color = accessibilityColor(AVAILABLE_DATE_COLOR, MaterialTheme.colorScheme.primaryContainer),
+                contentColor = accessibilityColor(
+                    MaterialTheme.colorScheme.onSurface,
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                ),
                 modifier = Modifier.weight(1f).testTag("AvailableDaysCount")
             )
         }
@@ -524,92 +535,73 @@ private fun BookingCalendarError(message: String, onRetry: () -> Unit) {
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.BookingCalendarDay(
     dayOfMonth: Int,
-    status: BookingCalendarDayStatus,
+    status: CalendarDateStatus,
     isSelected: Boolean,
     onClick: () -> Unit,
     testTag: String
 ) {
+    val colors = MaterialTheme.colorScheme
     val backgroundColor = when (status) {
-        BookingCalendarDayStatus.AVAILABLE -> AvailableDateColor
-        BookingCalendarDayStatus.BOOKED -> BookedDateColor
-        BookingCalendarDayStatus.UNAVAILABLE -> UnavailableDateColor
+        CalendarDateStatus.AVAILABLE -> accessibilityColor(AVAILABLE_DATE_COLOR, colors.primaryContainer)
+        CalendarDateStatus.BOOKED -> accessibilityColor(BOOKED_DATE_COLOR, colors.tertiaryContainer)
+        CalendarDateStatus.UNAVAILABLE, CalendarDateStatus.SELECTED ->
+            accessibilityColor(UNAVAILABLE_DATE_COLOR, colors.surfaceVariant)
     }
     val textColor = when (status) {
-        BookingCalendarDayStatus.AVAILABLE -> Color(0xFF2F6841)
-        BookingCalendarDayStatus.BOOKED -> MaterialTheme.colorScheme.error
-        BookingCalendarDayStatus.UNAVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
+        CalendarDateStatus.AVAILABLE -> accessibilityColor(Color(0xFF2F6841), colors.onPrimaryContainer)
+        CalendarDateStatus.BOOKED -> accessibilityColor(Color(0xFF8C2424), colors.onTertiaryContainer)
+        CalendarDateStatus.UNAVAILABLE, CalendarDateStatus.SELECTED ->
+            accessibilityColor(Color(0xFF444952), colors.onSurfaceVariant)
     }
     val shape = RoundedCornerShape(8.dp)
+    val statusLabel = stringResource(status.label)
+    val selectionBorder = accessibilityColor(SELECTED_DATE_BORDER_COLOR, textColor)
 
-    Box(
+    Column(
         modifier = Modifier
             .weight(1f)
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .padding(2.dp)
             .clip(shape)
             .background(backgroundColor)
-            .clickable(onClick = onClick)
             .then(
                 if (isSelected) {
-                    Modifier.background(SelectedDateBorderColor.copy(alpha = 0.16f))
+                    Modifier.border(2.dp, selectionBorder, shape)
                 } else {
                     Modifier
                 }
             )
+            .clickable(onClick = onClick)
+            .semantics {
+                selected = isSelected
+                stateDescription = statusLabel
+            }
             .testTag(testTag),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = dayOfMonth.toString(),
             color = textColor,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-/** Displays the color key used for available, booked, and unavailable dates. */
-@Composable
-private fun CalendarLegend() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(AvailableDateColor)
-        )
-        Spacer(modifier = Modifier.size(4.dp))
-        Text("Available", style = MaterialTheme.typography.labelMedium)
-        Spacer(modifier = Modifier.size(16.dp))
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(BookedDateColor)
-        )
-        Spacer(modifier = Modifier.size(4.dp))
-        Text("Booked", style = MaterialTheme.typography.labelMedium)
-        Spacer(modifier = Modifier.size(16.dp))
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(UnavailableDateColor)
-        )
-        Spacer(modifier = Modifier.size(4.dp))
-        Text("Unavailable", style = MaterialTheme.typography.labelMedium)
+        CalendarDateMarker(status, textColor)
     }
 }
 
 /** Renders a small monthly count card. */
 @Composable
-private fun CalendarStatCard(label: String, count: Int, color: Color, modifier: Modifier) {
+private fun CalendarStatCard(
+    label: String,
+    count: Int,
+    color: Color,
+    contentColor: Color,
+    modifier: Modifier
+) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = color)
+        colors = CardDefaults.cardColors(containerColor = color, contentColor = contentColor)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),

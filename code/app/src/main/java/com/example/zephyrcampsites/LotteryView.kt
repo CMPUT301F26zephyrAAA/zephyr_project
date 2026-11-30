@@ -23,8 +23,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import java.util.Date
 import kotlinx.coroutines.delay
+
+private val LOTTERY_ACTION_GREEN = Color(0xFF19483D)
+
+private val lotteryAccentColor: Color
+    @Composable get() = accessibilityColor(Color(0xFF2E8B75), MaterialTheme.colorScheme.primary)
 
 
 /**
@@ -77,7 +84,7 @@ class LotteryView (
             Text(
                 text = if (otherCampsites == null) "CREATE LOTTERY" else "CREATE SHARED LOTTERY",
                 style = MaterialTheme.typography.titleSmall,
-                color = Color.DarkGray
+                color = accessibilityColor(Color.DarkGray, MaterialTheme.colorScheme.onSurfaceVariant)
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -126,7 +133,7 @@ class LotteryView (
 
             Text(
                 text = "Lottery Name:",
-                color = Color(0xFF2E8B75)
+                color = lotteryAccentColor
             )
 
             OutlinedTextField(
@@ -141,7 +148,7 @@ class LotteryView (
 
             Text(
                 text = "Registration Period (YYYY-MM-DD HH:mm):",
-                color = Color(0xFF2E8B75)
+                color = lotteryAccentColor
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -175,7 +182,7 @@ class LotteryView (
 
             Text(
                 text = "Booking Period (YYYY-MM-DD HH:mm):",
-                color = Color(0xFF2E8B75)
+                color = lotteryAccentColor
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -214,7 +221,7 @@ class LotteryView (
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Number of Winners:",
-                        color = Color(0xFF2E8B75)
+                        color = lotteryAccentColor
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -234,7 +241,7 @@ class LotteryView (
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Waitlist Limit:",
-                        color = Color(0xFF2E8B75)
+                        color = lotteryAccentColor
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -353,7 +360,7 @@ class LotteryView (
                 },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF19483D),
+                        containerColor = whiteLabelActionColor(LOTTERY_ACTION_GREEN),
                         contentColor = Color.White
                 )
                 ) {
@@ -459,7 +466,7 @@ class LotteryView (
             Text(
                 text = "LOTTERY DETAILS",
                 style = MaterialTheme.typography.titleSmall,
-                color = Color.DarkGray
+                color = accessibilityColor(Color.DarkGray, MaterialTheme.colorScheme.onSurfaceVariant)
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -526,7 +533,7 @@ class LotteryView (
 
                 Text(
                     text = "Progress:",
-                    color = Color(0xFF2E8B75),
+                    color = lotteryAccentColor,
                     style = MaterialTheme.typography.titleMedium
                 )
 
@@ -608,7 +615,7 @@ class LotteryView (
                         onClick = edit,
                         modifier = Modifier.fillMaxWidth(0.5f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF19483D),
+                            containerColor = whiteLabelActionColor(LOTTERY_ACTION_GREEN),
                             contentColor = Color.White
                         )
                     ) {
@@ -767,14 +774,14 @@ internal fun LotteryEditForm(
         Text(
             text = "EDIT LOTTERY",
             style = MaterialTheme.typography.titleSmall,
-            color = Color.DarkGray
+            color = accessibilityColor(Color.DarkGray, MaterialTheme.colorScheme.onSurfaceVariant)
         )
 
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
             text = "Lottery Name:",
-            color = Color(0xFF2E8B75)
+            color = lotteryAccentColor
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -791,13 +798,13 @@ internal fun LotteryEditForm(
 
         Text(
             text = "Registration Period:",
-            color = Color(0xFF2E8B75)
+            color = lotteryAccentColor
         )
 
         Text(
             text = "Format: YYYY-MM-DD HH:mm",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -832,13 +839,13 @@ internal fun LotteryEditForm(
 
         Text(
             text = "Booking Period:",
-            color = Color(0xFF2E8B75)
+            color = lotteryAccentColor
         )
 
         Text(
             text = "Format: YYYY-MM-DD HH:mm",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -877,7 +884,7 @@ internal fun LotteryEditForm(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Number of Winners:",
-                    color = Color(0xFF2E8B75)
+                    color = lotteryAccentColor
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -897,7 +904,7 @@ internal fun LotteryEditForm(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Waitlist Limit:",
-                    color = Color(0xFF2E8B75)
+                    color = lotteryAccentColor
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -917,7 +924,7 @@ internal fun LotteryEditForm(
         }
         Spacer(modifier = Modifier.height(16.dp))
         // Hiral - [AI-09] OpenAI ChatGPT Implement lottery listing edits
-        Text("Participating campsites", color = Color(0xFF2E8B75))
+        Text("Participating campsites", color = lotteryAccentColor)
         val currentCampsiteIds = if (canEditSettings) {
             selectedCampsiteIds
         } else {
@@ -1020,7 +1027,7 @@ internal fun LotteryEditForm(
                 },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF19483D),
+                    containerColor = whiteLabelActionColor(LOTTERY_ACTION_GREEN),
                     contentColor = Color.White
                 )
             ) {
@@ -1044,7 +1051,7 @@ internal fun LotteryEditForm(
 
             Text(
                 text = message,
-                color = Color(0xFF19483D)
+                color = accessibilityColor(LOTTERY_ACTION_GREEN, MaterialTheme.colorScheme.primary)
             )
         }
     }

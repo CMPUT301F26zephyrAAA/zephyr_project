@@ -1,3 +1,4 @@
+// Displays notification and accessibility preferences in the shared Settings screen.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 
 /**
  * Displays account notification settings and the Accessibility Mode toggle, and saves changes.
@@ -148,7 +149,7 @@ class SettingsView {
                             contentDescription = notificationsTitle
                         },
                         colors = SwitchDefaults.colors(
-                            checkedTrackColor = ProfileMenuGreen,
+                            checkedTrackColor = profileMenuColor,
                             checkedThumbColor = Color.White
                         )
                     )

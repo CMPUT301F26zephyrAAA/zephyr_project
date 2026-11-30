@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
 @Composable
 internal fun MakeAdminScreen(
@@ -159,11 +161,32 @@ internal fun MakeAdminScreen(
                 val selectedTab = adminTab == showAdmins
                 Box(
                     Modifier.weight(1f).height(48.dp)
-                        .background(if (selectedTab) Color.White else Color(0xFFF1EFE9))
+                        .background(
+                            if (selectedTab) {
+                                accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
+                            } else {
+                                accessibilityColor(Color(0xFFF1EFE9), MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        )
                         .selectable(selectedTab, role = Role.Tab) { adminTab = showAdmins },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = Color.Black)
+                    Text(
+                        text = label,
+                        color = accessibilityColor(
+                            Color.Black,
+                            if (selectedTab) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        ),
+                        fontWeight = if (selectedTab) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        }
+                    )
                 }
             }
         }

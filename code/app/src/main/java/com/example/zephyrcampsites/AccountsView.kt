@@ -1,3 +1,4 @@
+// Displays profile information and account actions.
 package com.example.zephyrcampsites
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +53,9 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_LIGHT_COLORS
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 
 /**
  * View class for displaying and editing entrant account details
@@ -156,7 +160,7 @@ class AccountsView {
                 modifier = Modifier.align(Alignment.End).testTag("deleteProfileButton"),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.Red,
+                    containerColor = accessibilityColor(Color.Red, ACCESSIBLE_LIGHT_COLORS.error),
                     contentColor = Color.White)
             ) {
                 Text(
@@ -168,7 +172,7 @@ class AccountsView {
                 modifier = Modifier.align(Alignment.End).padding(8.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2E7D32),
+                    containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                     contentColor = Color.White)
             ) {
                 Text("BACK")
@@ -364,7 +368,7 @@ class AccountsView {
             onClick = onClick,
             modifier = Modifier.fillMaxWidth().testTag(tag),
             shape = RoundedCornerShape(2.dp),
-            color = ProfileMenuGreen,
+            color = profileMenuColor,
             contentColor = Color.White
         ) {
             Box(

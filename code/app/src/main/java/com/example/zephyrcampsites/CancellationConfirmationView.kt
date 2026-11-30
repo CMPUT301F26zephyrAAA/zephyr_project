@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 
 // AI Citation [AI-57]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Implements the entrant's cancellation confirmation page.
@@ -33,7 +35,7 @@ internal fun CancellationConfirmationView(
     onBack: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().background(Color.White).padding(16.dp)
+        modifier = Modifier.fillMaxSize().background(accessibilityColor(Color.White, MaterialTheme.colorScheme.surface)).padding(16.dp)
     ) {
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -41,16 +43,16 @@ internal fun CancellationConfirmationView(
         ) {
             Text(
                 "CANCELLATION CONFIRMED",
-                color = Color.Black,
+                color = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurface),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 "Your reservation at ${receipt.campsiteName} from ${receipt.checkIn} " +
                     "to ${receipt.checkout} has been cancelled.",
-                color = Color.Black
+                color = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurface)
             )
-            Text("Cancelled on ${receipt.displayCancellationTime()}", color = Color.Black)
+            Text("Cancelled on ${receipt.displayCancellationTime()}", color = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurface))
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
@@ -69,7 +71,7 @@ internal fun CancellationConfirmationView(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(5.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ReservationActionGreen,
+                    containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN),
                     contentColor = Color.White
                 )
             ) { Text("DONE") }
@@ -79,8 +81,8 @@ internal fun CancellationConfirmationView(
             modifier = Modifier.align(Alignment.End),
             shape = RoundedCornerShape(5.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFD9D9D9),
-                contentColor = Color.Black
+                containerColor = accessibilityColor(Color(0xFFD9D9D9), MaterialTheme.colorScheme.surfaceVariant),
+                contentColor = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurfaceVariant)
             )
         ) { Text("BACK") }
     }

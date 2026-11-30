@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
@@ -44,13 +44,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
@@ -60,11 +65,8 @@ import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
 private const val MILLIS_PER_DAY = 86_400_000L
-private val AvailableReservationDateColor = ReservationActionGreen
-private val CheckoutReservationDateColor = ReservationActionGreen
-private val BookedReservationDateColor = Color(0xFFEA4040)
-private val BlockedReservationDateColor = Color.White
-private val SelectedReservationDateColor = Color(0xFFF18A00)
+private val BOOKED_DATE_COLOR = Color(0xFFEA4040)
+private val SELECTED_DATE_COLOR = Color(0xFFF18A00)
 
 /** Identifies the month currently shown in the winning entrant's calendar. */
 internal data class ReservationBookingMonth(val year: Int, val monthIndex: Int) {
@@ -600,7 +602,12 @@ internal fun ReservationDateSelectionContent(
             }
         }
     )
-    ReservationLegend()
+    CalendarDateLegend(
+        CalendarDateStatus.AVAILABLE,
+        CalendarDateStatus.BOOKED,
+        CalendarDateStatus.UNAVAILABLE,
+        CalendarDateStatus.SELECTED
+    )
     if (checkInMillis > 0L) {
         Text(
             if (checkoutMillis > checkInMillis) {
@@ -746,62 +753,64 @@ private fun ReservationCalendar(
                     val isSelected = dayStart == checkInMillis || dayStart == checkoutMillis ||
                         (checkInMillis > 0L && checkoutMillis > checkInMillis &&
                             dayStart > checkInMillis && dayStart < checkoutMillis)
-                    val color = when {
-                        isSelected -> SelectedReservationDateColor
-                        isCheckoutDay -> CheckoutReservationDateColor
-                        isCheckInDay -> AvailableReservationDateColor
-                        isBooked -> BookedReservationDateColor
-                        else -> BlockedReservationDateColor
+                    val status = when {
+                        isSelected -> CalendarDateStatus.SELECTED
+                        // AI Citation [AI-58]
+                        // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Uses current-step availability.
+                        // See Bhav's entry in the team AI Documentation Google Doc.
+                        isSelectable -> CalendarDateStatus.AVAILABLE
+                        isBooked -> CalendarDateStatus.BOOKED
+                        else -> CalendarDateStatus.UNAVAILABLE
                     }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .padding(2.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(color)
-                            .clickable(enabled = isSelectable) { onSelectDay(dayStart) }
-                            .testTag("ReservationDate_$dayStart"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dayOfMonth.toString(),
-                            color = if (isSelected || isSelectable || isBooked || isCheckInDay) Color.White else Color.Black,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    ReservationCalendarDay(dayOfMonth, dayStart, status, isSelectable, onSelectDay)
                 }
             }
         }
     }
 }
 
+/** Presents a date's booking status without relying on its background color. */
 @Composable
-private fun ReservationLegend() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ReservationLegendItem("Available", AvailableReservationDateColor)
-        Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Booked", BookedReservationDateColor)
-        Spacer(modifier = Modifier.width(12.dp))
-        ReservationLegendItem("Selected", SelectedReservationDateColor)
+private fun androidx.compose.foundation.layout.RowScope.ReservationCalendarDay(
+    dayOfMonth: Int,
+    dayStart: Long,
+    status: CalendarDateStatus,
+    isSelectable: Boolean,
+    onSelectDay: (Long) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = when (status) {
+        CalendarDateStatus.AVAILABLE -> accessibilityColor(RESERVATION_ACTION_GREEN, colors.primary)
+        CalendarDateStatus.BOOKED -> accessibilityColor(BOOKED_DATE_COLOR, colors.tertiary)
+        CalendarDateStatus.UNAVAILABLE -> accessibilityColor(Color.White, colors.surfaceVariant)
+        CalendarDateStatus.SELECTED -> accessibilityColor(SELECTED_DATE_COLOR, colors.secondary)
     }
-}
-
-@Composable
-private fun ReservationLegendItem(label: String, color: Color) {
-    Box(
+    val foreground = when (status) {
+        CalendarDateStatus.AVAILABLE -> accessibilityColor(Color.White, colors.onPrimary)
+        CalendarDateStatus.BOOKED -> accessibilityColor(Color.Black, colors.onTertiary)
+        CalendarDateStatus.UNAVAILABLE -> accessibilityColor(Color.Black, colors.onSurfaceVariant)
+        CalendarDateStatus.SELECTED -> accessibilityColor(Color.Black, colors.onSecondary)
+    }
+    val statusLabel = stringResource(status.label)
+    Column(
         modifier = Modifier
-            .height(10.dp)
-            .width(10.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(color)
-    )
-    Spacer(modifier = Modifier.width(4.dp))
-    Text(label, style = MaterialTheme.typography.labelSmall)
+            .weight(1f)
+            .heightIn(min = 46.dp)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(background)
+            .clickable(enabled = isSelectable) { onSelectDay(dayStart) }
+            .semantics {
+                selected = status == CalendarDateStatus.SELECTED
+                stateDescription = statusLabel
+            }
+            .testTag("ReservationDate_$dayStart"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(dayOfMonth.toString(), color = foreground, style = MaterialTheme.typography.bodyMedium)
+        CalendarDateMarker(status, foreground)
+    }
 }
 
 @Composable
