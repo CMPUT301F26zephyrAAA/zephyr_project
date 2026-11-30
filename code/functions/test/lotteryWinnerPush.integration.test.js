@@ -279,7 +279,8 @@ test("late registration skips offers already used by the winner", async (t) => {
   });
   const {confirmLotteryBooking, listLotteryBookingAvailability} =
     sharedLotteryHandlers(db);
-  // AI Citation [AI-17-Bhav] (Bhav Saluja). Accepts the site policy before booking.
+  // AI Citation [AI-17-Bhav] (Bhav Saluja).
+  // Accepts the site policy before booking.
   // See the team AI Documentation.
   const booking = {lotteryId: booked.lottery.id, campsiteId: booked.site.id};
   const {rules} = await listLotteryBookingAvailability({auth, data: booking});

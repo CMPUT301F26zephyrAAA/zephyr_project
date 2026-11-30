@@ -489,7 +489,8 @@ module.exports = (db) => {
                   ) {
                     return [];
                   }
-                  // AI Citation [AI-17-Bhav] (Bhav Saluja). Covers profile deletion.
+                  // AI Citation [AI-17-Bhav] (Bhav Saluja).
+                  // Covers profile deletion.
                   // See the team AI Documentation.
                   // Deleting a profile removes accountId and keeps the receipt.
                   const entrantId = booking.get("accountId");

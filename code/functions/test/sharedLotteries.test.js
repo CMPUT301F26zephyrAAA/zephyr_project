@@ -371,7 +371,8 @@ test("one reservation per offer and no overlaps on the same site", async () => {
   }));
 });
 
-// AI Citation [AI-16-Bhav]. Exercises local calendar dates and atomic booking retry.
+// AI Citation [AI-16-Bhav].
+// Exercises local calendar dates and atomic booking retry.
 // See Bhav's entry in the team AI Documentation.
 test("a spring daylight-saving stay is one calendar night", async () => {
   const f = fixture();
@@ -393,7 +394,8 @@ test("a spring daylight-saving stay is one calendar night", async () => {
       6525);
 });
 
-// AI Citation [AI-16-Bhav]. Verifies agreement with the Android booking calendar.
+// AI Citation [AI-16-Bhav].
+// Verifies agreement with the Android booking calendar.
 // See Bhav's entry in the team AI Documentation.
 test("Havana uses the first valid time when midnight is skipped", async () => {
   const f = fixture();
@@ -479,7 +481,8 @@ test("a historical booking without a saved price still returns its receipt",
       });
     });
 
-// AI Citation [AI-17-Bhav] (Bhav Saluja). Exercises stale or missing acceptance.
+// AI Citation [AI-17-Bhav] (Bhav Saluja).
+// Exercises stale or missing acceptance.
 // See the team AI Documentation.
 test("booking records its policy and keeps it across retries", async () => {
   const f = fixture();

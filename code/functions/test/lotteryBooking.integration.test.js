@@ -387,7 +387,8 @@ test("locks dates by server time after registration starts", async () => {
   assert.ok(renamed.result, JSON.stringify(renamed));
 });
 
-// AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies the booking and owner read path.
+// AI Citation [AI-17-Bhav] (Bhav Saluja).
+// Verifies the booking and owner read path.
 // See the team AI Documentation.
 test("winner booking requires current rules and valid dates", async () => {
   const site = await campsite();
@@ -632,7 +633,8 @@ test("confirms every booking and only notifies opted-in winners", async () => {
   }
 });
 
-// AI Citation [AI-16-Bhav]. Exercises invalid price and date inputs on Firebase.
+// AI Citation [AI-16-Bhav].
+// Exercises invalid price and date inputs on Firebase.
 // See Bhav's entry in the team AI Documentation.
 test("rejects invalid prices and dates before committing a new reservation",
     async () => {
@@ -688,7 +690,8 @@ test("rejects invalid prices and dates before committing a new reservation",
       assert.equal((await bookings.get()).size, 1);
     });
 
-// AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies the profile deletion follow-up.
+// AI Citation [AI-17-Bhav] (Bhav Saluja).
+// Verifies the profile deletion follow-up.
 // See the team AI Documentation.
 test("owner sees rules acknowledgment after entrant profile deletion",
     async () => {

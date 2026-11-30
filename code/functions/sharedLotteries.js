@@ -547,7 +547,8 @@ function sharedLotteryHandlers(db, {
           "Select a campsite and valid check-in and checkout dates.",
       );
     }
-    // AI Citation [AI-16-Bhav]. Earlier builds omit the guest count or picker zone.
+    // AI Citation [AI-16-Bhav].
+    // Earlier builds omit the guest count or picker zone.
     if (checkOnly !== true &&
         (numberOfGuests === undefined || bookingTimeZone === undefined)) {
       fail("failed-precondition",
