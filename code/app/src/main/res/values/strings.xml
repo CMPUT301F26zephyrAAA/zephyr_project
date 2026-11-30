@@ -26,6 +26,10 @@
     <string name="settings_accessibility_description">Use colour-blind friendly colours, larger text, and larger buttons throughout the app.</string>
     <string name="settings_accessibility_on">On</string>
     <string name="settings_accessibility_off">Off</string>
+    <string name="status_available">Available</string>
+    <string name="calendar_booked">Booked</string>
+    <string name="calendar_selected">Selected</string>
+    <string name="status_unavailable">Unavailable</string>
     <string name="settings_saving">Saving notification preference...</string>
     <string name="rating_title">RATE CAMPSITE</string>
     <string name="rating_your_rating">Your Rating:</string>

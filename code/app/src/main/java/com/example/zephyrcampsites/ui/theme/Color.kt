@@ -1,5 +1,7 @@
+// Defines the default app accents and the shared profile action color.
 package com.example.zephyrcampsites.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val Purple80 = Color(0xFFD0BCFF)
@@ -26,4 +28,6 @@ val SecondaryBackgroundLight = Color(0xFFABABAB)
 
 val SecondaryBackgroundDark = Color(0xFF242424)
 
-val ProfileMenuGreen = Color(0xFF1A3C34)
+/** Color for profile controls and message bubbles with white text. */
+internal val profileMenuColor: Color
+    @Composable get() = whiteLabelActionColor(Color(0xFF1A3C34))

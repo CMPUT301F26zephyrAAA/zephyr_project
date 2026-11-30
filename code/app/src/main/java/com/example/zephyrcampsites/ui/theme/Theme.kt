@@ -1,3 +1,4 @@
+// Applies the app palette, font scale, and touch-target size to the Compose hierarchy.
 package com.example.zephyrcampsites.ui.theme
 
 import android.os.Build
@@ -72,8 +73,11 @@ fun ZephyrCampsitesTheme(
 ) {
     val colorScheme = when {
         // AI Citation [AI-47] Anthropic, Claude Code, Accessibility Mode theme. See the AI Documentation.
-        accessibilityMode && darkTheme -> AccessibleDarkColorScheme
-        accessibilityMode -> AccessibleLightColorScheme
+        // AI Citation [AI-58]
+        // OpenAI, Codex, US WF.01.01, 2026-11-29. Uses the full palettes with the shared mode.
+        // See Bhav's entry in the team AI Documentation Google Doc.
+        accessibilityMode && darkTheme -> ACCESSIBLE_DARK_COLORS
+        accessibilityMode -> ACCESSIBLE_LIGHT_COLORS
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

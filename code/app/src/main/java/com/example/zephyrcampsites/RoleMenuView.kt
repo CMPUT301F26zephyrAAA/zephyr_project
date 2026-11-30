@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 
 
 internal data class RoleAction(
@@ -53,9 +54,9 @@ internal fun RolePage(
     val isLandingPage = onBack == null
     val menuScrollState = rememberScrollState()
     val shape = RoundedCornerShape(10.dp)
-    val green = Color(0xFF2E7D32)
+    val actionColor = whiteLabelActionColor(Color(0xFF2E7D32))
     val menuButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (isLandingPage) Color.White else green,
+        containerColor = if (isLandingPage) Color.White else actionColor,
         contentColor = if (isLandingPage) Color.Black else Color.White
     )
 
@@ -161,7 +162,7 @@ internal fun RolePage(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 shape = shape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = green,
+                    containerColor = actionColor,
                     contentColor = Color.White
                 )
             ) {

@@ -5,6 +5,7 @@
 package com.example.zephyrcampsites
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.material3.Button
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,7 +32,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_DARK_COLORS
 import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_FONT_SCALE
+import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_LIGHT_COLORS
 import com.example.zephyrcampsites.ui.theme.AccessibleComponentSizes
 import com.example.zephyrcampsites.ui.theme.AccessibleStatusColors
 import com.example.zephyrcampsites.ui.theme.DefaultComponentSizes
@@ -92,10 +96,14 @@ class AccessibilityModeTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "On"))
     }
 
+    // AI Citation [AI-58]
+    // OpenAI, Codex, 2026-11-29. Checks the actual palette and Back button bounds in both system themes.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     @Test
     fun turningItOnRestylesImmediatelyAndTurningItOffRestoresTheDefaults() {
         val seen = mutableListOf<ThemeSeen>()
         showSettings(seen)
+        val defaultHeight = nodeHeight("SettingsBack")
         val defaults = composeTestRule.runOnIdle { seen.last() }
         assertFalse(defaults.mode)
         assertEquals(systemFontScale, defaults.fontScale, 0.001f)
@@ -109,12 +117,22 @@ class AccessibilityModeTest {
         assertTrue(accessible.mode)
         assertEquals(systemFontScale * ACCESSIBLE_FONT_SCALE, accessible.fontScale, 0.001f)
         assertNotEquals(defaults.primary, accessible.primary)
+        val darkTheme = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val expectedPrimary = if (darkTheme) {
+            ACCESSIBLE_DARK_COLORS.primary
+        } else {
+            ACCESSIBLE_LIGHT_COLORS.primary
+        }
+        assertEquals(expectedPrimary, accessible.primary)
+        assertTrue(nodeHeight("SettingsBack") > defaultHeight)
         assertEquals(AccessibleStatusColors, accessible.statusColors)
         assertEquals(AccessibleComponentSizes.minTouchTarget, accessible.minTouchTarget)
 
         composeTestRule.onNodeWithTag("AccessibilityModeToggle").performClick()
 
         assertEquals(defaults, composeTestRule.runOnIdle { seen.last() })
+        assertEquals(defaultHeight, nodeHeight("SettingsBack"))
     }
 
     @Test
@@ -191,7 +209,7 @@ class AccessibilityModeTest {
     /** Wraps content the way MainActivity does, with the theme read from the model. */
     @Composable
     private fun AppRoot(content: @Composable () -> Unit) {
-        ZephyrCampsitesTheme(darkTheme = false, accessibilityMode = model.enabled) {
+        ZephyrCampsitesTheme(accessibilityMode = model.enabled) {
             CompositionLocalProvider(LocalAccessibilityModel provides model, content = content)
         }
     }
@@ -215,6 +233,12 @@ class AccessibilityModeTest {
             }
         }
     }
+
+    /** Returns a node's layout height so accessibility sizing is checked at the rendered UI. */
+    private fun nodeHeight(tag: String): Dp = composeTestRule
+        .onNodeWithTag(tag)
+        .getUnclippedBoundsInRoot()
+        .let { bounds -> bounds.bottom - bounds.top }
 
     /** Records what the theme provides each time this screen is drawn. */
     @Composable

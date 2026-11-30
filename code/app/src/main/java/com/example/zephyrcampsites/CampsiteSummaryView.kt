@@ -1,3 +1,4 @@
+// Displays the entrant campsite list and its filters.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.Image
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.text.isDigitsOnly
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 import coil.annotation.ExperimentalCoilApi
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest.Builder
@@ -211,7 +213,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     colors = buttonColors(
-                        containerColor = Color(0xFF1B5E20)
+                        containerColor = whiteLabelActionColor(Color(0xFF1B5E20))
                     )
                 ) {
                     Text(

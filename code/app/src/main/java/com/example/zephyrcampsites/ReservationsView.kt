@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,7 +60,7 @@ import java.util.TimeZone
             modifier = Modifier
                 .fillMaxWidth()
                 .height(145.dp)
-                .background(Color(0xFFE5E9E5)),
+                .background(accessibilityColor(Color(0xFFE5E9E5), MaterialTheme.colorScheme.surfaceVariant)),
             contentAlignment = Alignment.Center
         ) {
             Text("Campsite image")
@@ -76,7 +78,7 @@ import java.util.TimeZone
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(accessibilityColor(Color.White, MaterialTheme.colorScheme.surface))
             .padding(top = 12.dp)
             .testTag("tripsScreen")
     ) {
@@ -107,8 +109,11 @@ import java.util.TimeZone
                         .weight(1f)
                         .fillMaxHeight()
                         .background(
-                            if (selected) Color.White
-                            else Color(0xFFE1E1E1)
+                            if (selected) {
+                                accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
+                            } else {
+                                accessibilityColor(Color(0xFFE1E1E1), MaterialTheme.colorScheme.surfaceVariant)
+                            }
                         )
                         .selectable(
                             selected = selected,
@@ -127,7 +132,14 @@ import java.util.TimeZone
                 ) {
                     Text(
                         text = title,
-                        color = Color.Black,
+                        color = accessibilityColor(
+                            Color.Black,
+                            if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        ),
                         fontSize = 12.sp,
                         fontWeight = if (selected) {
                             FontWeight.SemiBold
@@ -139,7 +151,7 @@ import java.util.TimeZone
             }
         }
 
-        HorizontalDivider(color = Color.DarkGray)
+        HorizontalDivider(color = accessibilityColor(Color.DarkGray, MaterialTheme.colorScheme.outline))
 
         if (selectedTab == 0) {
             lotteriesContent()
@@ -158,7 +170,7 @@ import java.util.TimeZone
                     } else {
                         "No past reservations."
                     },
-                    color = Color.Gray
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
                 )
             }
         } else {
@@ -233,10 +245,11 @@ private fun ReservationCard(
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(
             1.dp,
-            Color(0xFFE5E5E5)
+            accessibilityColor(Color(0xFFE5E5E5), MaterialTheme.colorScheme.outlineVariant)
         ),
         colors = CardDefaults.cardColors(
-            containerColor = Color.White
+            containerColor = accessibilityColor(Color.White, MaterialTheme.colorScheme.surfaceContainerLow),
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = 2.dp
@@ -273,7 +286,7 @@ private fun ReservationCard(
                 Text(
                     text = campsite?.location.orEmpty(),
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -283,13 +296,13 @@ private fun ReservationCard(
                 Text(
                     text = "Dates: $startDate - $endDate",
                     fontSize = 12.sp,
-                    color = Color.Gray
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
                 )
 
                 Text(
                     text = "Status: $status",
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant),
                     modifier = Modifier.testTag(
                         "reservationStatus_${reservation.id}"
                     )
@@ -298,7 +311,7 @@ private fun ReservationCard(
             }
 
             HorizontalDivider(
-                color = Color(0xFFE5E5E5)
+                color = accessibilityColor(Color(0xFFE5E5E5), MaterialTheme.colorScheme.outlineVariant)
             )
 
             Row(
@@ -311,7 +324,7 @@ private fun ReservationCard(
                     text = "Max Occupancy: " +
                             (campsite?.maxOccupancy ?: "—"),
                     fontSize = 12.sp,
-                    color = Color.Gray
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
                 )
 
                 Text(
@@ -319,12 +332,12 @@ private fun ReservationCard(
                             (campsite?.averageRating?.toString()
                                 ?: "N/A"),
                     fontSize = 12.sp,
-                    color = Color.Gray
+                    color = accessibilityColor(Color.Gray, MaterialTheme.colorScheme.onSurfaceVariant)
                 )
             }
 
             HorizontalDivider(
-                color = Color(0xFFE5E5E5)
+                color = accessibilityColor(Color(0xFFE5E5E5), MaterialTheme.colorScheme.outlineVariant)
             )
 
             Box(
@@ -343,7 +356,7 @@ private fun ReservationCard(
                         ),
                     shape = RoundedCornerShape(2.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF193C32)
+                        containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN)
                     )
                 ) {
                     Text(
