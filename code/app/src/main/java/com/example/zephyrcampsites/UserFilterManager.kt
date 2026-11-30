@@ -85,8 +85,6 @@ class UserFilterManager {
         val helpers = LocalConverter()
 
         // Acquires current filters from currentUserFilters
-        var startDate by remember { mutableStateOf(currentUserFilters.startDate) }
-        var endDate by remember { mutableStateOf(currentUserFilters.endDate) }
         val guests: TextFieldState = rememberTextFieldState(initialText = currentUserFilters.guests?.toString().orEmpty())
 
         // Configurations for filter options
@@ -94,10 +92,6 @@ class UserFilterManager {
         if (currentUserFilters.distanceLimit != Int.MAX_VALUE) { // For setting what is displayed as text when dropdown is closed
             distanceDropdownMenuText = "${currentUserFilters.distanceLimit}km"
         }
-        val dateRangePickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = startDate?.time,
-            initialSelectedEndDateMillis = endDate?.time,
-        ) // For setting what the user has already selected as the displayed date in picker
 
         // Flags to track current states
         var dateSelect by remember { mutableStateOf(false) } // Flag to track if user is selecting date
@@ -181,6 +175,10 @@ class UserFilterManager {
                         Text(text = "Click to select dates you want to stay...")
                     }
                     if (dateSelect) {
+                        val dateRangePickerState = rememberDateRangePickerState(
+                            initialSelectedStartDateMillis = selectedStart?.let { helpers.pickerDateMillis(it.time) },
+                            initialSelectedEndDateMillis = selectedEnd?.let { helpers.pickerDateMillis(it.time) }
+                        )
                         AppDatePickerDialog(
                             onDismissRequest = { dateSelect = false },
                             confirmButton = {
@@ -252,9 +250,6 @@ class UserFilterManager {
                     Spacer(modifier = Modifier.weight(1f))
                     Button(
                         onClick = { // Resets all function variables and currentUserFilters, alongside relevant flags
-                            startDate = null
-                            endDate = null
-
                             currentUserFilters.startDate = null
                             currentUserFilters.endDate = null
                             guests.edit { replace(0, length, "1") }

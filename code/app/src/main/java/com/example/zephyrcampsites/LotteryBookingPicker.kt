@@ -63,7 +63,6 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
-private const val MILLIS_PER_DAY = 86_400_000L
 private val BOOKED_DATE_COLOR = Color(0xFFEA4040)
 private val SELECTED_DATE_COLOR = Color(0xFFF18A00)
 
@@ -117,24 +116,7 @@ internal object LotteryBookingPickerController {
             set(month.year, month.monthIndex, dayOfMonth, 0, 0, 0)
         }.timeInMillis
 
-        // Offsets on either side of the date bracket a midnight transition.
-        val before = wallMidnight - timeZone.getOffset(wallMidnight - MILLIS_PER_DAY)
-        val after = wallMidnight - timeZone.getOffset(wallMidnight + MILLIS_PER_DAY)
-        var first = minOf(before, after)
-        var last = maxOf(before, after)
-        if (first + timeZone.getOffset(first) >= wallMidnight) {
-            return first // Prefer the earlier instant when midnight repeats.
-        }
-        // When midnight is skipped, find the instant the local date begins.
-        while (first < last) {
-            val middle = first + (last - first) / 2
-            if (middle + timeZone.getOffset(middle) >= wallMidnight) {
-                last = middle
-            } else {
-                first = middle + 1
-            }
-        }
-        return first
+        return localTimeForUtcFields(wallMidnight, timeZone)
     }
 
     fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long =

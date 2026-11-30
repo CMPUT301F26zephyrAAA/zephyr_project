@@ -1,6 +1,8 @@
 package com.example.zephyrcampsites
 
+import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
 import java.util.TimeZone
 
 /**
@@ -29,5 +31,29 @@ class LocalConverterTest {
         val expectedFalseRes : Long = 1793491200000
         val testTimeZone = TimeZone.getTimeZone("GMT-6")
         assert((localConverter.timezoneConvert(target = 1793491200000, timeZone = testTimeZone)) != expectedFalseRes)
+    }
+    @Test
+    fun edmontonFilterUsesTheSelectedDaysOffset() {
+        val zone = TimeZone.getTimeZone("America/Edmonton")
+        for ((picker, expected) in listOf(
+            "2027-01-10T00:00:00Z" to "2027-01-10T07:00:00Z",
+            "2027-07-10T00:00:00Z" to "2027-07-10T06:00:00Z"
+        )) {
+            assertEquals(Instant.parse(expected).toEpochMilli(),
+                localConverter.timezoneConvert(Instant.parse(picker).toEpochMilli(), zone))
+        }
+    }
+
+    @Test
+    fun tokyoSavedRangeReopensOnTheSameCalendarDates() {
+        val zone = TimeZone.getTimeZone("Asia/Tokyo")
+        for ((saved, picker) in listOf(
+            "2027-07-09T15:00:00Z" to "2027-07-10T00:00:00Z",
+            "2027-07-11T15:00:00Z" to "2027-07-12T00:00:00Z"
+        )) {
+            val value = localConverter.pickerDateMillis(Instant.parse(saved).toEpochMilli(), zone)
+            assertEquals(Instant.parse(picker).toEpochMilli(), value)
+            assertEquals(Instant.parse(saved).toEpochMilli(), localConverter.timezoneConvert(value, zone))
+        }
     }
 }
