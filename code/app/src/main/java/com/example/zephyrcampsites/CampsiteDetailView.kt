@@ -902,7 +902,7 @@ class CampsiteDetailView {
                                 )
 
                                 ratingRows == null -> Text(
-                                    "Loading ratingsâ€¦",
+                                    "Loading ratings…",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
 
