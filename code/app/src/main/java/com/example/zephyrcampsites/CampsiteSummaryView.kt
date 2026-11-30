@@ -65,16 +65,9 @@ import java.util.Date
  *
  * @property currentUserFilters Holds user filtering, if they choose to filter list of campsites.
  */
-class CampsiteSummaryView : ViewObserver<CampsiteModel> {
+class CampsiteSummaryView {
     var currentUserFilters = UserFilter("", null, Int.MAX_VALUE, null, null, 1) // Holds user filters that they have set, in (Search string, device location, distance limit, start date, end date, # of guests)
     private val userFilterManager = UserFilterManager()
-
-    /**
-     * Update function for MVC? But doesn't seem to be needed because of how Jetpack Compose works.
-     */
-    override fun update(model: CampsiteModel) {
-        // ?
-    }
 
     /**
      * Displaying the summary of a list of campsites.
@@ -150,6 +143,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
             if (filterOpen) {
                 userFilterManager.FilterSetter(
                     locationClient = locationClient,
+                    modifier = Modifier.weight(1f, fill = false),
                     clearFilter = {
                         searchString.clearText()
                         currentUserFilters.searchString = ""
@@ -176,7 +170,10 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         CampsiteRow(
                             item = campsite,
-                            onClick = { id -> openDetail(id) },
+                            onClick = { id ->
+                                focusManager.clearFocus()
+                                openDetail(id)
+                            },
                             imageGrabber = imageLoader
                         )
                     }
