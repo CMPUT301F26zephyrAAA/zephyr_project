@@ -32,6 +32,8 @@ class LocalConverterTest {
         val testTimeZone = TimeZone.getTimeZone("GMT-6")
         assert((localConverter.timezoneConvert(target = 1793491200000, timeZone = testTimeZone)) != expectedFalseRes)
     }
+    // AI Citation [AI-24-Bhav]. Edmonton seasonal offsets and Tokyo picker round trips.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun edmontonFilterUsesTheSelectedDaysOffset() {
         val zone = TimeZone.getTimeZone("America/Edmonton")

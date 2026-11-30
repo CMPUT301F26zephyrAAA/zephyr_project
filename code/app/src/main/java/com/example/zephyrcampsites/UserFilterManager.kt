@@ -175,6 +175,8 @@ class UserFilterManager {
                         Text(text = "Click to select dates you want to stay...")
                     }
                     if (dateSelect) {
+                        // AI Citation [AI-24-Bhav]. Restore saved local dates in the UTC picker.
+                        // See Bhav's entry in the team AI Documentation.
                         val dateRangePickerState = rememberDateRangePickerState(
                             initialSelectedStartDateMillis = selectedStart?.let { helpers.pickerDateMillis(it.time) },
                             initialSelectedEndDateMillis = selectedEnd?.let { helpers.pickerDateMillis(it.time) }

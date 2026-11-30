@@ -116,6 +116,8 @@ internal object LotteryBookingPickerController {
             set(month.year, month.monthIndex, dayOfMonth, 0, 0, 0)
         }.timeInMillis
 
+        // AI Citation [AI-24-Bhav]. Shared date conversion with campsite filters.
+        // See Bhav's entry in the team AI Documentation.
         return localTimeForUtcFields(wallMidnight, timeZone)
     }
 
