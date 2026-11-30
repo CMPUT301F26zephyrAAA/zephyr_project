@@ -157,8 +157,13 @@ class AdminBrowseProfileView {
                                             profile.name.ifBlank { "Unnamed User" },
                                             style = MaterialTheme.typography.titleMedium,
                                         )
-                                        Text("Roles: ${profile.userType.joinToString()} | ID: ${profile.id}",
-                                            style = MaterialTheme.typography.bodySmall)
+                                        // AI Citation [AI-28-Bhav] (Bhav Saluja)
+                                        // OpenAI, Codex, 2026-11-30. Labeled the saved account ID.
+                                        // See Bhav's entry in the team AI Documentation Google Doc.
+                                        Text(
+                                            text = "Roles: ${profile.userType.joinToString()} | Account ID: ${profile.id}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
                                         Text("Email: ${profile.email.ifBlank { "N/A" }}",
                                             style = MaterialTheme.typography.bodySmall)
                                         Text("Phone Number: ${profile.phoneNumber.ifBlank { "N/A" }}",
@@ -262,8 +267,11 @@ class AdminBrowseProfileView {
                     text = "Roles: ${targetAccount.userType.joinToString()}",
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                // AI Citation [AI-28-Bhav] (Bhav Saluja)
+                // OpenAI, Codex, 2026-11-30. Corrected the account ID label.
+                // See Bhav's entry in the team AI Documentation Google Doc.
                 Text(
-                    text = "Device ID: ${targetAccount.id}",
+                    text = "Account ID: ${targetAccount.id}",
                     style = MaterialTheme.typography.bodySmall,
                 )
 
