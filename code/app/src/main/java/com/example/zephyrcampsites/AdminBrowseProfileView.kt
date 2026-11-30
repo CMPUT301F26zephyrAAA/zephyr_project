@@ -27,11 +27,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -190,7 +190,7 @@ class AdminBrowseProfileView {
         val shape = RoundedCornerShape(10.dp)
         val outline = Color(0xFF454545)
         Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(shape)
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).height(IntrinsicSize.Min).clip(shape)
                 .border(1.dp, outline, shape).selectableGroup(),
         ) {
             listOf("All", "Entrants", "Owners").forEachIndexed { index, label ->
@@ -319,7 +319,7 @@ class AdminBrowseProfileView {
         }
 
         if (showOwnerConfirmation && canRemoveOwner) {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showOwnerConfirmation = false },
                 title = { Text("Remove owner privileges?") },
                 text = {
@@ -367,7 +367,7 @@ class AdminBrowseProfileView {
 
         // Confirmation Dialog before deletion
         if (showDeleteConfirmation) {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showDeleteConfirmation = false },
                 title = { Text("Confirm Profile Removal") },
                 text = {

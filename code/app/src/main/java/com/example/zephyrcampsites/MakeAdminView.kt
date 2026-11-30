@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,7 +21,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -111,7 +111,7 @@ internal fun MakeAdminScreen(
             ) { Text("Back") }
         }
         if (confirmChange) {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { confirmChange = false },
                 title = { Text(action) },
                 text = { Text("Change administrator access for $name?") },
@@ -158,7 +158,7 @@ internal fun MakeAdminScreen(
             for ((label, showAdmins) in listOf("Non-admin" to false, "Admin" to true)) {
                 val selectedTab = adminTab == showAdmins
                 Box(
-                    Modifier.weight(1f).height(48.dp)
+                    Modifier.weight(1f).heightIn(min = 48.dp)
                         .background(if (selectedTab) Color.White else Color(0xFFF1EFE9))
                         .selectable(selectedTab, role = Role.Tab) { adminTab = showAdmins },
                     contentAlignment = Alignment.Center,

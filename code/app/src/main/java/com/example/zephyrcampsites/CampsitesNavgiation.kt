@@ -63,7 +63,9 @@ internal fun CampsitesNavigation(
     onFinishActivity: () -> Unit,
     lotteryWinDestination: LotteryWinDestination? = null,
     onLotteryWinHandled: () -> Unit = {},
-    onEntrantHome: (Account) -> Unit = {}
+    onEntrantHome: (Account) -> Unit = {},
+    accessibilityMode: State<Boolean>? = null,
+    onAccessibilityModeChanged: (Boolean) -> Unit = {}
 ) {
     val navHostController = rememberNavController()
     val onBack: () -> Unit = { navHostController.popBackStack() }
@@ -201,6 +203,8 @@ internal fun CampsitesNavigation(
     fun AccountSettings(settingsAccount: Account) {
         SettingsView().SettingsScreen(
             account = settingsAccount,
+            accessibilityMode = accessibilityMode?.value ?: false,
+            onAccessibilityModeChanged = onAccessibilityModeChanged,
             accountsController = accountsController,
             onSaved = { updated ->
                 // AI Citation [AI-53]
@@ -1242,6 +1246,12 @@ internal fun CampsitesNavigation(
                 composable(roleRoute(ADMIN, GeneralScreen.Profile.route)) {
                     AdminContent {
                         account?.let { ProfileOverview(ADMIN, it) }
+                    }
+                }
+
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent {
+                        account?.let { AccountSettings(it) }
                     }
                 }
 

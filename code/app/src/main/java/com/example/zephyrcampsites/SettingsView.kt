@@ -1,3 +1,4 @@
+// Renders notification preferences and the accessibility switch.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -7,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,8 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
 
 /**
- * Displays account notification settings and saves preference changes.
- * Outstanding issue: notification senders must honor the saved preference before sending.
+ * Displays account notification and app accessibility preferences.
  */
 class SettingsView {
     /**
@@ -46,13 +46,17 @@ class SettingsView {
      * @param accountsController Controller used to save changes.
      * @param onSaved Receives the account after a successful save.
      * @param onBack Returns to the previous screen.
+     * @param accessibilityMode Whether larger app text is enabled.
+     * @param onAccessibilityModeChanged Updates the app text scale immediately.
      */
     @Composable
     fun SettingsScreen(
         account: Account,
         accountsController: AccountsController,
         onSaved: (Account) -> Unit,
-        onBack: () -> Unit
+        onBack: () -> Unit,
+        accessibilityMode: Boolean = false,
+        onAccessibilityModeChanged: (Boolean) -> Unit = {}
     ) {
         var saving by remember(account.id) { mutableStateOf(false) }
         var errorMessage by remember(account.id) { mutableStateOf<String?>(null) }
@@ -77,7 +81,9 @@ class SettingsView {
                     }
                 )
             },
-            onBack = onBack
+            onBack = onBack,
+            accessibilityMode = accessibilityMode,
+            onAccessibilityModeChanged = onAccessibilityModeChanged
         )
     }
 
@@ -89,6 +95,8 @@ class SettingsView {
      * @param errorMessage Save failure message, or null if there is no failure.
      * @param onNotificationsChanged Requests a new notification preference.
      * @param onBack Returns to the previous screen.
+     * @param accessibilityMode Whether larger app text is enabled.
+     * @param onAccessibilityModeChanged Updates the app text scale immediately.
      */
     @Composable
     fun SettingsView(
@@ -96,8 +104,11 @@ class SettingsView {
         saving: Boolean = false,
         errorMessage: String? = null,
         onNotificationsChanged: (Boolean) -> Unit,
-        onBack: () -> Unit
+        onBack: () -> Unit,
+        accessibilityMode: Boolean = false,
+        onAccessibilityModeChanged: (Boolean) -> Unit = {}
     ) {
+        val accessibilityTitle = stringResource(R.string.settings_accessibility_title)
         val notificationsTitle = stringResource(R.string.settings_notifications_title)
         Scaffold(
             bottomBar = {
@@ -107,7 +118,7 @@ class SettingsView {
                 ) {
                     Button(
                         onClick = onBack,
-                        modifier = Modifier.width(104.dp).testTag("SettingsBack"),
+                        modifier = Modifier.widthIn(min = 104.dp).testTag("SettingsBack"),
                         shape = RoundedCornerShape(2.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -137,6 +148,27 @@ class SettingsView {
                         enabled = !saving,
                         modifier = Modifier.testTag("NotificationsToggle").semantics {
                             contentDescription = notificationsTitle
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = ProfileMenuGreen,
+                            checkedThumbColor = Color.White
+                        )
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(accessibilityTitle, fontSize = 15.sp, lineHeight = 22.sp)
+                        Text(
+                            stringResource(R.string.settings_accessibility_description),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Switch(
+                        checked = accessibilityMode,
+                        onCheckedChange = onAccessibilityModeChanged,
+                        modifier = Modifier.testTag("AccessibilityModeToggle").semantics {
+                            contentDescription = accessibilityTitle
                         },
                         colors = SwitchDefaults.colors(
                             checkedTrackColor = ProfileMenuGreen,

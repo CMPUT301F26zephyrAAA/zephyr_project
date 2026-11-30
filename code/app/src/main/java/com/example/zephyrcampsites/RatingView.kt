@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -196,7 +197,7 @@ class RatingView {
                     if (rating != null && !loading) {
                         Button(
                             onClick = { onSubmit(score, review) }, enabled = score in 1..5 && !saving,
-                            modifier = Modifier.width(139.dp).height(47.dp).testTag("SubmitRating"),
+                            modifier = Modifier.width(139.dp).heightIn(min = 47.dp).testTag("SubmitRating"),
                             shape = RoundedCornerShape(2.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
                         ) { Text(stringResource(if (saving) R.string.rating_saving else R.string.rating_submit)) }

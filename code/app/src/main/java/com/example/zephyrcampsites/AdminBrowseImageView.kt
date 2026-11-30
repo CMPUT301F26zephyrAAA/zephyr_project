@@ -260,7 +260,7 @@ fun AdminImageBrowser(
         }
     }
     if (confirm && image != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete image?") },
             text = {
@@ -299,7 +299,7 @@ fun AdminImageBrowser(
 private fun AdminImageTabs(selected: AdminImageTab, onSelect: (AdminImageTab) -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     val border = Color(0xFF777777)
-    Row(Modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, border, shape).selectableGroup()) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).height(IntrinsicSize.Min).clip(shape).border(1.dp, border, shape).selectableGroup()) {
         AdminImageTab.entries.forEachIndexed { index, tab ->
             if (index > 0) {
                 VerticalDivider(color = border)

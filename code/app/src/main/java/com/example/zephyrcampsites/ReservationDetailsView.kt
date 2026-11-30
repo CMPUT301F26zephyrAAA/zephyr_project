@@ -213,7 +213,7 @@ fun ReservationDetailsView(
                         onClick = onViewMap,
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("viewReservationMapButton"),
                         shape = RoundedCornerShape(5.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -235,7 +235,7 @@ fun ReservationDetailsView(
                 Button(
                     onClick = onCancelReservation,
                     modifier = Modifier
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("cancelReservationButton"),
                     shape = RoundedCornerShape(5.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -254,7 +254,7 @@ fun ReservationDetailsView(
                 Button(
                     onClick = onRateCampsite,
                     modifier = Modifier
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("rateReservationCampsiteButton"),
                     shape = RoundedCornerShape(5.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -276,7 +276,7 @@ fun ReservationDetailsView(
                 modifier = Modifier
                     .align(Alignment.End)
                     .width(110.dp)
-                    .height(42.dp)
+                    .heightIn(min = 42.dp)
                     .testTag("reservationDetailsBackButton"),
                 shape = RoundedCornerShape(5.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -294,7 +294,7 @@ fun ReservationDetailsView(
 private fun MessageOwnerButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(50.dp).testTag("messageReservationOwnerButton"),
+        modifier = modifier.heightIn(min = 50.dp).testTag("messageReservationOwnerButton"),
         shape = RoundedCornerShape(5.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ReservationGreen, contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 4.dp)

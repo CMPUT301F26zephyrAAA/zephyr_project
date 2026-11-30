@@ -22,6 +22,8 @@
     <string name="settings_back">BACK</string>
     <string name="settings_notifications_title">App Notifications</string>
     <string name="settings_notifications_description">Receive notifications on your phone whenever there is an update on your lottery or reservation.</string>
+    <string name="settings_accessibility_title">Accessibility Mode</string>
+    <string name="settings_accessibility_description">Use larger text throughout the app.</string>
     <string name="settings_saving">Saving notification preference...</string>
     <string name="rating_title">RATE CAMPSITE</string>
     <string name="rating_your_rating">Your Rating:</string>

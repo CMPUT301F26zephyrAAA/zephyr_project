@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -530,7 +529,7 @@ class AccountsView {
         val canDelete = !isCheckingReservations && !isDeleting && reservationCheckError == null
         val errorMessage = reservationCheckError ?: deletionError
 
-        AlertDialog(
+        AppAlertDialog(
             modifier = Modifier.testTag("deleteProfileDialog"),
             onDismissRequest = { if (!isDeleting) onCancel() },
             title = { Text("Permanently delete profile?") },

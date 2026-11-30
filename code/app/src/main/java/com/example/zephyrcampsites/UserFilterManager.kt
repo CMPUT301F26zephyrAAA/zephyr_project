@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
+import com.example.zephyrcampsites.ui.theme.AppTextDensity
 import com.google.android.gms.location.FusedLocationProviderClient
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,7 +154,7 @@ class UserFilterManager {
                                         distanceDropdownMenuText = "${selection}km"
                                         distanceSelect = false
                                     },
-                                    text = { Text(text = "${selection}km") },
+                                    text = { AppTextDensity { Text(text = "${selection}km") } },
                                     modifier = Modifier.testTag("DistanceOption${selection}")
                                 )
                             }
@@ -180,7 +180,7 @@ class UserFilterManager {
                         Text(text = "Click to select dates you want to stay...")
                     }
                     if (dateSelect) {
-                        DatePickerDialog(
+                        AppDatePickerDialog(
                             onDismissRequest = { dateSelect = false },
                             confirmButton = {
                                 TextButton(

@@ -15,9 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.android.gms.location.LocationServices
 
+private const val ACCESSIBILITY_MODE_KEY = "accessibilityMode"
+
 class MainActivity : ComponentActivity() {
     private val accountsController = AccountsController()
     private val currentAccount = mutableStateOf<Account?>(null)
+    private val accessibilityMode = mutableStateOf(false)
     private val accountLoading = mutableStateOf(true)
     private val profileDeletionInProgress = mutableStateOf(false)
     private val adminRefreshInProgress = mutableStateOf(false)
@@ -51,14 +54,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         initializeUser()
 
+        val preferences = getPreferences(MODE_PRIVATE)
+        accessibilityMode.value = preferences.getBoolean(ACCESSIBILITY_MODE_KEY, false)
         setContent {
-            ZephyrCampsitesTheme {
+            ZephyrCampsitesTheme(accessibilityMode = accessibilityMode.value) {
                 CampsitesNavigation(
                     activityContext = this@MainActivity,
                     locationClient = locationClient,
                     accountsController = accountsController,
                     currentAccount = currentAccount,
                     accountLoading = accountLoading,
+                    accessibilityMode = accessibilityMode,
+                    onAccessibilityModeChanged = { enabled ->
+                        accessibilityMode.value = enabled
+                        preferences.edit().putBoolean(ACCESSIBILITY_MODE_KEY, enabled).apply()
+                    },
                     profileDeletionInProgress = profileDeletionInProgress,
                     adminRefreshInProgress = adminRefreshInProgress,
                     onRetryAccount = { initializeUser() },

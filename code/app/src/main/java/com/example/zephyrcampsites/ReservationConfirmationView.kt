@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -77,7 +75,7 @@ internal fun ReservationConfirmationDialog(
         NumberFormat.getCurrencyInstance(Locale.CANADA).format(it)
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -147,7 +145,7 @@ internal fun ReservationRulesDialog(
     val policies = campsite.rulesPolicies.map(String::trim).filter { it.isNotEmpty() && it != rules }
     var accepted by remember(campsite.id, rules, policies) { mutableStateOf(false) }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
         containerColor = Color.White,
         titleContentColor = Color.Black,
