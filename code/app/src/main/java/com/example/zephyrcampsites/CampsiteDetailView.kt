@@ -1,5 +1,6 @@
 // Displays campsite details and role-specific actions.
 package com.example.zephyrcampsites
+
 // AI Citation [AI-26]
 // OpenAI, ChatGPT assisted with reservation offer
 // status display and decline confirmation UI.
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -517,10 +519,9 @@ class CampsiteDetailView {
                             enabled = !removing,
                             modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = lerp(
-                                    MaterialTheme.colorScheme.error,
+                                containerColor = accessibilityColor(
+                                    lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
                                     MaterialTheme.colorScheme.errorContainer,
-                                    0.5f,
                                 ),
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             ),

@@ -147,7 +147,7 @@ private fun AdminCampsiteThumbnail(
             campsite.imagePath.isNotBlank() -> StorageImage(
                 campsite.imagePath, loadImage, Modifier.fillMaxSize(), ContentScale.Crop,
             )
-            else -> Text("No photo", style = MaterialTheme.typography.labelSmall)
+            else -> AdminImageUnavailable(Modifier.fillMaxSize(), "No photo")
         }
     }
 }

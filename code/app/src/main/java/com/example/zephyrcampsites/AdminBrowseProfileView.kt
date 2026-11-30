@@ -23,12 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -55,7 +53,6 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
-import androidx.compose.ui.text.font.FontWeight
 import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
 /**
@@ -191,47 +188,8 @@ class AdminBrowseProfileView {
     /** Displays the segmented role filters from the supplied mockup. */
     @Composable
     private fun ProfileTabs(selected: String, onSelected: (String) -> Unit) {
-        val shape = RoundedCornerShape(10.dp)
-        val outline = Color(0xFF454545)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).height(IntrinsicSize.Min).clip(shape)
-                .border(1.dp, outline, shape).selectableGroup(),
-        ) {
-            listOf("All", "Entrants", "Owners").forEachIndexed { index, label ->
-                if (index > 0) {
-                    Spacer(Modifier.fillMaxHeight().width(1.dp).background(outline))
-                }
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                        .background(
-                            if (label == selected) {
-                                accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
-                            } else {
-                                accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant)
-                            }
-                        )
-                        .selectable(label == selected, role = Role.Tab) { onSelected(label) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = accessibilityColor(
-                            Color.Black,
-                            if (label == selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        ),
-                        fontWeight = if (label == selected) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        }
-                    )
-                }
-            }
-        }
+        AdminFilterTabs(listOf("All", "Entrants", "Owners"), selected, onSelected,
+            56.dp, 10.dp, Color(0xFF454545), MaterialTheme.typography.bodyLarge)
     }
 
     /**
@@ -333,10 +291,9 @@ class AdminBrowseProfileView {
                 enabled = !isDeleting,
                 modifier = Modifier.fillMaxWidth().testTag("AdminDeleteProfileButton"),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = lerp(
-                        MaterialTheme.colorScheme.error,
+                    containerColor = accessibilityColor(
+                        lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
                         MaterialTheme.colorScheme.errorContainer,
-                        0.5f,
                     ),
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
@@ -533,7 +490,9 @@ fun AdminProfileImage(
                 contentDescription = "Default profile image",
                 modifier = Modifier.height(48.dp),
             )
-            Text("No profile image", style = MaterialTheme.typography.bodySmall)
+            if (!compact) {
+                Text("No profile image", style = MaterialTheme.typography.bodySmall)
+            }
         }
     } else {
         AsyncImage(

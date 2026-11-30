@@ -85,7 +85,7 @@ class AdminProfileViewTest {
         compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
         compose.onNodeWithText("Email: taylor@example.com").assertIsDisplayed()
         compose.onNodeWithText("Phone Number: 7805550100").assertIsDisplayed()
-        compose.onNodeWithText("No profile image").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Default profile image").assertIsDisplayed()
         compose.onNodeWithTag("ProfileItem_entrant").performClick()
         compose.runOnIdle {
             assertEquals(profile, selected)

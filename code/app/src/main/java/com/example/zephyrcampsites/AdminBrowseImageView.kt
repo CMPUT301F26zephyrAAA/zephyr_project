@@ -2,6 +2,8 @@
 // Renders the uploaded image gallery and removal confirmation.
 package com.example.zephyrcampsites
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -33,7 +35,6 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontWeight
 import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -207,7 +208,7 @@ fun AdminImageBrowser(
                 error != null -> Unit
                 filtered.isEmpty() -> Text("No images found.")
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Adaptive(104.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)),
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -251,10 +252,9 @@ fun AdminImageBrowser(
                     (image.isCompressed || loadStorageGeneration == null || generation != null),
                 modifier = Modifier.fillMaxWidth().testTag("RemoveImage"),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = lerp(
-                        MaterialTheme.colorScheme.error,
+                    containerColor = accessibilityColor(
+                        lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
                         MaterialTheme.colorScheme.errorContainer,
-                        0.5f,
                     ),
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
@@ -314,45 +314,10 @@ fun AdminImageBrowser(
 
 @Composable
 private fun AdminImageTabs(selected: AdminImageTab, onSelect: (AdminImageTab) -> Unit) {
-    val shape = RoundedCornerShape(6.dp)
-    val border = Color(0xFF777777)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).height(IntrinsicSize.Min).clip(shape).border(1.dp, border, shape).selectableGroup()) {
-        AdminImageTab.entries.forEachIndexed { index, tab ->
-            if (index > 0) {
-                VerticalDivider(color = border)
-            }
-            Box(
-                Modifier.weight(1f).fillMaxHeight()
-                    .background(
-                        if (tab == selected) {
-                            accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
-                        } else {
-                            accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant)
-                        }
-                    )
-                    .selectable(selected = tab == selected, role = Role.Tab, onClick = { onSelect(tab) }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tab.label,
-                    color = accessibilityColor(
-                        Color.Black,
-                        if (tab == selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    ),
-                    fontWeight = if (tab == selected) {
-                        FontWeight.Bold
-                    } else {
-                        FontWeight.Normal
-                    },
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
-    }
+    val tabs = AdminImageTab.entries
+    AdminFilterTabs(tabs.map { it.label }, selected.label,
+        { label -> onSelect(tabs.first { it.label == label }) },
+        48.dp, 6.dp, Color(0xFF777777), MaterialTheme.typography.labelLarge)
 }
 
 @Composable
@@ -428,7 +393,7 @@ fun StorageImage(
                 },
             )
         loading -> CircularProgressIndicator()
-        else -> Text("Image unavailable")
+        else -> AdminImageUnavailable(modifier)
     }
 }
 
@@ -464,6 +429,14 @@ fun AdminCompressedImage(
             contentScale = contentScale
         )
         !finished -> CircularProgressIndicator()
-        else -> Text("Image unavailable")
+        else -> AdminImageUnavailable(modifier)
+    }
+}
+
+
+@Composable
+internal fun AdminImageUnavailable(modifier: Modifier, description: String = "Image unavailable") {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Image, contentDescription = description, modifier = Modifier.size(24.dp))
     }
 }

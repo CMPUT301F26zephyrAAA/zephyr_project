@@ -2,7 +2,7 @@
 // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
 package com.example.zephyrcampsites
 
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -58,7 +58,12 @@ class AdminRemovalNavigationTest {
         await(site.set(Campsite(siteId).apply {
             name = "Removal $siteId"
             ownerID = accountId
-            compressedImages = listOf("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+            val bitmap = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.GREEN)
+            val bytes = java.io.ByteArrayOutputStream()
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes))
+            bitmap.recycle()
+            compressedImages = listOf(android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP))
         }))
         grantLocalAdminClaim(user, project)
         await(user.getIdToken(true))
@@ -70,7 +75,9 @@ class AdminRemovalNavigationTest {
             compose.onNodeWithText("Browse Profiles").performScrollTo().performClick()
             compose.onNodeWithText("Owners").performClick()
             val profile = hasTestTag("ProfileItem_$accountId")
-            compose.waitUntil(30_000) { compose.onAllNodes(profile).fetchSemanticsNodes().isNotEmpty() }
+            val profileList = compose.onNode(hasScrollToIndexAction())
+            compose.waitUntil(30_000) { compose.onAllNodes(hasText("Loading...")).fetchSemanticsNodes().isEmpty() }
+            profileList.performScrollToNode(profile)
             compose.onNode(profile).performClick()
             compose.onNodeWithText("PROFILE DETAILS").assertExists()
             pressBack()
@@ -78,8 +85,8 @@ class AdminRemovalNavigationTest {
             compose.onNodeWithText("BACK").performClick()
             compose.onNodeWithText("Uploaded Images").performScrollTo().performClick()
             val photo = hasTestTag("AdminImage_${siteId}_0")
-            compose.waitUntil(30_000) { compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNode(hasScrollAction()).performScrollToNode(photo)
+            compose.waitUntil(30_000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(photo)
             compose.onNode(photo).performClick()
             compose.onNodeWithText("IMAGE DETAILS").assertExists()
             compose.onNodeWithText("BACK TO BROWSE").performClick()
