@@ -3,6 +3,7 @@ package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -237,7 +238,10 @@ class RatingView {
                     if (rating.score == 0) {
                         Text("N/A", style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         for (value in 1..5) {
                             IconToggleButton(
                                 checked = value <= score, onCheckedChange = { scoreDraft = value }, enabled = !saving,
