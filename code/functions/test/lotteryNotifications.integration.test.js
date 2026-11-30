@@ -893,6 +893,64 @@ test("entrant cancellation releases only its dates and stays in history",
       assert.equal(rebooked.result.totalPriceCents, 6525);
     });
 
+test("entrant cancellation logs distinguish opt-out and unverified delivery",
+    async () => {
+      const {reviewer, optedOut, admin} = accounts;
+      const site = "cancellation-log-site-" + suffix;
+      await db.doc("campsite/" + site).set({name: "Pine Lake"});
+      await db.doc("adminNotificationSearchState/v1").set({ready: true});
+      for (const [entrant, status, delivery] of [
+        [reviewer, "device-unverified", "DEVICE_UNVERIFIED"],
+        [optedOut, "suppressed", "SUPPRESSED"],
+      ]) {
+        const reservationId = "cancel-log-" + entrant.accountId;
+        const logPath = "reservationNotificationLogs/reservation-cancelled-" +
+          reservationId;
+        await db.doc("reservation/" + reservationId).set({
+          accountId: entrant.accountId,
+          campsiteId: site,
+          status: "confirmed",
+          bookedPeriodStart: Timestamp.fromMillis(Date.now() + 60000),
+          bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 120000),
+        });
+        const cancel = () => call("cancelEntrantReservation", entrant, {
+          reservationId,
+        });
+        const [first, retry] = await Promise.all([cancel(), cancel()]);
+        assert.ok(first.result, JSON.stringify(first));
+        assert.deepEqual(retry.result, first.result);
+        const log = (await db.doc(logPath).get()).data();
+        assert.equal(log.status, status);
+        assert.equal(log.sentAt.toMillis(), first.result.cancelledAtMillis);
+        assert.equal(log.recipientAccountId, entrant.accountId);
+        assert.equal(log.senderAccountId, "system");
+        assert.match(log.message, /Pine Lake.*cancelled/);
+        const history = await call("listAdminNotificationLogs", admin, {});
+        assert.equal(history.result.logs.filter((row) => row.path === logPath)
+            .length, 1);
+        assert.equal((await call("listAdminNotificationLogs", entrant, {}))
+            .error.status, "PERMISSION_DENIED");
+        const filters = {
+          sender: "system", recipient: entrant.accountId, delivery,
+          fromMillis: first.result.cancelledAtMillis,
+          untilMillis: first.result.cancelledAtMillis + 1,
+        };
+        let indexed = [];
+        for (let attempt = 0; attempt < 20 && !indexed.length; attempt++) {
+          const search = await call("searchAdminNotificationLogs", admin,
+              filters);
+          assert.ok(search.result, JSON.stringify(search));
+          indexed = search.result.logs.filter((row) => row.path === logPath);
+          if (!indexed.length) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        }
+        assert.equal(indexed.length, 1);
+        assert.equal(indexed[0].channel, "Reservation cancellation");
+        assert.equal(indexed[0].delivery, delivery);
+      }
+    });
+
 test("owner rejection denies a deletion-pending account", async () => {
   const site = "pending-owner-" + suffix;
   const reservation = db.doc("reservation/pending-owner-" + suffix);
@@ -1386,34 +1444,20 @@ test("everyone uses current membership and honors opt-outs", async () => {
       new Set([late.accountId, optedOut.accountId]),
   );
   assert.deepEqual(record.deliveredRecipientIds, [late.accountId]);
-  assert.equal(
-      (
-        await patch(
-            optedOut,
-            `accounts/${optedOut.accountId}`,
-            {
-              notificationsEnabled: true,
-            },
-            true,
-        )
-      ).status,
-      200,
-  );
-  assert.deepEqual((await inbox(optedOut)).result, []);
-  assert.equal(
-      (
-        await patch(
-            late,
-            `accounts/${late.accountId}`,
-            {
-              notificationsEnabled: false,
-            },
-            true,
-        )
-      ).status,
-      200,
-  );
-  assert.deepEqual((await inbox(late)).result, []);
+  try {
+    assert.equal((await patch(optedOut, `accounts/${optedOut.accountId}`,
+        {notificationsEnabled: true}, true)).status, 200);
+    assert.deepEqual((await inbox(optedOut)).result, []);
+    assert.equal((await patch(late, `accounts/${late.accountId}`,
+        {notificationsEnabled: false}, true)).status, 200);
+    assert.deepEqual((await inbox(late)).result, []);
+  } finally {
+    await Promise.all([
+      db.doc("accounts/" + optedOut.accountId)
+          .update({notificationsEnabled: false}),
+      db.doc("accounts/" + late.accountId).update({notificationsEnabled: true}),
+    ]);
+  }
 });
 
 // AI Citation [AI-40]

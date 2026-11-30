@@ -495,6 +495,9 @@ module.exports = (db) => {
         );
       }
 
+      const campsite = await transaction.get(campsites.doc(campsiteId));
+      const campsiteName = booking.get("campsiteName") ||
+        campsite.get("name") || "your campsite";
       const affectedLotteries = await availabilityLotteries(
           transaction, campsiteId,
       );
@@ -517,6 +520,24 @@ module.exports = (db) => {
           availabilityUpdatedAt: FieldValue.serverTimestamp(),
         });
       }
+      // AI Citation [AI-21-Bhav]
+      // OpenAI, Codex, 2026-11-29. Logs each entrant cancellation once.
+      // See Bhav's entry in the team AI Documentation Google Doc.
+      const enabled = notificationsEnabled(account);
+      const log = db.collection("reservationNotificationLogs")
+          .doc("reservation-cancelled-" + reservationId);
+      transaction.create(log, {
+        type: "reservation_cancellation",
+        reservationId,
+        campsiteId,
+        senderAccountId: "system",
+        recipientAccountId: accountId,
+        message: `Your reservation at ${campsiteName} has been cancelled.`,
+        sentAt: cancelledAt,
+        status: enabled ? "device-unverified" : "suppressed",
+        failureReason: enabled ? "Device delivery is unverified." :
+          "Recipient disabled notifications.",
+      });
       return {cancelledAtMillis: cancelledAt.toMillis()};
     });
   });
