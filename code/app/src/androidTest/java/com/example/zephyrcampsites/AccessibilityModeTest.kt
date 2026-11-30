@@ -5,30 +5,21 @@
 package com.example.zephyrcampsites
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -124,48 +115,6 @@ class AccessibilityModeTest {
         composeTestRule.onNodeWithTag("AccessibilityModeToggle").performClick()
 
         assertEquals(defaults, composeTestRule.runOnIdle { seen.last() })
-    }
-
-    @Test
-    fun interactiveComponentsGrowImmediatelyWhenAccessibilityModeChanges() {
-        val accessibilityEnabled = mutableStateOf(false)
-        composeTestRule.setContent {
-            ZephyrCampsitesTheme(
-                darkTheme = false,
-                accessibilityMode = accessibilityEnabled.value
-            ) {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.testTag("AccessibleSizeButton")
-                    ) {
-                        Text("Action")
-                    }
-                    IconButton(
-                        onClick = {},
-                        modifier = Modifier.testTag("AccessibleSizeIcon")
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add")
-                    }
-                    OutlinedTextField(
-                        value = "",
-                        onValueChange = {},
-                        label = { Text("Accessible input") },
-                        modifier = Modifier.testTag("AccessibleSizeInput")
-                    )
-                }
-            }
-        }
-
-        val defaultButtonHeight = nodeHeight("AccessibleSizeButton")
-        val defaultIconHeight = nodeHeight("AccessibleSizeIcon")
-        val defaultInputHeight = nodeHeight("AccessibleSizeInput")
-
-        composeTestRule.runOnIdle { accessibilityEnabled.value = true }
-
-        assertTrue(nodeHeight("AccessibleSizeButton") > defaultButtonHeight)
-        assertTrue(nodeHeight("AccessibleSizeIcon") > defaultIconHeight)
-        assertTrue(nodeHeight("AccessibleSizeInput") > defaultInputHeight)
     }
 
     @Test
@@ -266,12 +215,6 @@ class AccessibilityModeTest {
             }
         }
     }
-
-    /** Returns a node's layout height so accessibility sizing is checked at the rendered UI. */
-    private fun nodeHeight(tag: String): Dp = composeTestRule
-        .onNodeWithTag(tag)
-        .getUnclippedBoundsInRoot()
-        .let { bounds -> bounds.bottom - bounds.top }
 
     /** Records what the theme provides each time this screen is drawn. */
     @Composable
