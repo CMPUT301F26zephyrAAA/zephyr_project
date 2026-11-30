@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -141,6 +142,39 @@ class AccessibilityModeTest {
         assertTrue(trips.mode)
         assertEquals(systemFontScale * ACCESSIBLE_FONT_SCALE, trips.fontScale, 0.001f)
         assertEquals(AccessibleStatusColors, trips.statusColors)
+    }
+
+    @Test
+    fun changingAccessibilityModeLeavesTheNotificationPreferenceAlone() {
+        val notificationsOn = mutableStateOf(true)
+        val notificationChanges = mutableListOf<Boolean>()
+        composeTestRule.setContent {
+            AppRoot {
+                SettingsView().SettingsView(
+                    notificationsEnabled = notificationsOn.value,
+                    onNotificationsChanged = { notificationChanges.add(it) },
+                    onBack = {},
+                    accessibilityModeEnabled = model.enabled,
+                    onAccessibilityModeChanged = model::updateEnabled
+                )
+            }
+        }
+
+        // Checked with notifications both on and off.
+        for (saved in listOf(true, false)) {
+            composeTestRule.runOnIdle { notificationsOn.value = saved }
+            composeTestRule.onNodeWithTag("AccessibilityModeToggle").performClick()
+            composeTestRule.onNodeWithTag("AccessibilityModeToggle").performClick()
+
+            // Accessibility Mode changed twice, and notifications were never asked to change.
+            composeTestRule.runOnIdle { assertTrue(notificationChanges.isEmpty()) }
+            val notifications = composeTestRule.onNodeWithTag("NotificationsToggle")
+            if (saved) {
+                notifications.assertIsOn()
+            } else {
+                notifications.assertIsOff()
+            }
+        }
     }
 
     @Test

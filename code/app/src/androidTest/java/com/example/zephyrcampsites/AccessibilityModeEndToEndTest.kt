@@ -59,9 +59,11 @@ class AccessibilityModeEndToEndTest {
 
         toggle().assertIsOff()
         state().assertTextEquals("Off")
+        assertNotificationsUnchanged()
         toggle().performClick()
         toggle().assertIsOn()
         state().assertTextEquals("On")
+        assertNotificationsUnchanged()
     }
 
     @Test
@@ -75,6 +77,7 @@ class AccessibilityModeEndToEndTest {
         toggle().performClick()
         toggle().assertIsOff()
         state().assertTextEquals("Off")
+        assertNotificationsUnchanged()
     }
 
     // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings test. See the AI Documentation.
@@ -105,6 +108,32 @@ class AccessibilityModeEndToEndTest {
         openSettingsFromMenu()
         toggle().assertIsOff()
         state().assertTextEquals("Off")
+    }
+
+    /**
+     * Checks that App Notifications is still on, both on screen and in the saved profile.
+     * A new profile starts with notifications on, and this test never changes them.
+     */
+    private fun assertNotificationsUnchanged() {
+        composeTestRule.onNodeWithTag("NotificationsToggle").assertIsOn()
+        val uid = checkNotNull(FirebaseAuth.getInstance().currentUser).uid
+        val projectId = checkNotNull(FirebaseApp.getInstance().options.projectId)
+        val connection = URI(
+            "http://127.0.0.1:8082/v1/projects/$projectId/databases/(default)/documents/" +
+                "accounts/auth_$uid"
+        ).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            assertEquals(200, connection.responseCode)
+            val fields = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                .getJSONObject("fields")
+            assertEquals(
+                true,
+                fields.getJSONObject("notificationsEnabled").getBoolean("booleanValue")
+            )
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /**
