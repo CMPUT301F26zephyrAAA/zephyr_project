@@ -2,6 +2,8 @@
 // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
 package com.example.zephyrcampsites
 
+import androidx.compose.ui.test.hasScrollAction
+import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -50,21 +52,48 @@ class AdminRemovalNavigationTest {
         await(db.document("accounts/$accountId").set(mapOf(
             "id" to accountId, "userType" to listOf("entrant", "owner"), "notificationsEnabled" to true
         )))
+        await(db.document("accounts/$accountId").update("name", "Storyboard admin"))
         val siteId = Random.nextInt(1_000_000_000, Int.MAX_VALUE).toString()
         val site = db.document("campsite/$siteId")
-        await(site.set(Campsite(siteId).apply { name = "Removal $siteId"; ownerID = accountId }))
+        await(site.set(Campsite(siteId).apply {
+            name = "Removal $siteId"
+            ownerID = accountId
+            compressedImages = listOf("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+        }))
         grantLocalAdminClaim(user, project)
         await(user.getIdToken(true))
         ActivityScenario.launch(MainActivity::class.java).use {
             val admin = hasText("Admin") and isEnabled()
             compose.waitUntil(30_000) { compose.onAllNodes(admin).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(admin).performClick()
+            // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+            compose.onNodeWithText("Browse Profiles").performScrollTo().performClick()
+            compose.onNodeWithText("Owners").performClick()
+            val profile = hasTestTag("ProfileItem_$accountId")
+            compose.waitUntil(30_000) { compose.onAllNodes(profile).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(profile).performClick()
+            compose.onNodeWithText("PROFILE DETAILS").assertExists()
+            pressBack()
+            compose.onNodeWithText("Owners").assertExists()
+            compose.onNodeWithText("BACK").performClick()
+            compose.onNodeWithText("Uploaded Images").performScrollTo().performClick()
+            val photo = hasTestTag("AdminImage_${siteId}_0")
+            compose.waitUntil(30_000) { compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasScrollAction()).performScrollToNode(photo)
+            compose.onNode(photo).performClick()
+            compose.onNodeWithText("IMAGE DETAILS").assertExists()
+            compose.onNodeWithText("BACK TO BROWSE").performClick()
+            compose.onNodeWithText("Uploaded Images").assertExists()
+            pressBack()
             compose.onNodeWithText("Browse Campsites").performScrollTo().performClick()
             val card = "AdminCampsite_$siteId"
             compose.waitUntil(30_000) {
                 compose.onAllNodes(hasText("Loading campsites...")).fetchSemanticsNodes().isEmpty() &&
                     compose.onAllNodes(hasTestTag("AdminCampsiteList")).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("AdminCampsiteList").performScrollToNode(hasTestTag(card))
+            compose.onNodeWithTag(card).performClick()
+            compose.onNodeWithTag("DetailsBack").performScrollTo().performClick()
             compose.onNodeWithTag("AdminCampsiteList").performScrollToNode(hasTestTag(card))
             compose.onNodeWithTag(card).performClick()
             compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
