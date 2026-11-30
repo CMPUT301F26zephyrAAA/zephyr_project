@@ -543,9 +543,14 @@ class OwnerReservationChatNavigationTest {
         compose.onNode(enabledRole).performClick()
     }
 
+    // AI Citation [AI-23-Bhav]. Wait for the signed-in conversation before typing.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     private fun sendMessage(message: String) {
-        waitFor("Type a message")
-        compose.onNodeWithText("Type a message").performTextInput(message)
+        val composer = hasText("Type a message") and isEnabled()
+        compose.waitUntil(conditionDescription = "signed-in chat ready for input", timeoutMillis = 30_000) {
+            compose.onAllNodes(composer).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(composer).performTextInput(message)
         compose.onNodeWithText("SEND").performClick()
         androidx.test.espresso.Espresso.closeSoftKeyboard()
     }
