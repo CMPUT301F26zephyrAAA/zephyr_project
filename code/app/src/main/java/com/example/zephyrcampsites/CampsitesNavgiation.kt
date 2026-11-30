@@ -48,6 +48,7 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 import kotlin.coroutines.resume
 
 @Composable
@@ -284,7 +285,7 @@ internal fun CampsitesNavigation(
                     modifier = Modifier.padding(8.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2E7D32),
+                        containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                         contentColor = Color.White
                     )
                 ) {
@@ -1070,7 +1071,7 @@ internal fun CampsitesNavigation(
                                         modifier = Modifier.padding(8.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF2E7D32),
+                                            containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                                             contentColor = Color.White
                                         )
                                     ) {

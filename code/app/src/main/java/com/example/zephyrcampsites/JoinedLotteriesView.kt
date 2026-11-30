@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.delay
 
 @Composable
@@ -94,8 +96,8 @@ internal fun JoinedLotteriesView(
                 LotteryStatusCard(
                     name = lottery.lotteryName,
                     status = status,
-                    containerColor = Color(0xFFF4F4F4),
-                    contentColor = Color.Black,
+                    containerColor = accessibilityColor(Color(0xFFF4F4F4), MaterialTheme.colorScheme.surfaceContainerLow),
+                    contentColor = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurface),
                     onClick = { selectedLotteryId = lottery.id }
                 )
             }

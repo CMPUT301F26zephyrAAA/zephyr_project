@@ -1,10 +1,16 @@
 package com.example.zephyrcampsites
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Date
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +28,29 @@ class AdminCampsiteViewTest {
             ownerID = "owner"
             maxOccupancy = 4
         }
+
+    @Test
+    fun ownerAvailabilityBadgeUsesThePaletteAndRestoresItsOriginalColors() {
+        val now = System.currentTimeMillis()
+        val day = TimeUnit.DAYS.toMillis(1)
+        campsite.bookingPeriodStart = Date(now - day)
+        campsite.bookingPeriodEnd = Date(now + day)
+        val originalGreen = Color(0xFF08BE50)
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithText("Available"),
+            defaultColors = { dark ->
+                val base = if (dark) {
+                    darkColorScheme().surface
+                } else {
+                    lightColorScheme().surface
+                }
+                listOf(originalGreen.copy(alpha = 0.15f).compositeOver(base), originalGreen)
+            },
+            accessibleColors = { listOf(it.primaryContainer, it.onPrimaryContainer) }
+        ) {
+            MyCampsitesView().AvailabilityStatus(campsite)
+        }
+    }
 
     @Test
     fun browseShowsRequiredFieldsAndSelectsTheCorrectCampsite() {

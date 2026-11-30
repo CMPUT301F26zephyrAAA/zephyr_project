@@ -31,7 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -268,7 +268,7 @@ internal fun ReservationChatView(
                         text = message.text,
                         modifier = Modifier.widthIn(max = 280.dp)
                             .background(
-                                if (outgoing) ProfileMenuGreen else MaterialTheme.colorScheme.surfaceVariant,
+                                if (outgoing) profileMenuColor else MaterialTheme.colorScheme.surfaceVariant,
                                 RoundedCornerShape(8.dp)
                             )
                             .padding(horizontal = 12.dp, vertical = 8.dp),

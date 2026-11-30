@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -204,6 +205,15 @@ private fun WaitlistEntrantCard(entrant: WaitingUser) {
             timeZone = TimeZone.getTimeZone("America/Edmonton")
         }
     }
+    val colors = MaterialTheme.colorScheme
+    val (badgeColor, badgeText) = when (entrant.drawStatus) {
+        "WINNER" -> accessibilityColor(Color(0xFFDDEEE0), colors.primaryContainer) to
+            accessibilityColor(Color.Black, colors.onPrimaryContainer)
+        "BACKUP" -> accessibilityColor(Color(0xFFFFE8B8), colors.tertiaryContainer) to
+            accessibilityColor(Color.Black, colors.onTertiaryContainer)
+        else -> accessibilityColor(Color(0xFFE8EDE8), colors.surfaceVariant) to
+            accessibilityColor(Color.Black, colors.onSurfaceVariant)
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -224,7 +234,8 @@ private fun WaitlistEntrantCard(entrant: WaitingUser) {
             }
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = waitlistStatusColor(entrant)
+                color = badgeColor,
+                contentColor = badgeText
             ) {
                 Text(
                     text = entrant.waitlistStatusLabel(),
@@ -240,9 +251,3 @@ private fun filterCount(
     entrants: List<WaitingUser>,
     filter: LotteryWaitlistFilter
 ): Int = entrants.count(filter::matches)
-
-private fun waitlistStatusColor(entrant: WaitingUser): Color = when (entrant.drawStatus) {
-    "WINNER" -> Color(0xFFDDEEE0)
-    "BACKUP" -> Color(0xFFFFE8B8)
-    else -> Color(0xFFE8EDE8)
-}
