@@ -273,15 +273,17 @@ class AdminBrowseProfileView {
 
                 if (ownerRemoved) {
                     Text("Owner privileges removed.")
-                } else if (canRemoveOwner) {
-                    Button(
-                        onClick = { showOwnerConfirmation = true },
-                        enabled = !isDeleting,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    ) {
-                        Text("Remove Owner Privileges")
-                    }
+                }
+            }
+
+            if (canRemoveOwner) {
+                Button(
+                    onClick = { showOwnerConfirmation = true },
+                    enabled = !isDeleting,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Remove Owner Privileges")
                 }
             }
 
