@@ -36,13 +36,18 @@ function fixture(extra = {}) {
     ...extra,
   }));
   let autoId = 0;
+  const reference = (path) => ({
+    path, collection: (name) => ({
+      doc: (id) => reference(path + "/" + name + "/" + id),
+    }),
+  });
   const snapshot = (ref, value) => ({
     ref, id: ref.path.split("/")[1], exists: value !== undefined,
     get: (key) => value?.[key],
   });
   const db = {
     collection: (collection) => ({
-      doc: (id = ++autoId) => ({path: collection + "/" + id}),
+      doc: (id = ++autoId) => reference(collection + "/" + id),
       where: (key, operator, value) => ({collection, key, operator, value}),
     }),
     runTransaction: async (run) => {
@@ -50,7 +55,7 @@ function fixture(extra = {}) {
       const result = await run({
         get: ({path, collection, key, operator, value}) => {
           assert.equal(writes.length, 0, "All reads precede writes");
-          if (path) return snapshot({path}, records.get(path));
+          if (path) return snapshot(reference(path), records.get(path));
           const docs = [...records].filter(([path, row]) =>
             path.startsWith(collection + "/") && (operator === "==" ?
               row[key] === value : row[key]?.includes(value)),
@@ -65,6 +70,7 @@ function fixture(extra = {}) {
           records.set(path, {...records.get(path), ...fields})),
         create: ({path}, fields) => writes.push(() =>
           records.set(path, fields)),
+        set: ({path}, fields) => writes.push(() => records.set(path, fields)),
         delete: ({path}) => writes.push(() => records.delete(path)),
       });
       writes.forEach((write) => write());
@@ -94,6 +100,8 @@ test("notifies, closes solo activity and keeps shared offers", async () => {
   const notices = [...records].filter(([path]) =>
     path.startsWith("lotteryNotifications/"));
   assert.equal(notices.length, 1);
+  assert.deepEqual(records.get("campsite/pine/identity/registration"),
+      {issued: true});
   assert.deepEqual(notices[0][1].deliveredRecipientIds.sort(),
       ["auth_owner", "auth_waiting", "auth_winner"]);
   assert.ok(notices[0][1].intendedRecipientIds.includes("auth_optout"));
@@ -115,4 +123,10 @@ test("rejects an oversized removal without changing any records", async () => {
   assert.equal(records.size, size);
   assert.ok(records.has("campsite/pine"));
   assert.deepEqual(records.get("lottery/shared").campsiteIds, ["pine", "oak"]);
+});
+
+test("a revoked administrator cannot remove a campsite", async () => {
+  const {run, records} = fixture({"revokedAdmins/auth_admin": {}});
+  await assert.rejects(run(admin), {code: "permission-denied"});
+  assert.ok(records.has("campsite/pine"));
 });

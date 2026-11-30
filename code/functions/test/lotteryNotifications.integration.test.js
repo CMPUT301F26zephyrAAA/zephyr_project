@@ -401,6 +401,39 @@ test("deleting a campsite does not make its issued QR number reusable",
       assert.equal((await db.doc(path).get()).exists, false);
     });
 
+test("admin removal closes solo registrations and updates shared listings",
+    async () => {
+      const {admin, otherBackup, optedOut} = accounts;
+      const site = db.doc("campsite/remove-" + suffix);
+      const solo = db.doc("lottery/remove-solo-" + suffix);
+      const shared = db.doc("lottery/remove-shared-" + suffix);
+      const entry = db.doc("waitingList/remove-optout-" + suffix);
+      await site.set({ownerID: otherBackup.accountId, name: "Removal fixture"});
+      const settings = {campsiteId: site.id, bookingEnd: Date.now() + 3600000};
+      await solo.set(settings);
+      await shared.set({...settings, campsiteIds: [site.id, campsiteId]});
+      await entry.set({lotteryId: solo.id, accountId: optedOut.accountId});
+      const remove = (user) =>
+        call("removeRegisteredCampsite", user, {campsiteId: site.id});
+      const refused = await remove(otherBackup);
+      assert.equal(refused.error.status, "PERMISSION_DENIED");
+      assert.deepEqual((await remove(admin)).result, {});
+      assert.deepEqual((await remove(admin)).result, {});
+      assert.equal((await site.get()).exists, false);
+      assert.equal((await solo.get()).exists, false);
+      assert.equal((await entry.get()).exists, false);
+      assert.deepEqual((await shared.get()).get("campsiteIds"), [campsiteId]);
+      const notices = await db.collection("lotteryNotifications")
+          .where("campsiteId", "==", site.id).get();
+      assert.equal(notices.size, 1);
+      assert.deepEqual(notices.docs[0].get("deliveredRecipientIds"),
+          [otherBackup.accountId]);
+      const messages = (await inbox(otherBackup)).result;
+      assert.ok(messages.some((message) => message.id === notices.docs[0].id));
+      assert.equal((await site.collection("identity").doc("registration")
+          .get()).exists, true);
+    });
+
 test("fresh profile reads and writes require ownership", async () => {
   const {admin, reviewer, outsider} = accounts;
   const profile = "accounts/" + reviewer.accountId;

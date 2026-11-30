@@ -274,13 +274,13 @@ module.exports = (db) => {
   // OpenAI Codex, US 03.01.01 campsite removal, 2026-11-29.
   /** Removes a campsite, updates its lotteries, and sends notices. */
   const removeRegisteredCampsite = authenticated(async (data, auth) => {
-    if (auth.token.admin !== true) {
-      throw new HttpsError(
-          "permission-denied", "Administrator access required.",
-      );
-    }
     const campsiteId = id(data.campsiteId);
     await db.runTransaction(async (transaction) => {
+      // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+      if (!await hasAdminAccess(db, auth, transaction)) {
+        throw new HttpsError("permission-denied",
+            "Administrator access required.");
+      }
       const site = await transaction.get(campsites.doc(campsiteId));
       if (!site.exists) return;
 
@@ -339,7 +339,7 @@ module.exports = (db) => {
         (await transaction.getAll(...refs)).filter((profile) =>
           profile.exists && profile.get("deletionPending") !== true,
         ) : [];
-      const writeCount = 1 + Math.ceil(profiles.length / 100) +
+      const writeCount = 2 + Math.ceil(profiles.length / 100) +
         operations.reduce((total, {remaining, entries, result}) =>
           total + 1 + (remaining.length ? 0 :
             entries.length + Number(result?.exists === true)), 0);
@@ -382,6 +382,9 @@ module.exports = (db) => {
           sentAt: timestamp,
         });
       }
+      // Preserve QR numbers for sites created before registration markers.
+      transaction.set(site.ref.collection("identity").doc("registration"),
+          {issued: true});
       transaction.delete(site.ref);
     });
     return {};
