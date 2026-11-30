@@ -114,15 +114,13 @@ test("rejects non-admin removal before any changes", async () => {
   assert.ok(records.has("campsite/pine"));
 });
 
-test("rejects an oversized removal without changing any records", async () => {
-  const entries = Object.fromEntries(Array.from({length: 500}, (_, index) =>
+test("closes more than 500 waitlist records in the same removal", async () => {
+  const entries = Object.fromEntries(Array.from({length: 501}, (_, index) =>
     ["waitingList/extra" + index, {lotteryId: "solo"}]));
   const {run, records} = fixture(entries);
-  const size = records.size;
-  await assert.rejects(run(admin), {code: "failed-precondition"});
-  assert.equal(records.size, size);
-  assert.ok(records.has("campsite/pine"));
-  assert.deepEqual(records.get("lottery/shared").campsiteIds, ["pine", "oak"]);
+  await run(admin);
+  assert.equal(records.has("campsite/pine"), false);
+  assert.ok(Object.keys(entries).every((path) => !records.has(path)));
 });
 
 test("a revoked administrator cannot remove a campsite", async () => {

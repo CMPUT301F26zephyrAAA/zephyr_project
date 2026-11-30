@@ -401,10 +401,66 @@ test("deleting a campsite does not make its issued QR number reusable",
       assert.equal((await db.doc(path).get()).exists, false);
     });
 
+test("campsite date searches and edits respect held reservations", async () => {
+  const {owner, outsider} = accounts;
+  const site = db.collection("campsite").doc(
+      String(1000000000 + Math.floor(Math.random() * 1100000000)));
+  const day = 86400000;
+  const start = Date.now() + day;
+  const arrival = start + day;
+  const checkout = arrival + day;
+  const end = checkout + day;
+  await site.create({ownerID: owner.accountId, name: "Original",
+    maxOccupancy: 8,
+    bookingPeriodStart: Timestamp.fromMillis(start),
+    bookingPeriodEnd: Timestamp.fromMillis(end), compressedImages: ["old"]});
+  const reservation = db.collection("reservation").doc();
+  await reservation.set({campsiteId: site.id, numberOfGuests: 4,
+    bookedPeriodStart: Timestamp.fromMillis(arrival),
+    bookedPeriodEnd: Timestamp.fromMillis(checkout)});
+  const occupied = async (start, end) => {
+    const response = await call("listOccupiedCampsites", outsider,
+        {start, end});
+    return response.result.includes(site.id);
+  };
+  assert.equal(await occupied(start, arrival), false);
+  assert.equal(await occupied(arrival, checkout), true);
+  assert.equal(await occupied(checkout, end), false);
+  const data = {id: site.id, name: "Updated", location: "Lake", description: "",
+    maxOccupancy: 4, pricePerNight: 10, rules: "", tags: [], latitude: 53,
+    longitude: -114, start: arrival, end: checkout, images: []};
+  const edit = (user, changes) => call("saveCampsiteDetails", user,
+      {...data, ...changes});
+  assert.equal((await edit(outsider, {})).error.status, "PERMISSION_DENIED");
+  for (const change of [{maxOccupancy: 3}, {start: checkout}, {end: arrival}]) {
+    const refused = await edit(owner, change);
+    assert.equal(refused.error.status, "FAILED_PRECONDITION");
+    assert.equal((await site.get()).get("name"), "Original");
+  }
+  assert.equal((await patch(owner, site.path, {maxOccupancy: 2}, true))
+      .status, 403);
+  assert.deepEqual((await edit(owner, {})).result, {});
+  assert.deepEqual((await site.get()).get("compressedImages"), ["old"]);
+  assert.deepEqual((await edit(owner, {images: ["new"]})).result, {});
+  const imageDates = (await site.get()).get("imageUploadDates");
+  assert.deepEqual((await edit(owner, {images: ["new"]})).result, {});
+  assert.deepEqual((await site.get()).get("compressedImages"), ["old", "new"]);
+  assert.deepEqual((await site.get()).get("imageUploadDates"), imageDates);
+  await reservation.update({status: "rejected"});
+  assert.equal(await occupied(arrival, checkout), false);
+  assert.deepEqual((await edit(owner, {maxOccupancy: 2})).result, {});
+});
+
 test("admin removal closes solo registrations and updates shared listings",
-    async () => {
+    async (t) => {
       const {admin, otherBackup, optedOut} = accounts;
       const site = db.doc("campsite/remove-" + suffix);
+      const removalNotices = db.collection("lotteryNotifications")
+          .where("campsiteId", "==", site.id);
+      t.after(async () => {
+        const records = await removalNotices.get();
+        await Promise.all(records.docs.map((doc) => doc.ref.delete()));
+      });
       const solo = db.doc("lottery/remove-solo-" + suffix);
       const shared = db.doc("lottery/remove-shared-" + suffix);
       const entry = db.doc("waitingList/remove-optout-" + suffix);
@@ -413,6 +469,12 @@ test("admin removal closes solo registrations and updates shared listings",
       await solo.set(settings);
       await shared.set({...settings, campsiteIds: [site.id, campsiteId]});
       await entry.set({lotteryId: solo.id, accountId: optedOut.accountId});
+      const batch = db.batch();
+      for (let i = 0; i < 501; i++) {
+        batch.set(db.collection("waitingList").doc(),
+            {lotteryId: solo.id, accountId: optedOut.accountId});
+      }
+      await batch.commit();
       const remove = (user) =>
         call("removeRegisteredCampsite", user, {campsiteId: site.id});
       const refused = await remove(otherBackup);
@@ -422,9 +484,10 @@ test("admin removal closes solo registrations and updates shared listings",
       assert.equal((await site.get()).exists, false);
       assert.equal((await solo.get()).exists, false);
       assert.equal((await entry.get()).exists, false);
+      assert.equal((await db.collection("waitingList")
+          .where("lotteryId", "==", solo.id).get()).empty, true);
       assert.deepEqual((await shared.get()).get("campsiteIds"), [campsiteId]);
-      const notices = await db.collection("lotteryNotifications")
-          .where("campsiteId", "==", site.id).get();
+      const notices = await removalNotices.get();
       assert.equal(notices.size, 1);
       assert.deepEqual(notices.docs[0].get("deliveredRecipientIds"),
           [otherBackup.accountId]);

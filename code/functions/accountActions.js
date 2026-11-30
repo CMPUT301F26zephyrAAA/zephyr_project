@@ -316,13 +316,17 @@ module.exports = (db) => {
                 transaction.get(results.doc(lottery.id)),
               ]) : [{docs: []}, null];
             if (active) {
-              const declined = new Set(result?.get("declinedIds") ?? []);
+              const idsFromResult = (field) => {
+                const ids = result?.get(field);
+                return Array.isArray(ids) ? ids : [];
+              };
+              const declined = new Set(idsFromResult("declinedIds"));
               const entrants = [
                 ...entries.docs.filter((entry) =>
                   entry.get("drawStatus") !== "DECLINED",
                 ).map((entry) => entry.get("accountId")),
-                ...(result?.get("winnerIds") ?? []),
-                ...(result?.get("backupIds") ?? []),
+                ...idsFromResult("winnerIds"),
+                ...idsFromResult("backupIds"),
               ];
               for (const entrant of entrants) {
                 if (!declined.has(entrant)) recipients.add(entrant);
@@ -339,15 +343,6 @@ module.exports = (db) => {
         (await transaction.getAll(...refs)).filter((profile) =>
           profile.exists && profile.get("deletionPending") !== true,
         ) : [];
-      const writeCount = 2 + Math.ceil(profiles.length / 100) +
-        operations.reduce((total, {remaining, entries, result}) =>
-          total + 1 + (remaining.length ? 0 :
-            entries.length + Number(result?.exists === true)), 0);
-      if (writeCount > 500) {
-        throw new HttpsError("failed-precondition",
-            "Too many related records to remove in one transaction.");
-      }
-
       const timestamp = FieldValue.serverTimestamp();
       for (const {lottery, remaining, entries, result} of operations) {
         if (remaining.length) {
