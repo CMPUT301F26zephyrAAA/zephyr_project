@@ -180,12 +180,17 @@ class AdminProfileViewTest {
             )
         }
         val removeButton = compose.onNodeWithText("Remove Owner Privileges")
-        removeButton.performScrollTo().performClick()
+        val deleteProfile = compose.onNodeWithTag("AdminDeleteProfileButton")
+        removeButton.assertIsDisplayed()
+        deleteProfile.assertIsDisplayed()
+        assertTrue(removeButton.fetchSemanticsNode().boundsInRoot.bottom <=
+            deleteProfile.fetchSemanticsNode().boundsInRoot.top)
+        removeButton.performClick()
         compose.onNodeWithText("Remove Privileges").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(0, model.revocations) }
 
-        removeButton.performScrollTo().performClick()
+        removeButton.performClick()
         compose.onNodeWithText("Reason for removal").performTextInput("Policy violation")
         compose.onNodeWithText("Remove Privileges").performClick()
         compose.onNodeWithText("Owner privileges removed.").performScrollTo().assertIsDisplayed()
