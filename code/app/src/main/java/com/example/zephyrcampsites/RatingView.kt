@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zephyrcampsites.ui.theme.LocalAccessibilityMode
+import com.example.zephyrcampsites.ui.theme.LocalComponentSizes
 import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
 
 /**
@@ -187,6 +189,8 @@ class RatingView {
         var reviewDraft by rememberSaveable { mutableStateOf<String?>(null) }
         val score = scoreDraft ?: rating?.score ?: 0
         val review = reviewDraft ?: rating?.review.orEmpty()
+        val componentSizes = LocalComponentSizes.current
+        val reviewHeight = if (LocalAccessibilityMode.current) 156.dp else 120.dp
         Scaffold(
             bottomBar = {
                 Row(
@@ -196,7 +200,9 @@ class RatingView {
                     if (rating != null && !loading) {
                         Button(
                             onClick = { onSubmit(score, review) }, enabled = score in 1..5 && !saving,
-                            modifier = Modifier.width(139.dp).height(47.dp).testTag("SubmitRating"),
+                            modifier = Modifier.width(139.dp)
+                                .height(maxOf(47.dp, componentSizes.buttonMinHeight))
+                                .testTag("SubmitRating"),
                             shape = RoundedCornerShape(2.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
                         ) { Text(stringResource(if (saving) R.string.rating_saving else R.string.rating_submit)) }
@@ -233,11 +239,13 @@ class RatingView {
                         for (value in 1..5) {
                             IconToggleButton(
                                 checked = value <= score, onCheckedChange = { scoreDraft = value }, enabled = !saving,
-                                modifier = Modifier.size(48.dp).testTag("RatingStar$value")
+                                modifier = Modifier.size(componentSizes.minTouchTarget)
+                                    .testTag("RatingStar$value")
                             ) {
                                 Icon(if (value <= score) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                     contentDescription = stringResource(R.string.rating_star_description, value),
-                                    tint = Color(0xFFFF9500), modifier = Modifier.size(44.dp))
+                                    tint = Color(0xFFFF9500),
+                                    modifier = Modifier.size(componentSizes.minTouchTarget - 4.dp))
                             }
                         }
                     }
@@ -246,7 +254,7 @@ class RatingView {
                     TextField(
                         value = review, onValueChange = { reviewDraft = it }, enabled = !saving,
                         placeholder = { Text(stringResource(R.string.rating_review_placeholder), fontSize = 14.sp) },
-                        modifier = Modifier.fillMaxWidth().height(120.dp).testTag("RatingReview"),
+                        modifier = Modifier.fillMaxWidth().height(reviewHeight).testTag("RatingReview"),
                         shape = RoundedCornerShape(4.dp),
                         colors = TextFieldDefaults.colors(unfocusedContainerColor = Color(0xFFE8E8E8),
                             focusedContainerColor = Color(0xFFE8E8E8), focusedIndicatorColor = Color.Transparent,

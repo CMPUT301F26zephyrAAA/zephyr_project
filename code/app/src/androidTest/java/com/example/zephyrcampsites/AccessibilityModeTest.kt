@@ -5,15 +5,9 @@
 package com.example.zephyrcampsites
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -127,45 +121,31 @@ class AccessibilityModeTest {
     }
 
     @Test
-    fun interactiveComponentsGrowImmediatelyWhenAccessibilityModeChanges() {
+    fun ratingControlsGrowImmediatelyWhenAccessibilityModeChanges() {
         val accessibilityEnabled = mutableStateOf(false)
         composeTestRule.setContent {
             ZephyrCampsitesTheme(
                 darkTheme = false,
                 accessibilityMode = accessibilityEnabled.value
             ) {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.testTag("AccessibleSizeButton")
-                    ) {
-                        Text("Action")
-                    }
-                    IconButton(
-                        onClick = {},
-                        modifier = Modifier.testTag("AccessibleSizeIcon")
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add")
-                    }
-                    OutlinedTextField(
-                        value = "",
-                        onValueChange = {},
-                        label = { Text("Accessible input") },
-                        modifier = Modifier.testTag("AccessibleSizeInput")
-                    )
-                }
+                RatingView().RatingForm(
+                    campsiteName = "Pine Lake Campground",
+                    rating = CampsiteRating("reservation-1", score = 3),
+                    onSubmit = { _, _ -> },
+                    onBack = {}
+                )
             }
         }
 
-        val defaultButtonHeight = nodeHeight("AccessibleSizeButton")
-        val defaultIconHeight = nodeHeight("AccessibleSizeIcon")
-        val defaultInputHeight = nodeHeight("AccessibleSizeInput")
+        val defaultStarHeight = nodeHeight("RatingStar1")
+        val defaultSubmitHeight = nodeHeight("SubmitRating")
+        val defaultReviewHeight = nodeHeight("RatingReview")
 
         composeTestRule.runOnIdle { accessibilityEnabled.value = true }
 
-        assertTrue(nodeHeight("AccessibleSizeButton") > defaultButtonHeight)
-        assertTrue(nodeHeight("AccessibleSizeIcon") > defaultIconHeight)
-        assertTrue(nodeHeight("AccessibleSizeInput") > defaultInputHeight)
+        assertTrue(nodeHeight("RatingStar1") > defaultStarHeight)
+        assertTrue(nodeHeight("SubmitRating") > defaultSubmitHeight)
+        assertTrue(nodeHeight("RatingReview") > defaultReviewHeight)
     }
 
     @Test
