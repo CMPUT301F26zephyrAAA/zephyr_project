@@ -293,6 +293,18 @@ test("a winner can book a campsite accepted by its owner", async () => {
       })
       .commit();
   const selection = {lotteryId, campsiteId: invited};
+  // A retained winning entry and result cannot reopen a cancelled lottery.
+  await lottery.update({drawStatus: "CANCELLED"});
+  const blocked = await call("listLotteryBookingAvailability", winner,
+      selection);
+  assert.equal(blocked.error.status, "PERMISSION_DENIED");
+  const refused = await call("confirmLotteryBooking", winner, {
+    ...selection, start: bookingStart, end: bookingStart + day,
+    numberOfGuests: 2, bookingTimeZone: "UTC",
+    rulesAccepted: true, rulesVersion: "",
+  });
+  assert.equal(refused.error.status, "PERMISSION_DENIED");
+  await lottery.update({drawStatus: "COMPLETED"});
   const availability = await call("listLotteryBookingAvailability", winner,
       selection);
   assert.equal(availability.result?.rules.text, rulesText);

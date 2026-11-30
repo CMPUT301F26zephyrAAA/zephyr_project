@@ -81,13 +81,49 @@ function fixture(extra = {}) {
     accountActions(db).removeRegisteredCampsite.run({auth, data}), records};
 }
 
-test("notifies, closes solo activity and keeps shared offers", async () => {
-  const {run, records} = fixture();
+/**
+ * Finds notice records addressed to an account, including opt-outs.
+ * @param {Map} records Committed fixture records.
+ * @param {string} id Recipient account ID.
+ * @return {Object[]} Notices for this recipient.
+ */
+function noticesFor(records, id) {
+  return [...records].filter(([key, notice]) =>
+    key.startsWith("lotteryNotifications/") &&
+    notice.intendedRecipientIds.includes(id)).map(([, notice]) => notice);
+}
+
+test("preserves history and cancels outstanding solo entries", async () => {
+  const history = {
+    "lottery/past": {campsiteId: "pine", bookingEnd: 1},
+    "lottery/pastShared": {campsiteId: "pine", campsiteIds: ["pine", "oak"],
+      bookingEnd: 1},
+    "waitingList/past": {lotteryId: "past", drawStatus: "WINNER"},
+    "lotteryDrawResults/past": {winnerIds: ["auth_past"]},
+    "waitingList/declined": {lotteryId: "solo", accountId: "auth_declined",
+      drawStatus: "DECLINED"},
+    "waitingList/cancelled": {lotteryId: "solo", accountId: "auth_cancelled",
+      drawStatus: "CANCELLED", cancellationReason: "Prior cancellation"},
+    "lotteryDrawResults/solo": {winnerIds: ["auth_winner", "auth_declined"]},
+  };
+  const {run, records} = fixture({...history, "accounts/auth_declined": {},
+    "accounts/auth_past": {}, "accounts/auth_cancelled": {}});
   await run(admin);
   await run(admin);
-  for (const path of ["campsite/pine", "lottery/solo",
-    "waitingList/solo_waiting", "lotteryDrawResults/solo"]) {
-    assert.equal(records.has(path), false, path);
+  assert.equal(records.has("campsite/pine"), false);
+  const lottery = records.get("lottery/solo");
+  assert.equal(lottery.drawStatus, "CANCELLED");
+  assert.equal(lottery.cancelledByRole, "administrator");
+  assert.equal(lottery.cancelledBy, "auth_admin");
+  const entry = records.get("waitingList/solo_waiting");
+  assert.equal(entry.drawStatus, "CANCELLED");
+  assert.equal(entry.cancelledAt, lottery.cancelledAt);
+  assert.equal(entry.cancellationReason, lottery.cancellationReason);
+  for (const [key, original] of Object.entries(history)) {
+    assert.deepEqual(records.get(key), original);
+  }
+  for (const id of ["auth_declined", "auth_cancelled", "auth_past"]) {
+    assert.deepEqual(noticesFor(records, id), []);
   }
   for (const id of ["shared", "secondary"]) {
     const lottery = records.get("lottery/" + id);
@@ -97,14 +133,19 @@ test("notifies, closes solo activity and keeps shared offers", async () => {
   }
   assert.ok(records.has("lotteryDrawResults/shared"));
   assert.ok(records.has("waitingList/shared_optout"));
-  const notices = [...records].filter(([path]) =>
-    path.startsWith("lotteryNotifications/"));
-  assert.equal(notices.length, 1);
   assert.deepEqual(records.get("campsite/pine/identity/registration"),
       {issued: true});
-  assert.deepEqual(notices[0][1].deliveredRecipientIds.sort(),
-      ["auth_owner", "auth_waiting", "auth_winner"]);
-  assert.ok(notices[0][1].intendedRecipientIds.includes("auth_optout"));
+  const [winner] = noticesFor(records, "auth_winner");
+  assert.match(winner.message, /waiting-list participation/);
+  assert.match(winner.message, /have been cancelled/);
+  assert.match(winner.message, /shared lottery continues/);
+  assert.equal(noticesFor(records, "auth_winner").length, 1);
+  const [waiting] = noticesFor(records, "auth_waiting");
+  assert.doesNotMatch(waiting.message, /shared lottery|reservation/);
+  const [optout] = noticesFor(records, "auth_optout");
+  assert.match(optout.message, /no longer available/);
+  assert.doesNotMatch(optout.message, /waiting-list|reservation/);
+  assert.deepEqual(optout.deliveredRecipientIds, []);
 });
 
 test("rejects non-admin removal before any changes", async () => {
@@ -120,7 +161,8 @@ test("closes more than 500 waitlist records in the same removal", async () => {
   const {run, records} = fixture(entries);
   await run(admin);
   assert.equal(records.has("campsite/pine"), false);
-  assert.ok(Object.keys(entries).every((path) => !records.has(path)));
+  assert.ok(Object.keys(entries).every((path) =>
+    records.get(path).drawStatus === "CANCELLED"));
 });
 
 test("a revoked administrator cannot remove a campsite", async () => {
@@ -156,13 +198,17 @@ test("cancels uncompleted stays and notifies each holder once", async () => {
     "accounts/auth_other": {}});
   await run(admin);
   assert.equal(records.has("campsite/pine"), false);
-  const notice = [...records].find(([key]) =>
-    key.startsWith("lotteryNotifications/"))[1];
-  const delivered = ["auth_holder", "auth_owner", "auth_waiting",
-    "auth_winner"];
-  assert.deepEqual(notice.deliveredRecipientIds.sort(), delivered);
-  assert.deepEqual(notice.intendedRecipientIds.sort(),
-      [...delivered, "auth_optout"].sort());
+  const [notice] = noticesFor(records, "auth_holder");
+  assert.deepEqual(notice.deliveredRecipientIds, ["auth_holder"]);
+  assert.match(notice.message, /Your reservation .* has been cancelled/);
+  assert.doesNotMatch(notice.message, /lottery|waiting-list/);
+  assert.equal(noticesFor(records, "auth_holder").length, 1);
+  assert.deepEqual(noticesFor(records, "auth_past"), []);
+  assert.deepEqual(noticesFor(records, "auth_other"), []);
+  const [optout] = noticesFor(records, "auth_optout");
+  assert.match(optout.message, /Your reservation/);
+  assert.match(optout.message, /shared lottery continues/);
+  assert.deepEqual(optout.deliveredRecipientIds, []);
   for (const [key, original] of Object.entries(affected)) {
     assert.deepEqual(records.get("reservation/" + key), {...original,
       status: "cancelled", cancelled: true, cancelledAt: notice.sentAt,

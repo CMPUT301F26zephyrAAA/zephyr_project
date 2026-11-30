@@ -208,14 +208,16 @@ test("token registration delivers only still-valid pending wins", async (t) => {
   const active = await createOffer(doc, profile, "active");
   const expired = await createOffer(doc, profile, "expired");
   const declined = await createOffer(doc, profile, "declined");
+  const cancelled = await createOffer(doc, profile, "cancelled");
   const messages = [];
   const {registerLotteryPushToken: register, sendLotteryWinnerPush: send} =
     lotteryWinnerPushHandlers(db, {send: async (msg) => messages.push(msg)});
-  for (const {event} of [active, expired, declined]) {
+  for (const {event} of [active, expired, declined, cancelled]) {
     await send(event);
   }
   assert.equal(messages.length, 0);
-  assert.equal((await tokenRef.get()).get("pendingWins").length, 3);
+  assert.equal((await tokenRef.get()).get("pendingWins").length, 4);
+  await cancelled.lottery.update({drawStatus: "CANCELLED"});
   await expired.lottery.update({bookingEnd: Date.now() - 1});
   await declined.result.update({declinedIds: [profile.id]});
 
@@ -230,6 +232,7 @@ test("token registration delivers only still-valid pending wins", async (t) => {
   await register(request);
   await register(request);
   await send(active.event);
+  await send(cancelled.event);
   assert.deepEqual(messages.map((msg) => [msg.token, msg.data.lotteryId]), [
     ["late-token", active.lottery.id],
   ]);

@@ -225,16 +225,20 @@ function lotteryWinnerPushHandlers(db, messaging) {
       ...(reason ? {failureReason: reason} : {}),
     });
     const token = await db.runTransaction(async (transaction) => {
-      const [account, registration, result, receipt, audit] =
+      const [account, registration, result, receipt, audit, currentLottery] =
         await transaction.getAll(
             accounts.doc(accountId), tokenRef, resultRef, receiptRef, auditRef,
+            db.collection("lottery").doc(lotteryId),
         );
       const pending = (registration.get("pendingWins") ?? []).some((entry) =>
         entry.lotteryId === lotteryId && entry.completedAt === completedAt &&
         entry.promotedAt === win.promotedAt,
       );
       const currentToken = registration.get("token");
-      let offerAvailable = account.exists &&
+      // AI Citation [AI-29-Bhav]. Suppress queued offers after cancellation.
+      // See Bhav's entry in the team AI Documentation.
+      let offerAvailable = currentLottery.exists &&
+        currentLottery.get("drawStatus") !== "CANCELLED" && account.exists &&
         account.get("deletionPending") !== true &&
         result.get("completedAt") === completedAt &&
         result.get("winnerIds")?.includes(accountId) === true &&
