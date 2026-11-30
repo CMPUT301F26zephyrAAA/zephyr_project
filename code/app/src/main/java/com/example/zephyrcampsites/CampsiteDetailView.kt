@@ -917,6 +917,7 @@ class CampsiteDetailView {
                                     text = "Booking Management",
                                     style = MaterialTheme.typography.titleMedium
                                 )
+                                OwnerBookingSummary(campsite.id, reservationsModel)
                                 OutlinedButton(
                                     onClick = openBookingCalendar,
                                     modifier = Modifier

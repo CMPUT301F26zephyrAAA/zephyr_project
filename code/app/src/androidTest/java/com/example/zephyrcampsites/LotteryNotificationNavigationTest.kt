@@ -239,6 +239,12 @@ class LotteryNotificationNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForAccount()
             compose.onNodeWithText("Owner").performClick()
+            compose.onNodeWithText("My Campsites").performClick()
+            waitFor("Whispering Pines")
+            compose.onNodeWithText("Whispering Pines").performClick()
+            waitFor("Active 1 · Past 0 · Cancelled 0")
+            pressBack()
+            pressBack()
             compose.onNodeWithText("View Reservations").performClick()
             waitFor("Whispering Pines")
             compose.onNodeWithText("Whispering Pines").performClick()
