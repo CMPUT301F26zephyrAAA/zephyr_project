@@ -27,8 +27,12 @@ class CampsiteQrScannerTest {
     fun generatedPromotionalCodeDecodesToTheOriginalCampsiteId() {
         val id = 123456
         val bitmap = QRCodeHandler().qRGenerate("campsite", id).asAndroidBitmap()
+        val file = java.io.ByteArrayOutputStream()
+        assertEquals(true, writeQrExport({ file }) { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) })
+        val bytes = file.toByteArray()
+        val saved = checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
         BarcodeScanning.getClient().use { reader ->
-            val codes = Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0)), 20, TimeUnit.SECONDS)
+            val codes = Tasks.await(reader.process(InputImage.fromBitmap(saved, 0)), 20, TimeUnit.SECONDS)
             assertEquals(id, scannedCampsiteId(checkNotNull(codes.single().rawValue)))
         }
     }
