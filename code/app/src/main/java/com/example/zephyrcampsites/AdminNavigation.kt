@@ -77,7 +77,12 @@ internal fun NavGraphBuilder.adminNavigation(
                         )
                     },
                     onCampsiteSelected = { campsite ->
-                        openCampsite(campsite.id.toInt())
+                        val id = campsite.id.toIntOrNull()
+                        if (id != null && id > 0 && id.toString() == campsite.id) {
+                            openCampsite(id)
+                        } else {
+                            android.widget.Toast.makeText(navHostController.context, "Campsite details unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onBack = onBack
                 )

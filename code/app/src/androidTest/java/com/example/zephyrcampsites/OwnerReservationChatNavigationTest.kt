@@ -547,6 +547,7 @@ class OwnerReservationChatNavigationTest {
         waitFor("Type a message")
         compose.onNodeWithText("Type a message").performTextInput(message)
         compose.onNodeWithText("SEND").performClick()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
     }
 
     private fun waitFor(text: String, substring: Boolean = false) {

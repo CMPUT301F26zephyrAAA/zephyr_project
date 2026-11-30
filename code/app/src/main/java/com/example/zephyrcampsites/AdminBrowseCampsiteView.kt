@@ -46,7 +46,7 @@ fun AdminCampsiteListView(
         )
 
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("AdminCampsiteList"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
