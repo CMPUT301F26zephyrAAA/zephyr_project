@@ -576,7 +576,10 @@ function sharedLotteryHandlers(db, {
       const siteName = site.get("name");
       const campsiteName = typeof siteName === "string" && siteName.trim() ?
         siteName.trim() : "Campsite";
-      if (!lottery?.drawCompleted || entry.get("drawStatus") !== "WINNER" ||
+      // AI Citation [AI-29-Bhav]. A saved draw can outlive a cancelled offer.
+      // See Bhav's entry in the team AI Documentation.
+      if (!lottery?.drawCompleted || lottery.drawStatus === "CANCELLED" ||
+          entry.get("drawStatus") !== "WINNER" ||
           entry.get("accountId") !== accountId ||
           entry.get("lotteryId") !== lotteryId ||
           !result.get("winnerIds")?.includes(accountId) ||
@@ -758,7 +761,8 @@ function sharedLotteryHandlers(db, {
           campsites.doc(campsiteId),
       );
       const lottery = lotteryDoc.data();
-      if (!lottery?.drawCompleted || entry.get("drawStatus") !== "WINNER" ||
+      if (!lottery?.drawCompleted || lottery.drawStatus === "CANCELLED" ||
+          entry.get("drawStatus") !== "WINNER" ||
           entry.get("accountId") !== accountId ||
           entry.get("lotteryId") !== lotteryId ||
           !result.get("winnerIds")?.includes(accountId) ||

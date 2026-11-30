@@ -18,11 +18,12 @@ class JoinedLotteriesOrderTest {
             lottery("cutoff", 40, 100),
             lottery("new-open", 50, 110),
             lottery("draw-started", 60, 110).apply { drawStatus = "PROCESSING" },
+            lottery("cancelled", 70, 110).apply { drawStatus = "CANCELLED" },
             lottery("unjoined", 90, 110)
         )
         val joined = rows.map { it.id }.toSet() - "unjoined"
         assertEquals(
-            listOf("new-open", "old-open", "draw-started", "cutoff", "old-closed"),
+            listOf("new-open", "old-open", "cancelled", "draw-started", "cutoff", "old-closed"),
             joinedLotteriesInDisplayOrder(rows, joined, now = 100).map { it.id }
         )
     }

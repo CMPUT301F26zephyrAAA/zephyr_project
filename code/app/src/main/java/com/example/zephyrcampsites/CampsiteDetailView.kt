@@ -361,7 +361,11 @@ class CampsiteDetailView {
                 onDismissRequest = { showRemoveConfirmation = false },
                 title = { Text("Remove campsite?") },
                 text = {
-                    Text("Remove ${campsite.name} and its associated lotteries and waiting lists?")
+                    Text(
+                        "Remove ${campsite.name}? Current and upcoming reservations will be cancelled. " +
+                            "Single-campsite lotteries and their waiting lists will close. " +
+                            "Shared lotteries will continue at their remaining campsites."
+                    )
                 },
                 confirmButton = {
                     TextButton(

@@ -451,9 +451,10 @@ test("campsite date searches and edits respect held reservations", async () => {
   assert.deepEqual((await edit(owner, {maxOccupancy: 2})).result, {});
 });
 
-test("admin removal closes solo registrations and updates shared listings",
+test("admin removal cancels stays, notifies holders and keeps shared listings",
     async (t) => {
-      const {admin, otherBackup, optedOut} = accounts;
+      const {admin, otherBackup, optedOut, reviewer, outsider,
+        allowed, winner} = accounts;
       const site = db.doc("campsite/remove-" + suffix);
       const removalNotices = db.collection("lotteryNotifications")
           .where("campsiteId", "==", site.id);
@@ -465,10 +466,39 @@ test("admin removal closes solo registrations and updates shared listings",
       const shared = db.doc("lottery/remove-shared-" + suffix);
       const entry = db.doc("waitingList/remove-optout-" + suffix);
       await site.set({ownerID: otherBackup.accountId, name: "Removal fixture"});
-      const settings = {campsiteId: site.id, bookingEnd: Date.now() + 3600000};
-      await solo.set(settings);
-      await shared.set({...settings, campsiteIds: [site.id, campsiteId]});
+      const now = Date.now();
+      const settings = {campsiteId: site.id, bookingEnd: now + 3600000,
+        registrationStart: now - 60000, registrationEnd: now + 3600000,
+        drawStatus: "PENDING", drawCompleted: false, entrantCount: 0,
+        ownerId: otherBackup.accountId};
+      await solo.set({...settings, lotteryName: "Solo Pines"});
+      assert.equal((await registration(outsider, 1, true, solo.id)).status,
+          200);
+      assert.equal((await registration(outsider, 0, false, solo.id)).status,
+          200);
+      const past = db.doc("lottery/remove-past-" + suffix);
+      const pastEntry = db.doc("waitingList/" + past.id + "_" +
+          outsider.accountId);
+      const pastResult = db.doc("lotteryDrawResults/" + past.id);
+      const pastRows = [
+        [past, {...settings, bookingEnd: now - 1,
+          drawStatus: "COMPLETED", drawCompleted: true}],
+        [pastEntry, {lotteryId: past.id, accountId: outsider.accountId,
+          drawStatus: "WINNER"}],
+        [pastResult, {winnerIds: [outsider.accountId]}],
+      ];
+      await Promise.all(pastRows.map(([ref, fields]) => ref.set(fields)));
+      await shared.set({...settings, lotteryName: "Shared Lakes",
+        campsiteIds: [site.id, campsiteId]});
       await entry.set({lotteryId: solo.id, accountId: optedOut.accountId});
+      const result = db.doc("lotteryDrawResults/" + solo.id);
+      const drawHistory = {winnerIds: [winner.accountId]};
+      await result.set(drawHistory);
+      const sharedEntry = db.doc("waitingList/" + shared.id + "_" +
+          allowed.accountId);
+      const sharedRow = {lotteryId: shared.id, accountId: allowed.accountId,
+        drawStatus: "WAITING"};
+      await sharedEntry.set(sharedRow);
       const batch = db.batch();
       for (let i = 0; i < 501; i++) {
         batch.set(db.collection("waitingList").doc(),
@@ -477,34 +507,86 @@ test("admin removal closes solo registrations and updates shared listings",
       await batch.commit();
       const remove = (user) =>
         call("removeRegisteredCampsite", user, {campsiteId: site.id});
-      const refused = await remove(otherBackup);
-      assert.equal(refused.error.status, "PERMISSION_DENIED");
       const stay = db.doc("reservation/remove-active-" + suffix);
-      t.after(() => stay.delete());
-      await stay.set({campsiteId: site.id, accountId: optedOut.accountId,
-        bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 86400000),
-        status: "confirmed", cancelled: false});
-      assert.equal((await remove(admin)).error.status, "FAILED_PRECONDITION");
+      const upcoming = db.doc("reservation/remove-upcoming-" + suffix);
+      const history = db.doc("reservation/remove-history-" + suffix);
+      t.after(() => Promise.all([stay, upcoming, history]
+          .map((ref) => ref.delete())));
+      const booking = {campsiteId: site.id, accountId: reviewer.accountId,
+        bookedPeriodStart: Timestamp.fromMillis(now - 86400000),
+        bookedPeriodEnd: Timestamp.fromMillis(now + 86400000),
+        status: "confirmed", cancelled: false};
+      const futureBooking = {...booking, accountId: optedOut.accountId,
+        bookedPeriodStart: Timestamp.fromMillis(now + 3600000)};
+      const pastBooking = {...booking, accountId: outsider.accountId,
+        bookedPeriodEnd: Timestamp.fromMillis(now - 1)};
+      await Promise.all([stay.set(booking), upcoming.set(futureBooking),
+        history.set(pastBooking)]);
+      assert.equal((await remove(otherBackup)).error.status,
+          "PERMISSION_DENIED");
       assert.equal((await removalNotices.get()).empty, true);
       assert.equal((await site.get()).exists, true);
       assert.equal((await entry.get()).exists, true);
       assert.equal((await stay.get()).get("status"), "confirmed");
-      await stay.update({cancelled: true, cancelledByRole: "entrant"});
       assert.deepEqual((await remove(admin)).result, {});
-      assert.equal((await stay.get()).get("cancelledByRole"), "entrant");
       assert.deepEqual((await remove(admin)).result, {});
       assert.equal((await site.get()).exists, false);
-      assert.equal((await solo.get()).exists, false);
-      assert.equal((await entry.get()).exists, false);
-      assert.equal((await db.collection("waitingList")
-          .where("lotteryId", "==", solo.id).get()).empty, true);
+      const closed = await solo.get();
+      assert.equal(closed.get("drawStatus"), "CANCELLED");
+      assert.deepEqual((await result.get()).data(), drawHistory);
+      for (const [ref, fields] of pastRows) {
+        assert.deepEqual((await ref.get()).data(), fields);
+      }
+      const entries = await db.collection("waitingList")
+          .where("lotteryId", "==", solo.id).get();
+      assert.equal(entries.size, 502);
+      for (const row of entries.docs) {
+        assert.equal(row.get("drawStatus"), "CANCELLED");
+        assert.equal(row.get("cancelledBy"), admin.accountId);
+        assert.equal(row.get("cancellationReason"),
+            closed.get("cancellationReason"));
+        assert.deepEqual(row.get("cancelledAt"), closed.get("cancelledAt"));
+      }
       assert.deepEqual((await shared.get()).get("campsiteIds"), [campsiteId]);
+      assert.equal((await shared.get()).get("drawStatus"), "PENDING");
+      assert.deepEqual((await sharedEntry.get()).data(), sharedRow);
+      const signup = await registration(outsider, 1, true, solo.id);
+      assert.equal(signup.status, 403);
       const notices = await removalNotices.get();
-      assert.equal(notices.size, 1);
-      assert.deepEqual(notices.docs[0].get("deliveredRecipientIds"),
-          [otherBackup.accountId]);
-      const messages = (await inbox(otherBackup)).result;
-      assert.ok(messages.some((message) => message.id === notices.docs[0].id));
+      const sentAt = closed.get("cancelledAt");
+      assert.ok(sentAt instanceof Timestamp);
+      for (const [ref, original] of [[stay, booking],
+        [upcoming, futureBooking]]) {
+        assert.deepEqual((await ref.get()).data(), {...original,
+          status: "cancelled", cancelled: true, cancelledAt: sentAt,
+          cancelledBy: admin.accountId, cancelledByRole: "administrator",
+          cancellationReason: "Campsite removed by an administrator."});
+      }
+      assert.deepEqual((await history.get()).data(), pastBooking);
+      for (const [user, expected] of [[otherBackup, []], [reviewer,
+        ["Your reservation"]], [winner, ["Solo Pines", "waiting-list"]],
+      [allowed, ["Shared Lakes", "continues"]], [optedOut,
+        ["Your reservation", "Solo Pines", "waiting-list"]]]) {
+        const addressed = notices.docs.filter((doc) =>
+          doc.get("intendedRecipientIds").includes(user.accountId));
+        assert.equal(addressed.length, 1);
+        const [notice] = addressed;
+        assert.deepEqual(notice.get("sentAt"), sentAt);
+        const message = notice.get("message");
+        assert.match(message, /Removal fixture was removed/);
+        for (const phrase of ["Your reservation", "Solo Pines", "waiting-list",
+          "Shared Lakes", "continues"]) {
+          assert.equal(message.includes(phrase), expected.includes(phrase),
+              user.accountId + ": " + message);
+        }
+        assert.equal(notice.get("deliveredRecipientIds")
+            .includes(user.accountId), user !== optedOut);
+        const inboxRows = (await inbox(user)).result;
+        assert.equal(inboxRows.some((row) => row.id === notice.id),
+            user !== optedOut);
+      }
+      assert.ok(notices.docs.every((doc) =>
+        !doc.get("intendedRecipientIds").includes(outsider.accountId)));
       assert.equal((await site.collection("identity").doc("registration")
           .get()).exists, true);
     });

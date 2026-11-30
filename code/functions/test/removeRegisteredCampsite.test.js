@@ -81,13 +81,49 @@ function fixture(extra = {}) {
     accountActions(db).removeRegisteredCampsite.run({auth, data}), records};
 }
 
-test("notifies, closes solo activity and keeps shared offers", async () => {
-  const {run, records} = fixture();
+/**
+ * Finds notice records addressed to an account, including opt-outs.
+ * @param {Map} records Committed fixture records.
+ * @param {string} id Recipient account ID.
+ * @return {Object[]} Notices for this recipient.
+ */
+function noticesFor(records, id) {
+  return [...records].filter(([key, notice]) =>
+    key.startsWith("lotteryNotifications/") &&
+    notice.intendedRecipientIds.includes(id)).map(([, notice]) => notice);
+}
+
+test("preserves history and cancels outstanding solo entries", async () => {
+  const history = {
+    "lottery/past": {campsiteId: "pine", bookingEnd: 1},
+    "lottery/pastShared": {campsiteId: "pine", campsiteIds: ["pine", "oak"],
+      bookingEnd: 1},
+    "waitingList/past": {lotteryId: "past", drawStatus: "WINNER"},
+    "lotteryDrawResults/past": {winnerIds: ["auth_past"]},
+    "waitingList/declined": {lotteryId: "solo", accountId: "auth_declined",
+      drawStatus: "DECLINED"},
+    "waitingList/cancelled": {lotteryId: "solo", accountId: "auth_cancelled",
+      drawStatus: "CANCELLED", cancellationReason: "Prior cancellation"},
+    "lotteryDrawResults/solo": {winnerIds: ["auth_winner", "auth_declined"]},
+  };
+  const {run, records} = fixture({...history, "accounts/auth_declined": {},
+    "accounts/auth_past": {}, "accounts/auth_cancelled": {}});
   await run(admin);
   await run(admin);
-  for (const path of ["campsite/pine", "lottery/solo",
-    "waitingList/solo_waiting", "lotteryDrawResults/solo"]) {
-    assert.equal(records.has(path), false, path);
+  assert.equal(records.has("campsite/pine"), false);
+  const lottery = records.get("lottery/solo");
+  assert.equal(lottery.drawStatus, "CANCELLED");
+  assert.equal(lottery.cancelledByRole, "administrator");
+  assert.equal(lottery.cancelledBy, "auth_admin");
+  const entry = records.get("waitingList/solo_waiting");
+  assert.equal(entry.drawStatus, "CANCELLED");
+  assert.equal(entry.cancelledAt, lottery.cancelledAt);
+  assert.equal(entry.cancellationReason, lottery.cancellationReason);
+  for (const [key, original] of Object.entries(history)) {
+    assert.deepEqual(records.get(key), original);
+  }
+  for (const id of ["auth_declined", "auth_cancelled", "auth_past"]) {
+    assert.deepEqual(noticesFor(records, id), []);
   }
   for (const id of ["shared", "secondary"]) {
     const lottery = records.get("lottery/" + id);
@@ -97,14 +133,19 @@ test("notifies, closes solo activity and keeps shared offers", async () => {
   }
   assert.ok(records.has("lotteryDrawResults/shared"));
   assert.ok(records.has("waitingList/shared_optout"));
-  const notices = [...records].filter(([path]) =>
-    path.startsWith("lotteryNotifications/"));
-  assert.equal(notices.length, 1);
   assert.deepEqual(records.get("campsite/pine/identity/registration"),
       {issued: true});
-  assert.deepEqual(notices[0][1].deliveredRecipientIds.sort(),
-      ["auth_owner", "auth_waiting", "auth_winner"]);
-  assert.ok(notices[0][1].intendedRecipientIds.includes("auth_optout"));
+  const [winner] = noticesFor(records, "auth_winner");
+  assert.match(winner.message, /waiting-list participation/);
+  assert.match(winner.message, /have been cancelled/);
+  assert.match(winner.message, /shared lottery continues/);
+  assert.equal(noticesFor(records, "auth_winner").length, 1);
+  const [waiting] = noticesFor(records, "auth_waiting");
+  assert.doesNotMatch(waiting.message, /shared lottery|reservation/);
+  const [optout] = noticesFor(records, "auth_optout");
+  assert.match(optout.message, /no longer available/);
+  assert.doesNotMatch(optout.message, /waiting-list|reservation/);
+  assert.deepEqual(optout.deliveredRecipientIds, []);
 });
 
 test("rejects non-admin removal before any changes", async () => {
@@ -120,7 +161,8 @@ test("closes more than 500 waitlist records in the same removal", async () => {
   const {run, records} = fixture(entries);
   await run(admin);
   assert.equal(records.has("campsite/pine"), false);
-  assert.ok(Object.keys(entries).every((path) => !records.has(path)));
+  assert.ok(Object.keys(entries).every((path) =>
+    records.get(path).drawStatus === "CANCELLED"));
 });
 
 test("a revoked administrator cannot remove a campsite", async () => {
@@ -129,25 +171,65 @@ test("a revoked administrator cannot remove a campsite", async () => {
   assert.ok(records.has("campsite/pine"));
 });
 
-test("holds the site and bookings until checkout or cancellation", async () => {
+test("cancels uncompleted stays and notifies each holder once", async () => {
   const now = Date.now();
-  const released = [
-    {status: "rejected"}, {cancelled: true}, {status: "cancelled"},
-    {rejectedByOwner: true}, {bookedPeriodEnd: {toMillis: () => now}},
-  ];
-  for (const fields of [{status: "confirmed"}, {status: "pending"}, {},
-    {bookedPeriodEnd: null}, ...released]) {
-    const booking = {campsiteId: "pine", accountId: "auth_waiting",
-      bookedPeriodEnd: {toMillis: () => now + 60000}, ...fields};
-    const {run, records} = fixture({"reservation/a": booking});
-    const before = new Map(records);
-    if (!released.includes(fields)) {
-      await assert.rejects(run(admin), {code: "failed-precondition"});
-      assert.deepEqual(records, before);
-    } else {
-      await run(admin);
-      assert.equal(records.has("campsite/pine"), false);
-      assert.equal(records.get("reservation/a"), booking);
-    }
+  const stay = {campsiteId: "pine", accountId: "auth_holder",
+    bookedPeriodStart: {toMillis: () => now - 60000},
+    bookedPeriodEnd: {toMillis: () => now + 120000}, guests: 3};
+  const affected = {
+    current: {...stay, status: "confirmed"},
+    upcoming: {...stay, status: "pending",
+      bookedPeriodStart: {toMillis: () => now + 60000}},
+    legacy: {...stay, accountId: "auth_optout"},
+  };
+  const history = {
+    checkedOut: {...stay, accountId: "auth_past",
+      bookedPeriodEnd: {toMillis: () => now}},
+    declined: {...stay, status: "rejected"},
+    legacyRejected: {...stay, rejectedByOwner: true},
+    cancelled: {...stay, status: "cancelled", cancellationReason: "Prior"},
+    legacyCancelled: {...stay, cancelled: true},
+    otherSite: {...stay, campsiteId: "oak", accountId: "auth_other"},
+  };
+  const bookings = Object.entries({...affected, ...history}).map(
+      ([key, fields]) => ["reservation/" + key, fields]);
+  const {run, records} = fixture({...Object.fromEntries(bookings),
+    "accounts/auth_holder": {}, "accounts/auth_past": {},
+    "accounts/auth_other": {}});
+  await run(admin);
+  assert.equal(records.has("campsite/pine"), false);
+  const [notice] = noticesFor(records, "auth_holder");
+  assert.deepEqual(notice.deliveredRecipientIds, ["auth_holder"]);
+  assert.match(notice.message, /Your reservation .* has been cancelled/);
+  assert.doesNotMatch(notice.message, /lottery|waiting-list/);
+  assert.equal(noticesFor(records, "auth_holder").length, 1);
+  assert.deepEqual(noticesFor(records, "auth_past"), []);
+  assert.deepEqual(noticesFor(records, "auth_other"), []);
+  const [optout] = noticesFor(records, "auth_optout");
+  assert.match(optout.message, /Your reservation/);
+  assert.match(optout.message, /shared lottery continues/);
+  assert.deepEqual(optout.deliveredRecipientIds, []);
+  for (const [key, original] of Object.entries(affected)) {
+    assert.deepEqual(records.get("reservation/" + key), {...original,
+      status: "cancelled", cancelled: true, cancelledAt: notice.sentAt,
+      cancelledBy: "auth_admin", cancelledByRole: "administrator",
+      cancellationReason: "Campsite removed by an administrator."});
   }
+  for (const [key, original] of Object.entries(history)) {
+    assert.deepEqual(records.get("reservation/" + key), original);
+  }
+  const afterRemoval = new Map(records);
+  await run(admin);
+  assert.deepEqual(records, afterRemoval);
+});
+
+test("invalid checkout prevents partial removal or cancellation", async () => {
+  const {run, records} = fixture({
+    "reservation/active": {campsiteId: "pine",
+      bookedPeriodEnd: {toMillis: () => future}},
+    "reservation/unknown": {campsiteId: "pine", bookedPeriodEnd: null},
+  });
+  const before = new Map(records);
+  await assert.rejects(run(admin), {code: "failed-precondition"});
+  assert.deepEqual(records, before);
 });
