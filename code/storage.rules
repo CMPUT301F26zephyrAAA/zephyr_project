@@ -23,8 +23,12 @@ service firebase.storage {
       allow write: if admin() || activeOwner();
     }
 
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
     match /profile_images/{accountId}/{file} {
-      allow get, write: if admin() || owns(accountId);
+      allow get, delete: if owns(accountId) || admin();
+      allow create, update: if (owns(accountId) || admin()) &&
+        request.resource.contentType == 'image/jpeg' &&
+        request.resource.size > 0 && request.resource.size <= 150 * 1024;
     }
   }
 }

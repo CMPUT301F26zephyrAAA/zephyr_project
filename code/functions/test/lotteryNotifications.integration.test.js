@@ -3,7 +3,7 @@
 // OpenAI, Codex, US 02.10.01 integration tests, 2026-11-27.
 // See the team AI Documentation Google Doc.
 const assert = require("node:assert/strict");
-const {randomUUID} = require("node:crypto");
+const {createHash, randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
 const {initializeApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
@@ -1162,6 +1162,86 @@ test("verified admin can moderate managed campsite images", async () => {
       403,
   );
 });
+
+// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+test("profile uploads enforce size, type and ownership on create and update",
+    async () => {
+      const {allowed, outsider, admin} = accounts;
+      const bucket = getStorage(app).bucket(projectId + ".appspot.com");
+      const path = "profile_images/" + allowed.accountId + "/boundary.jpg";
+      const url = "http://127.0.0.1:9199/v0/b/" + bucket.name + "/o";
+      const upload = (account, type, size) => fetch(
+          url + "?name=" + encodeURIComponent(path), {
+            method: "POST",
+            headers: {"Authorization": "Firebase " + account.idToken,
+              "Content-Type": type, "X-Goog-Upload-Protocol": "raw"},
+            body: Buffer.alloc(size),
+          });
+      const remove = (account) => fetch(url + "/" + encodeURIComponent(path), {
+        method: "DELETE",
+        headers: {Authorization: "Firebase " + account.idToken},
+      });
+      const limit = 150 * 1024;
+      assert.equal((await upload(outsider, "image/jpeg", 1)).status, 403);
+      for (const existing of [false, true]) {
+        assert.equal((await bucket.file(path).exists())[0], existing);
+        assert.equal((await upload(allowed, "image/png", 32)).status, 403);
+        assert.equal((await upload(allowed, "image/jpeg", 0)).status, 403);
+        const oversized = await upload(allowed, "image/jpeg", limit + 1);
+        assert.equal(oversized.status, 403);
+        assert.equal((await upload(allowed, "image/jpeg", limit)).status, 200);
+      }
+      assert.equal((await remove(outsider)).status, 403);
+      assert.equal((await remove(allowed)).status, 204);
+      await bucket.file(path).save(Buffer.from("legacy image/png"));
+      assert.equal((await remove(admin)).status, 204);
+    });
+
+test("profile moderation removes legacy and Storage photos with an audit",
+    async () => {
+      const {otherBackup, admin} = accounts;
+      const ownerId = otherBackup.accountId;
+      const profile = db.doc("accounts/" + ownerId);
+      const path = "profile_images/" + ownerId + "/moderation.jpg";
+      const bucket = getStorage(app).bucket(projectId + ".appspot.com");
+      const file = bucket.file(path);
+      const hash = (value) => createHash("sha256").update(value).digest("hex");
+      for (const compressed of [true, false]) {
+        const value = compressed ?
+          Buffer.from("legacy photo").toString("base64") : path;
+        const field = compressed ? "compressedImage" : "imagePath";
+        const data = {
+          ownerId, type: "profile", compressed, digest: hash(value),
+        };
+        if (!compressed) {
+          await file.save(Buffer.from("stored photo"),
+              {contentType: "image/jpeg"});
+          const [metadata] = await file.getMetadata();
+          data.generation = metadata.generation;
+        }
+        await profile.update({
+          [field]: value, imageUploadedAt: Timestamp.now(),
+        });
+        assert.equal((await call("moderateUploadedImage", otherBackup, data))
+            .error.status, "PERMISSION_DENIED");
+        const audit = db.doc("imageModeration/" +
+          hash(JSON.stringify(["profile", ownerId, compressed, data.digest])));
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const removed = await call("moderateUploadedImage", admin, data);
+          assert.deepEqual(removed.result, {});
+        }
+        const saved = await profile.get();
+        assert.equal(saved.get(field), "");
+        assert.equal(saved.get("imageUploadedAt"), undefined);
+        assert.equal(saved.get("name"), "otherBackup");
+        const record = await audit.get();
+        assert.equal(record.get("status"), "REMOVED");
+        assert.equal(record.get("adminId"), admin.localId);
+        assert.ok(record.get("removedAt") instanceof Timestamp);
+        assert.equal((await audit.collection("attempts").get()).size, 1);
+        assert.equal((await file.exists())[0], false);
+      }
+    });
 
 test("profile cleanup is atomic and can be retried", async () => {
   const {deleting, outsider} = accounts;
