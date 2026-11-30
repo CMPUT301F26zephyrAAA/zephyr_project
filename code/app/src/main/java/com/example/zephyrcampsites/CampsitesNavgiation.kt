@@ -63,9 +63,7 @@ internal fun CampsitesNavigation(
     onFinishActivity: () -> Unit,
     lotteryWinDestination: LotteryWinDestination? = null,
     onLotteryWinHandled: () -> Unit = {},
-    onEntrantHome: (Account) -> Unit = {},
-    accessibilityMode: State<Boolean>? = null,
-    onAccessibilityModeChanged: (Boolean) -> Unit = {}
+    onEntrantHome: (Account) -> Unit = {}
 ) {
     val navHostController = rememberNavController()
     val onBack: () -> Unit = { navHostController.popBackStack() }
@@ -203,8 +201,6 @@ internal fun CampsitesNavigation(
     fun AccountSettings(settingsAccount: Account) {
         SettingsView().SettingsScreen(
             account = settingsAccount,
-            accessibilityMode = accessibilityMode?.value ?: false,
-            onAccessibilityModeChanged = onAccessibilityModeChanged,
             accountsController = accountsController,
             onSaved = { updated ->
                 // AI Citation [AI-53]
@@ -1060,7 +1056,8 @@ internal fun CampsitesNavigation(
                                             CampsiteScreens.RateCampsite.createRoute(campsiteId)
                                         )
                                     },
-                                    onBack = onBack
+                                    onBack = onBack,
+                                    notificationsEnabled = entrant.notificationsEnabled
                                 )
                             }
                         }
@@ -1249,12 +1246,6 @@ internal fun CampsitesNavigation(
                     }
                 }
 
-                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
-                    AdminContent {
-                        account?.let { AccountSettings(it) }
-                    }
-                }
-
                 composable(roleRoute(ADMIN, GeneralScreen.PersonalInformation.route)) {
                     AdminContent {
                         account?.let { profileAccount ->
@@ -1274,8 +1265,18 @@ internal fun CampsitesNavigation(
                     }
                 }
 
+                // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings route. See the AI Documentation.
+                // My Profile links here for every role, so administrators need the route too.
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent {
+                        account?.let { AccountSettings(it) }
+                    }
+                }
+
                 composable(GeneralScreen.NotificationLogs.route) {
-                    AdminContent { NotificationLogsScreen(onBack) }
+                    AdminContent {
+                        account?.let { NotificationLogsScreen(it.id, onBack) }
+                    }
                 }
 
                 composable(GeneralScreen.MessageLogs.route) {

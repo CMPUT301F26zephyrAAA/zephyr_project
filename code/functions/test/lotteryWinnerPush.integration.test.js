@@ -2,6 +2,7 @@
 // AI Citation [AI-53]
 // OpenAI, Codex, US 01.03.01, 2026-11-28.
 // See the team AI Documentation Google Doc.
+// Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 const {test, after} = require("node:test");
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
@@ -92,11 +93,30 @@ test("sends only to opted-in winners and retries only unfinished deliveries",
         backupIds: [profiles[4].id],
       });
 
+      const audit = db.collection("lotteryPushNotificationLogs")
+          .where("lotteryId", "==", lottery.id);
+      t.after(async () => {
+        const {docs} = await audit.get();
+        await Promise.all(docs.map((row) => row.ref.delete()));
+      });
+      const firstAttempts = new Map();
       const attempted = [];
       const sent = [];
       const {sendLotteryWinnerPush: send} =
         lotteryWinnerPushHandlers(db, {send: async (message) => {
           attempted.push(message.token);
+          if (!firstAttempts.has(message.token)) {
+            const {docs} = await audit.get();
+            const rows = docs.filter((row) =>
+              row.get("recipientAccountId") === message.data.accountId);
+            assert.equal(rows.length, 1);
+            const [row] = rows;
+            assert.equal(row.get("status"), "pending");
+            assert.equal(row.get("senderAccountId"), "system");
+            assert.equal(row.get("message"), message.data.body);
+            assert.ok(row.get("sentAt") instanceof Timestamp);
+            firstAttempts.set(message.token, row);
+          }
           if (message.token === "retry" &&
               attempted.filter((token) => token === "retry").length === 1) {
             throw Object.assign(new Error("Try again"), {
@@ -112,9 +132,31 @@ test("sends only to opted-in winners and retries only unfinished deliveries",
         }});
       const event = {data: await result.get(), params: {lotteryId: lottery.id}};
       await assert.rejects(send(event), /will retry/);
+      const firstPage = await audit.get();
+      assert.equal(firstPage.size, 4);
+      const first = new Map(firstPage.docs.map((row) =>
+        [row.get("recipientAccountId"), row]));
+      assert.equal(first.get(profiles[0].id).get("status"), "accepted");
+      const retry = first.get(profiles[1].id);
+      assert.equal(retry.get("status"), "failed");
+      assert.equal(retry.get("failureReason"), "messaging/server-unavailable");
+      const invalid = first.get(profiles[2].id);
+      assert.equal(invalid.get("status"), "failed");
+      assert.equal(invalid.get("failureReason"),
+          "messaging/registration-token-not-registered");
+      const suppressed = first.get(profiles[3].id);
+      assert.equal(suppressed.get("status"), "suppressed");
+      assert.equal(suppressed.get("failureReason"),
+          "Recipient disabled notifications.");
+
       await send(event);
+      const retried = await retry.ref.get();
+      assert.equal(retried.get("status"), "accepted");
+      assert.equal(retried.get("failureReason"), undefined);
+      assert.ok(retried.get("sentAt").isEqual(retry.get("sentAt")));
       await send(event);
 
+      assert.equal((await audit.get()).size, 4);
       assert.deepEqual(attempted, ["winner", "retry", "invalid", "retry"]);
       assert.deepEqual(sent.map((message) => message.data.accountId), [
         profiles[0].id, profiles[1].id,

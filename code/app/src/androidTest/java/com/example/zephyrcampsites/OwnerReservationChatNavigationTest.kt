@@ -1,18 +1,30 @@
-// Verifies owner reservation details and chat with local Firebase emulators.
+// Verifies reservation details, chat, and cancellation with local Firebase emulators.
 package com.example.zephyrcampsites
 
+import android.Manifest
+import android.app.Activity
+import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,12 +40,18 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -198,6 +216,81 @@ class OwnerReservationChatNavigationTest {
     // See the team AI Documentation Google Doc.
     @Test
     fun entrantCancelsThroughMyTripsAndReturnsToPastReservations() {
+        cancelThroughMyTrips(notificationsEnabled = true, bookingTimeZone = "America/Edmonton")
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies opt-out and legacy stay dates.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun entrantCancelsLegacyBookingWithNotificationsDisabled() {
+        cancelThroughMyTrips(notificationsEnabled = false, bookingTimeZone = null)
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Exercises a cancellation with Android permission denied.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    @Test
+    fun deniedAndroidPermissionStillAllowsCancellationAndCsvExport() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationPermissionDenied") == "true")
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            notificationPermissionGranted = false
+        )
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies a lost response and failed read followed by reconnect.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /** Run with the cancellation response proxy in code/scripts and cancellationReconnect=true. */
+    @Test
+    fun reconnectShowsOneReceiptAfterTheCancellationResponseAndReadFail() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationReconnect") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnect = CancellationReconnect.RECOVER
+        )
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Covers manual retry and an original request that finishes late.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /** Run with the cancellation response proxy in drop-first mode and cancellationRetry=true. */
+    @Test
+    fun reconnectAllowsManualRetryWhenTheOriginalCancellationNeverCommits() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationRetry") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnect = CancellationReconnect.RETRY
+        )
+    }
+
+    /** Run with the cancellation response proxy in drop-first mode and cancellationLateCommit=true. */
+    @Test
+    fun reconnectStillShowsTheOriginalCancellationIfItCommitsAfterRetryIsEnabled() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationLateCommit") == "true")
+        cancelThroughMyTrips(
+            notificationsEnabled = true,
+            bookingTimeZone = "America/Edmonton",
+            reconnect = CancellationReconnect.LATE_COMMIT
+        )
+    }
+
+    private enum class CancellationReconnect {
+        RECOVER, RETRY, LATE_COMMIT
+    }
+
+    /** Verifies the receipt against the committed reservation and the entrant's preference. */
+    private fun cancelThroughMyTrips(
+        notificationsEnabled: Boolean,
+        bookingTimeZone: String?,
+        notificationPermissionGranted: Boolean = true,
+        reconnect: CancellationReconnect? = null
+    ) {
         val app = emulatorApp()
         val auth = FirebaseAuth.getInstance(app)
         val firestore = FirebaseFirestore.getInstance(app)
@@ -211,16 +304,22 @@ class OwnerReservationChatNavigationTest {
             rules = "Check out before noon."
         }
         await(firestore.document("campsite/${campsite.id}").set(campsite))
-        val entrantId = createProfile(auth, firestore, entrantEmail, "Taylor North")
+        val entrantId = createProfile(auth, firestore, entrantEmail, "Taylor North", notificationsEnabled)
         val now = Instant.now()
         val day = TimeUnit.DAYS.toSeconds(1)
+        val checkIn = now.atOffset(ZoneOffset.UTC).toLocalDate().plusDays(8)
+            .atTime(4, 30).toInstant(ZoneOffset.UTC)
+        val checkout = checkIn.plusSeconds(2 * day)
         val cancelledBooking = "upcoming-$suffix"
         val rejectedBooking = "rejected-$suffix"
         val ongoingBooking = "ongoing-$suffix"
         val reservation = firestore.document("reservation/$cancelledBooking")
+        val bookedName = "Pine Lake West $suffix".takeIf { bookingTimeZone != null }
+        val receiptName = bookedName ?: campsite.name
         seedConfirmedBooking(
-            cancelledBooking, campsite.id, entrantId, now.plusSeconds(8 * day),
-            acknowledged = true, savedPricing = true
+            cancelledBooking, campsite.id, entrantId, checkIn,
+            acknowledged = true, savedPricing = true, bookingTimeZone = bookingTimeZone,
+            bookedCampsiteName = bookedName
         )
         seedConfirmedBooking(
             rejectedBooking, campsite.id, entrantId, now.plusSeconds(4 * day),
@@ -233,43 +332,177 @@ class OwnerReservationChatNavigationTest {
         ))
         await(auth.signInWithEmailAndPassword(entrantEmail, TEST_PASSWORD))
 
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openRole("Entrant")
-            waitFor("My Trips")
-            compose.onNodeWithText("My Trips").performClick()
-            compose.onNodeWithTag("reservationsTab").performClick()
-            waitFor("Status: Ongoing")
-            compose.onNodeWithTag("viewReservationDetails_$ongoingBooking").performScrollTo().performClick()
-            compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
-            pressBack()
-            compose.onNodeWithTag("reservationsTab").assertIsSelected()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && notificationPermissionGranted) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                context.packageName, Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        if (!notificationPermissionGranted) {
+            assertEquals(
+                PackageManager.PERMISSION_DENIED,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            )
+        }
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        val cancellationTag = "cancellation:$cancelledBooking"
+        val previousTimeZone = TimeZone.getDefault()
+        val deviceTimeZone = TimeZone.getTimeZone("Asia/Tokyo")
+        val receiptZone = ZoneId.of(bookingTimeZone ?: deviceTimeZone.id)
+        val checkInDate = checkIn.atZone(receiptZone).toLocalDate().toString()
+        val checkoutDate = checkout.atZone(receiptZone).toLocalDate().toString()
+        if (bookingTimeZone != null) {
+            assertFalse(checkInDate == checkIn.atZone(deviceTimeZone.toZoneId()).toLocalDate().toString())
+        }
+        TimeZone.setDefault(deviceTimeZone)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openRole("Entrant")
+                waitFor("My Trips")
+                compose.onNodeWithText("My Trips").performClick()
+                compose.onNodeWithTag("reservationsTab").performClick()
+                waitFor("Status: Ongoing")
+                compose.onNodeWithTag("viewReservationDetails_$ongoingBooking").performScrollTo().performClick()
+                compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+                pressBack()
+                compose.onNodeWithTag("reservationsTab").assertIsSelected()
 
-            compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
-            compose.onNodeWithText("Quiet hours start at 10 pm.").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("cancelReservationButton").performClick()
-            compose.onNodeWithText("Keep reservation").performClick()
-            assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
-            compose.onNodeWithTag("cancelReservationButton").performClick()
-            compose.onNodeWithText("Cancel reservation").performClick()
-            waitFor("Status: Cancelled")
-            val savedCost = NumberFormat.getCurrencyInstance(Locale.CANADA).format(130.50)
-            compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Number of Guests: 3").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
+                compose.onNodeWithText("Quiet hours start at 10 pm.").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("cancelReservationButton").performClick()
+                compose.onNodeWithText("Keep reservation").performClick()
+                assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
+                compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                compose.onNodeWithTag("cancelReservationButton").performClick()
+                if (reconnect != null) {
+                    await(firestore.disableNetwork())
+                }
+                compose.onNodeWithText("Cancel reservation").performClick()
+                if (reconnect != null) {
+                    waitFor("Waiting for Firebase to confirm the cancellation.")
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+                    assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                    await(firestore.enableNetwork())
+                }
+                if (reconnect == CancellationReconnect.RETRY || reconnect == CancellationReconnect.LATE_COMMIT) {
+                    compose.waitUntil(15_000) {
+                        compose.onAllNodesWithTag("cancelReservationButton").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithText("Waiting for Firebase to confirm the cancellation.")
+                        .assertDoesNotExist()
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    assertEquals(false, await(reservation.get(Source.SERVER)).getBoolean("cancelled"))
+                    if (reconnect == CancellationReconnect.RETRY) {
+                        compose.onNodeWithTag("cancelReservationButton").performClick()
+                        compose.onNodeWithText("Cancel reservation").performClick()
+                    } else {
+                        // Finish the original request after the listener has enabled retry.
+                        await(functions.getHttpsCallable("cancelEntrantReservation").call(
+                            mapOf("reservationId" to cancelledBooking)
+                        ))
+                    }
+                }
+                waitFor("CANCELLATION CONFIRMED")
+                compose.onNodeWithText(
+                    "Your reservation at $receiptName from $checkInDate to $checkoutDate has been cancelled."
+                ).assertIsDisplayed()
 
-            val saved = await(reservation.get(Source.SERVER))
-            assertEquals(true, saved.getBoolean("cancelled"))
-            assertEquals(entrantId, saved.getString("cancelledBy"))
-            assertNotNull(saved.getTimestamp("cancelledAt"))
-            assertEquals(13050L, saved.getLong("totalPriceCents"))
-            assertEquals(65.25, checkNotNull(saved.getDouble("bookedNightlyPrice")), 0.0)
-            assertEquals("America/Edmonton", saved.getString("bookingTimeZone"))
-            compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
-            pressBack()
-            compose.onNodeWithTag("pastReservationsTab").assertIsSelected()
-            compose.onNodeWithTag("viewReservationDetails_$rejectedBooking").performScrollTo().performClick()
-            waitFor("Status: Rejected")
-            compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Refund status: Not processed").performScrollTo().assertIsDisplayed()
+                val saved = await(reservation.get(Source.SERVER))
+                assertEquals(true, saved.getBoolean("cancelled"))
+                assertEquals(entrantId, saved.getString("cancelledBy"))
+                assertEquals("entrant", saved.getString("cancelledByRole"))
+                val cancelledAt = checkNotNull(saved.getTimestamp("cancelledAt"))
+                assertEquals(13050L, saved.getLong("totalPriceCents"))
+                assertEquals(65.25, checkNotNull(saved.getDouble("bookedNightlyPrice")), 0.0)
+                assertEquals(bookingTimeZone, saved.getString("bookingTimeZone"))
+
+                val cancelledAtUtc = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
+                    .format(Instant.ofEpochMilli(cancelledAt.toDate().time))
+                verifyCancellationCsv(cancelledBooking, receiptName, checkInDate, checkoutDate, cancelledAtUtc)
+                if (notificationsEnabled && notificationPermissionGranted) {
+                    compose.waitUntil(5_000) {
+                        notificationManager.activeNotifications.any { it.tag == cancellationTag }
+                    }
+                    val extras = notificationManager.activeNotifications.single { it.tag == cancellationTag }
+                        .notification.extras
+                    assertEquals("Cancellation confirmed", extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+                    val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+                    assertTrue(text.startsWith("$receiptName\n"))
+                    assertTrue(text.contains("$checkInDate to $checkoutDate"))
+                } else {
+                    assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                }
+
+                pressBack()
+                waitFor("Status: Cancelled")
+                val savedCost = NumberFormat.getCurrencyInstance(Locale.CANADA).format(130.50)
+                compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Number of Guests: 3").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("cancelReservationButton").assertDoesNotExist()
+                pressBack()
+                compose.onNodeWithTag("pastReservationsTab").assertIsSelected()
+                notificationManager.cancel(cancellationTag, 0)
+                compose.waitUntil(5_000) {
+                    notificationManager.activeNotifications.none { it.tag == cancellationTag }
+                }
+                if (reconnect != null) {
+                    await(firestore.disableNetwork())
+                    await(firestore.enableNetwork())
+                    await(reservation.get(Source.SERVER))
+                    compose.waitForIdle()
+                    compose.onNodeWithText("CANCELLATION CONFIRMED").assertDoesNotExist()
+                    assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                }
+                compose.onNodeWithTag("viewReservationDetails_$cancelledBooking").performScrollTo().performClick()
+                compose.onNodeWithText("Download Cancellation CSV").performScrollTo().assertIsDisplayed()
+                verifyCancellationCsv(cancelledBooking, receiptName, checkInDate, checkoutDate, cancelledAtUtc)
+                assertFalse(notificationManager.activeNotifications.any { it.tag == cancellationTag })
+                pressBack()
+                compose.onNodeWithTag("viewReservationDetails_$rejectedBooking").performScrollTo().performClick()
+                waitFor("Status: Rejected")
+                compose.onNodeWithText("Download Cancellation CSV").assertDoesNotExist()
+                compose.onNodeWithText("Reservation Cost: $savedCost").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Refund status: Not processed").performScrollTo().assertIsDisplayed()
+            }
+        } finally {
+            TimeZone.setDefault(previousTimeZone)
+            notificationManager.cancel(cancellationTag, 0)
+            if (reconnect != null) {
+                await(firestore.enableNetwork())
+            }
+        }
+    }
+
+    /** Returns a writable file from the picker and verifies the bytes written by the app. */
+    private fun verifyCancellationCsv(
+        reservationId: String,
+        campsiteName: String,
+        checkIn: String,
+        checkout: String,
+        cancelledAtUtc: String
+    ) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val output = instrumentation.targetContext.cacheDir.resolve("cancellation-$reservationId.csv")
+        val filter = IntentFilter(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addDataType("text/csv")
+        }
+        val result = Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(output)))
+        val monitor = instrumentation.addMonitor(filter, result, true)
+        try {
+            compose.onNodeWithTag("downloadReservationCsv").performClick()
+            waitFor("Reservation CSV saved.")
+            assertEquals(1, monitor.hits)
+            assertEquals(
+                "Reservation ID,Campsite Name,Check-in,Check-out,Cancellation Time (UTC)\r\n" +
+                    "\"$reservationId\",\"$campsiteName\",\"$checkIn\",\"$checkout\",\"$cancelledAtUtc\"\r\n",
+                output.readText()
+            )
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            output.delete()
         }
     }
 
@@ -319,12 +552,17 @@ class OwnerReservationChatNavigationTest {
         auth: FirebaseAuth,
         firestore: FirebaseFirestore,
         email: String,
-        name: String
+        name: String,
+        notificationsEnabled: Boolean = true
     ): String {
         val user = checkNotNull(await(auth.createUserWithEmailAndPassword(email, TEST_PASSWORD)).user)
         val id = "auth_${user.uid}"
         val account = firestore.document("accounts/$id")
-        await(account.set(mapOf("id" to id, "userType" to listOf("entrant", "owner"), "notificationsEnabled" to true)))
+        await(account.set(mapOf(
+            "id" to id,
+            "userType" to listOf("entrant", "owner"),
+            "notificationsEnabled" to notificationsEnabled
+        )))
         await(account.update("name", name))
         return id
     }
@@ -336,7 +574,9 @@ class OwnerReservationChatNavigationTest {
         entrantId: String,
         checkIn: Instant,
         acknowledged: Boolean = false,
-        savedPricing: Boolean = false
+        savedPricing: Boolean = false,
+        bookingTimeZone: String? = if (savedPricing) "America/Edmonton" else null,
+        bookedCampsiteName: String? = null
     ) {
         val path = "projects/demo-zephyr-notifications/databases/(default)/documents"
         val uri = URI("http://127.0.0.1:8082/v1/$path/reservation/$bookingId")
@@ -352,7 +592,12 @@ class OwnerReservationChatNavigationTest {
             fields.put("numberOfGuests", JSONObject().put("integerValue", "3"))
             fields.put("totalPriceCents", JSONObject().put("integerValue", "13050"))
             fields.put("bookedNightlyPrice", JSONObject().put("doubleValue", 65.25))
-            fields.put("bookingTimeZone", JSONObject().put("stringValue", "America/Edmonton"))
+        }
+        if (bookingTimeZone != null) {
+            fields.put("bookingTimeZone", JSONObject().put("stringValue", bookingTimeZone))
+        }
+        if (bookedCampsiteName != null) {
+            fields.put("campsiteName", JSONObject().put("stringValue", bookedCampsiteName))
         }
         if (acknowledged) {
             val rulesReceipt = JSONObject()

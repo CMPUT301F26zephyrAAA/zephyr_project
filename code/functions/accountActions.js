@@ -211,6 +211,7 @@ module.exports = (db) => {
         ...row.fields,
         cancelledAt: timestamp,
         cancelledBy: adminId,
+        cancelledByRole: "administrator",
         cancellationReason: "Campsite owner privileges were removed.",
       });
     }
@@ -303,6 +304,13 @@ module.exports = (db) => {
                 "Your profile is unavailable.",
             );
           }
+          const roles = profile.get("userType");
+          if (profile.get("deletionPending") === true ||
+              !Array.isArray(roles) || !roles.includes("owner")) {
+            throw new HttpsError(
+                "permission-denied", "Owner access is required.",
+            );
+          }
           let sites;
           if (campsiteId === null) {
             sites = (await transaction.get(
@@ -331,6 +339,24 @@ module.exports = (db) => {
                       .get("bookedPeriodEnd")
                       ?.toMillis?.();
                   const cancelled = booking.get("cancelled");
+                  const cancelledAtMillis = booking
+                      .get("cancelledAt")
+                      ?.toMillis?.();
+                  const cancelledBy = booking.get("cancelledBy");
+                  const cancelledByRole = booking.get("cancelledByRole");
+                  const cancellationReason = booking.get("cancellationReason");
+                  const cancellationMillis =
+                    Number.isSafeInteger(cancelledAtMillis) ?
+                      cancelledAtMillis : null;
+                  const savedCancellationReason =
+                    typeof cancellationReason === "string" ?
+                      cancellationReason : null;
+                  const hasKnownCancellationRole =
+                    cancelledByRole === "entrant" ||
+                    cancelledByRole === "owner" ||
+                    cancelledByRole === "administrator";
+                  const savedCancellationRole = hasKnownCancellationRole ?
+                    cancelledByRole : null;
                   if (
                     !(startMillis < endMillis) ||
                 typeof cancelled !== "boolean"
@@ -350,6 +376,11 @@ module.exports = (db) => {
                       startMillis,
                       endMillis,
                       cancelled,
+                      cancelledAtMillis: cancellationMillis,
+                      cancelledBy: typeof cancelledBy === "string" ?
+                        cancelledBy : null,
+                      cancelledByRole: savedCancellationRole,
+                      cancellationReason: savedCancellationReason,
                       status: reservationStatus(
                           booking.get("status"), cancelled,
                       ),
@@ -478,6 +509,7 @@ module.exports = (db) => {
         cancelled: true,
         status: "cancelled",
         cancelledBy: accountId,
+        cancelledByRole: "entrant",
         cancelledAt,
       });
       for (const ref of affectedLotteries) {
@@ -581,6 +613,7 @@ module.exports = (db) => {
         cancelled: true,
         status: newStatus,
         cancelledBy: ownerId,
+        cancelledByRole: "owner",
         cancelledAt: writeTime,
         rejectedByOwner: true,
         refundStatus: previousStatus === "pending" ? "not_applicable" :
@@ -1043,6 +1076,8 @@ module.exports = (db) => {
           Object.assign(fields, {
             cancelled: true,
             status: "cancelled",
+            cancelledBy: accountId,
+            cancelledByRole: "entrant",
             cancelledAt: FieldValue.serverTimestamp(),
             cancellationReason: "Profile deleted.",
           });

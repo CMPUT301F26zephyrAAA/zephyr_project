@@ -26,7 +26,8 @@ fun CampsiteAvailabilityView(
     onSave: (Date, Date) -> Unit,
     onBack: () -> Unit,
     initialStartDate: Date? = null,
-    initialEndDate: Date? = null
+    initialEndDate: Date? = null,
+    allowSameDay: Boolean = false
 ) {
     var startDate by remember(initialStartDate?.time) { mutableStateOf(initialStartDate?.time) }
     var endDate by remember(initialEndDate?.time) { mutableStateOf(initialEndDate?.time) }
@@ -37,7 +38,11 @@ fun CampsiteAvailabilityView(
         onDismissRequest = onBack,
         confirmButton = {
             TextButton(
-                enabled = dateState.selectedDateMillis != null,
+                enabled = dateState.selectedDateMillis?.let { selected ->
+                    selectingStart || startDate?.let { start ->
+                        selected > start || (allowSameDay && selected == start)
+                    } == true
+                } == true,
                 onClick = {
                     val selectedDate = dateState.selectedDateMillis!!
 
@@ -46,9 +51,9 @@ fun CampsiteAvailabilityView(
                         selectingStart = false
                         dateState.selectedDateMillis = endDate
                     } else {
-                        if (startDate != null && selectedDate > startDate!!) {
+                        startDate?.let { start ->
                             endDate = selectedDate
-                            onSave(Date(startDate!!), Date(endDate!!))
+                            onSave(Date(start), Date(selectedDate))
                         }
                     }
                 }

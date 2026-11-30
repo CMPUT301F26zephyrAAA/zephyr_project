@@ -32,6 +32,7 @@ internal fun OwnerReservationDetailsView(
     reservation: OwnerReservation,
     currentTimeMillis: Long,
     isPast: Boolean,
+    cancelledByLabel: String?,
     errorMessage: String?,
     onMessageEntrant: (() -> Unit)?,
     onReject: (() -> Unit)?,
@@ -39,6 +40,9 @@ internal fun OwnerReservationDetailsView(
 ) {
     val dateFormat = remember {
         SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
+    }
+    val cancellationDateFormat = remember {
+        SimpleDateFormat("MMMM d, yyyy 'at' h:mm a", Locale.getDefault())
     }
     val startDate = remember(reservation.startMillis) { Date(reservation.startMillis) }
     val endDate = remember(reservation.endMillis) { Date(reservation.endMillis) }
@@ -122,6 +126,30 @@ internal fun OwnerReservationDetailsView(
             value = if (reservation.rulesAcknowledged) "Acknowledged" else "No acknowledgment recorded"
         )
 
+        if (reservation.isCancelled()) {
+            HorizontalDivider()
+            Text(
+                text = "Cancellation Details",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            ReservationDetailItem(
+                label = "Cancelled by",
+                value = cancelledByLabel ?: "Not recorded"
+            )
+            ReservationDetailItem(
+                label = "Cancellation date",
+                value = reservation.cancelledAtMillis?.let { cancelledAtMillis ->
+                    cancellationDateFormat.format(Date(cancelledAtMillis))
+                } ?: "Not recorded"
+            )
+            ReservationDetailItem(
+                label = "Cancellation reason",
+                value = reservation.cancellationReason?.takeIf { it.isNotBlank() }
+                    ?: "No reason provided."
+            )
+        }
+
         HorizontalDivider()
         ReservationDetailItem(label = "Reservation ID", value = reservation.id)
 
@@ -141,7 +169,7 @@ internal fun OwnerReservationDetailsView(
                 Text("Reject Reservation")
             }
         }
-        if (onReject == null && !reservation.cancelled) {
+        if (onReject == null && !reservation.isCancelled()) {
             Text(
                 text = if (isPast) {
                     "Completed reservations cannot be rejected."

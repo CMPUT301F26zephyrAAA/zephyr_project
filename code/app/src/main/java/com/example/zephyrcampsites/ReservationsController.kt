@@ -2,6 +2,7 @@
 package com.example.zephyrcampsites
 
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.Date
 
 // AI Citation [AI-15], [AI-16]
@@ -65,9 +66,7 @@ class ReservationsController(
     ): List<OwnerReservation> {
         return reservations
             .filter { reservation ->
-                !reservation.cancelled &&
-                    reservation.status != "cancelled" &&
-                    reservation.status != "rejected" &&
+                !reservation.isCancelled() &&
                     reservation.startMillis < reservation.endMillis &&
                     reservation.endMillis > currentTimeMillis
             }
@@ -79,7 +78,7 @@ class ReservationsController(
      *
      * @param reservations Reservations already scoped to the signed-in owner's campsites.
      * @param currentTimeMillis Server-aligned current time in milliseconds.
-     * @return Completed, cancelled, and rejected reservations, newest first.
+     * @return Completed, non-cancelled reservations, newest checkout first.
      */
     internal fun filterPastOwnerReservations(
         reservations: List<OwnerReservation>,
@@ -88,10 +87,29 @@ class ReservationsController(
         return reservations
             .filter { reservation ->
                 reservation.startMillis < reservation.endMillis &&
-                    (reservation.cancelled || reservation.status == "cancelled" ||
-                        reservation.status == "rejected" || reservation.endMillis <= currentTimeMillis)
+                    !reservation.isCancelled() &&
+                    reservation.endMillis <= currentTimeMillis
             }
             .sortedByDescending { it.endMillis }
+    }
+
+    /**
+     * Filters the owner-scoped reservations returned by the callable to cancellations.
+     *
+     * @param reservations Reservations already scoped to the signed-in owner's campsites.
+     * @return Cancelled or rejected reservations ordered by their cancellation time, newest first.
+     */
+    internal fun filterCancelledOwnerReservations(
+        reservations: List<OwnerReservation>
+    ): List<OwnerReservation> {
+        return reservations
+            .filter { reservation ->
+                reservation.startMillis < reservation.endMillis && reservation.isCancelled()
+            }
+            .sortedWith(
+                compareByDescending<OwnerReservation> { it.cancelledAtMillis ?: Long.MIN_VALUE }
+                    .thenByDescending { it.endMillis }
+            )
     }
 
     /**
@@ -126,6 +144,7 @@ class ReservationsController(
         reservation: ReservedUser,
         accountId: String,
         onSuccess: (ReservedUser) -> Unit,
+        onVerificationPending: () -> Unit,
         onError: (Exception) -> Unit
     ) {
         if (reservation.accountId != accountId || !canCancelReservation(reservation, Date())) {
@@ -144,8 +163,44 @@ class ReservationsController(
                     )
                 )
             },
-            onError = onError
+            onError = { error ->
+                reconcileCancellation(
+                    reservation.id, accountId, error, onSuccess, onVerificationPending, onError
+                )
+            }
         )
+    }
+
+    // AI Citation [AI-57]
+    // OpenAI, Codex, US 01.07.02, 2026-11-29. Recovers a committed cancellation with a lost response.
+    // See Bhav's entry in the team's AI Documentation Google Doc.
+    /** Verifies transport and response failures without repeating the cancellation write. */
+    private fun reconcileCancellation(
+        reservationId: String,
+        accountId: String,
+        error: Exception,
+        onSuccess: (ReservedUser) -> Unit,
+        onVerificationPending: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        when ((error as? FirebaseFunctionsException)?.code) {
+            FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+            FirebaseFunctionsException.Code.UNAUTHENTICATED,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED,
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> onError(error)
+            else -> model.getServerCancellation(
+                reservationId,
+                accountId,
+                onSuccess = { saved ->
+                    if (saved != null) {
+                        onSuccess(saved)
+                    } else {
+                        onError(error)
+                    }
+                },
+                onError = { onVerificationPending() }
+            )
+        }
     }
 
     /**

@@ -52,8 +52,8 @@ before(async () => {
 });
 
 /**
- * Creates a campsite for a test owner.
- * @param {Object} owner Account that owns the campsite.
+ * Creates a campsite owned by the supplied test owner.
+ * @param {Object} owner Owner account fixture.
  * @return {Promise<string>} Campsite ID.
  */
 async function campsite(owner = users.owner) {

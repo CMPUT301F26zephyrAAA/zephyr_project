@@ -58,14 +58,14 @@ internal class ReservationReceipt(
     } else {
         "Listed Nightly Price"
     }
-    val filename = "reservation-${id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)}.csv"
+    val filename = reservationCsvFilename("reservation", id)
 
     /** Returns a CSV with UTF-8 text, escaped fields and CRLF record endings. */
     fun csv(): String {
         val headers = "Reservation ID,Campsite Name,Location,Check-in,Check-out,Guests," +
             "$priceLabel (CAD),$nightlyLabel (CAD)"
         val fields = listOf(id, campsiteName, location, checkIn, checkout, guests, total, nightly)
-        return "$headers\r\n${fields.joinToString(",") { csvField(it) }}\r\n"
+        return reservationCsv(headers, fields)
     }
 
     /** Returns the details for the expanded Android notification. */
@@ -91,18 +91,6 @@ internal class ReservationReceipt(
     private fun price(amount: Double?): String =
         amount?.takeIf { it.isFinite() && it >= 0 }
             ?.let { String.format(Locale.ROOT, "%.2f", it) }.orEmpty()
-
-    private fun csvField(value: String): String {
-        // Guard spreadsheet formula prefixes in owner-supplied text.
-        val safe = if (value.startsWith('\t') || value.startsWith('\r') ||
-            value.startsWith('\n') || value.trimStart().firstOrNull() in listOf('=', '+', '-', '@')
-        ) {
-            "'$value"
-        } else {
-            value
-        }
-        return "\"${safe.replace("\"", "\"\"")}\""
-    }
 }
 
 // AI Citation [AI-54]. Uses the saved details for export and device notifications.
@@ -131,6 +119,34 @@ internal fun ReservedUser.canDownloadReceipt(): Boolean {
     return id.isNotBlank() && !cancelled &&
         bookedPeriodStart != null && bookedPeriodEnd != null &&
         bookedPeriodStart.before(bookedPeriodEnd)
+}
+
+// AI Citation [AI-57]
+// OpenAI, Codex, US 01.07.02, 2026-11-29. Shares CSV filename and field handling between receipts.
+// See Bhav's entry in the team's AI Documentation Google Doc.
+/** Builds a filename from the receipt type and a sanitized reservation ID. */
+internal fun reservationCsvFilename(prefix: String, id: String): String {
+    return "$prefix-${id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)}.csv"
+}
+
+/** Formats a single receipt row with CRLF record endings and escaped values. */
+internal fun reservationCsv(headers: String, fields: List<String>): String {
+    return "$headers\r\n${fields.joinToString(",", transform = ::csvField)}\r\n"
+}
+
+private fun csvField(value: String): String {
+    /*
+     * A campsite name is owner-supplied. Prefix values that spreadsheet apps
+     * could otherwise interpret as formulas.
+     */
+    val safe = if (value.startsWith('\t') || value.startsWith('\r') ||
+        value.startsWith('\n') || value.trimStart().firstOrNull() in listOf('=', '+', '-', '@')
+    ) {
+        "'$value"
+    } else {
+        value
+    }
+    return "\"${safe.replace("\"", "\"\"")}\""
 }
 
 /** Writes and closes the stream, propagating failures so the UI can report them. */

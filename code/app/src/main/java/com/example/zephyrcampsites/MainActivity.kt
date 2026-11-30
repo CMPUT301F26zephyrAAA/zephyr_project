@@ -11,20 +11,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import com.google.android.gms.location.LocationServices
 
-private const val ACCESSIBILITY_MODE_KEY = "accessibilityMode"
-
 class MainActivity : ComponentActivity() {
     private val accountsController = AccountsController()
     private val currentAccount = mutableStateOf<Account?>(null)
-    private val accessibilityMode = mutableStateOf(false)
     private val accountLoading = mutableStateOf(true)
     private val profileDeletionInProgress = mutableStateOf(false)
     private val adminRefreshInProgress = mutableStateOf(false)
     private var adminRefreshVersion = 0
+    // AI Citation [AI-47] Anthropic, Claude Code, Accessibility Mode for the whole app. See the AI Documentation.
+    private val accessibilityModel by lazy {
+        AccessibilityModel(SharedPreferencesAccessibilityStore(applicationContext))
+    }
 
     // AI Citation [AI-53]
     // OpenAI, Codex, US 01.03.01, 2026-11-28. Handles push permission and activity intents.
@@ -54,29 +56,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         initializeUser()
 
-        val preferences = getPreferences(MODE_PRIVATE)
-        accessibilityMode.value = preferences.getBoolean(ACCESSIBILITY_MODE_KEY, false)
         setContent {
-            ZephyrCampsitesTheme(accessibilityMode = accessibilityMode.value) {
-                CampsitesNavigation(
-                    activityContext = this@MainActivity,
-                    locationClient = locationClient,
-                    accountsController = accountsController,
-                    currentAccount = currentAccount,
-                    accountLoading = accountLoading,
-                    accessibilityMode = accessibilityMode,
-                    onAccessibilityModeChanged = { enabled ->
-                        accessibilityMode.value = enabled
-                        preferences.edit().putBoolean(ACCESSIBILITY_MODE_KEY, enabled).apply()
-                    },
-                    profileDeletionInProgress = profileDeletionInProgress,
-                    adminRefreshInProgress = adminRefreshInProgress,
-                    onRetryAccount = { initializeUser() },
-                    onFinishActivity = { finish() },
-                    lotteryWinDestination = lotteryWinDestination.value,
-                    onLotteryWinHandled = { lotteryWinDestination.value = null },
-                    onEntrantHome = ::requestLotteryNotificationPermission
-                )
+            // Read here, at the root, so a change restyles every screen without a restart.
+            ZephyrCampsitesTheme(accessibilityMode = accessibilityModel.enabled) {
+                CompositionLocalProvider(LocalAccessibilityModel provides accessibilityModel) {
+                    CampsitesNavigation(
+                        activityContext = this@MainActivity,
+                        locationClient = locationClient,
+                        accountsController = accountsController,
+                        currentAccount = currentAccount,
+                        accountLoading = accountLoading,
+                        profileDeletionInProgress = profileDeletionInProgress,
+                        adminRefreshInProgress = adminRefreshInProgress,
+                        onRetryAccount = { initializeUser() },
+                        onFinishActivity = { finish() },
+                        lotteryWinDestination = lotteryWinDestination.value,
+                        onLotteryWinHandled = { lotteryWinDestination.value = null },
+                        onEntrantHome = ::requestLotteryNotificationPermission
+                    )
+                }
             }
         }
     }

@@ -1,4 +1,4 @@
-// Renders the active and past reservations returned by the authenticated owner-booking callable.
+// Renders the selected owner-reservation history returned by the authenticated booking callable.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.clickable
@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
@@ -91,6 +92,11 @@ internal fun OwnerReservationsListView(
                 onClick = { onSelectTab(OwnerReservationTab.PAST) },
                 text = { Text("Past") }
             )
+            Tab(
+                selected = selectedTab == OwnerReservationTab.CANCELLED,
+                onClick = { onSelectTab(OwnerReservationTab.CANCELLED) },
+                text = { Text("Cancelled") }
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -146,10 +152,10 @@ internal fun OwnerReservationsListView(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (selectedTab == OwnerReservationTab.ACTIVE) {
-                            "No active reservations."
-                        } else {
-                            "No past reservations."
+                        when (selectedTab) {
+                            OwnerReservationTab.ACTIVE -> "No active reservations."
+                            OwnerReservationTab.PAST -> "No past reservations."
+                            OwnerReservationTab.CANCELLED -> "No cancelled reservations."
                         }
                     )
                 }
@@ -159,8 +165,10 @@ internal fun OwnerReservationsListView(
                 Text(
                     text = if (selectedTab == OwnerReservationTab.ACTIVE) {
                         "${reservations.size} active reservations"
-                    } else {
+                    } else if (selectedTab == OwnerReservationTab.PAST) {
                         "${reservations.size} past reservations"
+                    } else {
+                        "${reservations.size} cancelled reservations"
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -224,6 +232,7 @@ private fun OwnerReservationCard(
                 HorizontalDivider()
                 Text(
                     text = status,
+                    modifier = Modifier.testTag("ownerReservationStatus_${reservation.id}"),
                     color = if (status == "Cancelled" || status == "Rejected") {
                         MaterialTheme.colorScheme.error
                     } else {
@@ -231,6 +240,12 @@ private fun OwnerReservationCard(
                     },
                     fontWeight = FontWeight.Medium
                 )
+                if (reservation.isCancelled()) {
+                    Text("Cancelled by: ${reservation.cancellationActorLabel()}")
+                    reservation.cancelledAtMillis?.let { cancelledAtMillis ->
+                        Text("Cancellation date: ${dateFormat.format(Date(cancelledAtMillis))}")
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
