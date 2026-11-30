@@ -34,12 +34,14 @@ class LocalConverterTest {
     }
     // AI Citation [AI-24-Bhav]. Edmonton seasonal offsets and Tokyo picker round trips.
     // See Bhav's entry in the team AI Documentation.
+    // AI Citation [AI-26-Bhav]. Compare winter and summer before Alberta ended DST.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun edmontonFilterUsesTheSelectedDaysOffset() {
         val zone = TimeZone.getTimeZone("America/Edmonton")
         for ((picker, expected) in listOf(
-            "2027-01-10T00:00:00Z" to "2027-01-10T07:00:00Z",
-            "2027-07-10T00:00:00Z" to "2027-07-10T06:00:00Z"
+            "2021-01-10T00:00:00Z" to "2021-01-10T07:00:00Z",
+            "2021-07-10T00:00:00Z" to "2021-07-10T06:00:00Z"
         )) {
             assertEquals(Instant.parse(expected).toEpochMilli(),
                 localConverter.timezoneConvert(Instant.parse(picker).toEpochMilli(), zone))

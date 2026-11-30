@@ -22,7 +22,7 @@ class LotteryBookingPickerControllerTest {
     @Test
     fun repeatedMidnightUsesTheFirstInstantOfTheDay() {
         val havana = TimeZone.getTimeZone("America/Havana")
-        val november = ReservationBookingMonth(2027, Calendar.NOVEMBER)
+        val november = ReservationBookingMonth(2021, Calendar.NOVEMBER)
         val previousDay = utcMillis(Calendar.NOVEMBER, 6, 4)
         val firstMidnight = utcMillis(Calendar.NOVEMBER, 7, 4)
         val secondMidnight = utcMillis(Calendar.NOVEMBER, 7, 5)
@@ -52,7 +52,7 @@ class LotteryBookingPickerControllerTest {
     @Test
     fun aSkippedMidnightDoesNotShiftTheNextDayStart() {
         val havana = TimeZone.getTimeZone("America/Havana")
-        val march = ReservationBookingMonth(2027, Calendar.MARCH)
+        val march = ReservationBookingMonth(2021, Calendar.MARCH)
         val checkIn = utcMillis(Calendar.MARCH, 14, 5)
         val checkout = utcMillis(Calendar.MARCH, 15, 4)
         val availability = LotteryBookingAvailability(checkIn, checkout, emptyList())
@@ -68,10 +68,12 @@ class LotteryBookingPickerControllerTest {
         ))
     }
 
+    // AI Citation [AI-26-Bhav]. Both Havana midnight transitions occurred in 2021.
+    // See Bhav's entry in the team AI Documentation.
     private fun utcMillis(month: Int, day: Int, hour: Int): Long {
         return Calendar.getInstance(utc).apply {
             clear()
-            set(2027, month, day, hour, 0, 0)
+            set(2021, month, day, hour, 0, 0)
         }.timeInMillis
     }
 
