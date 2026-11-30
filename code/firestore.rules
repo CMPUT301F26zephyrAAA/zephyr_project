@@ -77,6 +77,7 @@ service cloud.firestore {
     match /campsite/{campsiteId} {
       allow read: if true;
       allow create: if verifiedAccount(request.resource.data.get('ownerID', '')) &&
+        !exists(/databases/$(database)/documents/campsite/$(campsiteId)/identity/registration) &&
         accountActive(request.resource.data.ownerID) &&
         ownerNotRevoked(request.resource.data.ownerID) &&
         request.resource.data.get('rating', []) == [] &&
@@ -89,6 +90,15 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));
       allow delete: if notificationAdmin();
+
+      // Issued numbers survive deletion of their parent so an old QR cannot open a new site.
+      match /identity/registration {
+        allow get: if request.auth != null;
+        allow create: if request.resource.data.keys().hasOnly(['issued']) &&
+          request.resource.data.issued == true &&
+          !exists(campsiteRecord(campsiteId)) &&
+          verifiedAccount(getAfter(campsiteRecord(campsiteId)).data.ownerID);
+      }
 
       match /ratings/{accountId} {
         allow read: if request.auth != null;

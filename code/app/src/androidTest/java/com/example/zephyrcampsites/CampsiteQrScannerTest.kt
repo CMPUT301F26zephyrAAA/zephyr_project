@@ -4,11 +4,16 @@ package com.example.zephyrcampsites
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +21,17 @@ import org.junit.Test
 class CampsiteQrScannerTest {
     @get:Rule
     val compose = createComposeRule()
+
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    @Test
+    fun generatedPromotionalCodeDecodesToTheOriginalCampsiteId() {
+        val id = 123456
+        val bitmap = QRCodeHandler().qRGenerate("campsite", id).asAndroidBitmap()
+        BarcodeScanning.getClient().use { reader ->
+            val codes = Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0)), 20, TimeUnit.SECONDS)
+            assertEquals(id, scannedCampsiteId(checkNotNull(codes.single().rawValue)))
+        }
+    }
 
     @Test
     fun deniedCameraShowsAnExplanationAndOffersPermissionAgain() {

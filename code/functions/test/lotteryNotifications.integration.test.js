@@ -383,6 +383,24 @@ const validBooking = {
   bookedPeriodEnd: Timestamp.fromMillis(2000),
 };
 
+test("deleting a campsite does not make its issued QR number reusable",
+    async () => {
+      const {owner} = accounts;
+      const path = "campsite/issued-" + suffix;
+      const marker = path + "/identity/registration";
+      const create = (path, data) => ({
+        update: {name: documents + "/" + path, fields: fields(data)},
+        currentDocument: {exists: false},
+      });
+      const site = create(path, {ownerID: owner.accountId});
+      const identity = create(marker, {issued: true});
+      assert.equal((await commit(owner, [site, identity])).status, 200);
+      await db.doc(path).delete();
+      assert.equal((await db.doc(marker).get()).exists, true);
+      assert.equal((await commit(owner, [site])).status, 403);
+      assert.equal((await db.doc(path).get()).exists, false);
+    });
+
 test("fresh profile reads and writes require ownership", async () => {
   const {admin, reviewer, outsider} = accounts;
   const profile = "accounts/" + reviewer.accountId;

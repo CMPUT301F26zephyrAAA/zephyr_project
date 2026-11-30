@@ -83,7 +83,6 @@ class CampsiteModel(
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit
     ) {
-        val nextId = (campsites.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 val compressedImages = withContext(Dispatchers.IO) {
@@ -103,9 +102,7 @@ class CampsiteModel(
                     "Images are too large for this campsite document."
                 }
 
-                val reference = connector.db.document(nextId.toString())
                 val campsiteData = mapOf(
-                    "id" to reference.id,
                     "ownerID" to ownerId,
                     "name" to name,
                     "location" to location,
@@ -129,7 +126,21 @@ class CampsiteModel(
                     }
                 )
 
-                reference.set(campsiteData)
+                // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+                // Keep issued numbers reserved even after an administrator removes the campsite.
+                firestore.runTransaction { transaction ->
+                    repeat(5) {
+                        val id = kotlin.random.Random.nextInt(1_000_000_000, Int.MAX_VALUE).toString()
+                        val site = connector.db.document(id)
+                        val issued = site.collection("identity").document("registration")
+                        if (!transaction.get(site).exists() && !transaction.get(issued).exists()) {
+                            transaction.set(site, campsiteData + ("id" to id))
+                            transaction.set(issued, mapOf("issued" to true))
+                            return@runTransaction
+                        }
+                    }
+                    error("Unable to allocate a campsite number. Try again.")
+                }
                     .addOnSuccessListener {
                         onSuccess()
                     }
