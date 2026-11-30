@@ -83,6 +83,7 @@ class AdminProfileViewTest {
             }, {})
         }
         compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
+        compose.onNodeWithText("Account ID: ${profile.id}", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Email: taylor@example.com").assertIsDisplayed()
         compose.onNodeWithText("Phone Number: 7805550100").assertIsDisplayed()
         compose.onNodeWithContentDescription("Default profile image").assertIsDisplayed()
@@ -199,6 +200,29 @@ class AdminProfileViewTest {
             assertEquals("Policy violation", model.removalReason)
             assertEquals(0, model.deletions)
         }
+    }
+
+    // AI Citation [AI-28-Bhav] (Bhav Saluja)
+    // OpenAI, Codex, 2026-11-30. Tested the Firebase account ID label.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    @Test
+    fun profileDetailsShowTheSelectedAccountId() {
+        val target = profile.copy(id = "auth_entrant_fixture")
+        val controller = AccountsController(FakeAccountsModel(listOf(target)))
+        compose.setContent {
+            AdminBrowseProfileView().AdminProfileDetailView(
+                account = admin,
+                targetAccount = target,
+                accountsController = controller,
+                onDeleteSuccess = {},
+                onBack = {},
+            )
+        }
+
+        compose.onNodeWithText("Account ID: auth_entrant_fixture")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Device ID", substring = true).assertDoesNotExist()
     }
 
     @Test
