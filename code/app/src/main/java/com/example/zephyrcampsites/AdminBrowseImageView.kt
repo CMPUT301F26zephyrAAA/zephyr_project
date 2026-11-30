@@ -79,7 +79,9 @@ fun AdminBrowseImageView(
                     path = path,
                     type = "profile",
                     isCompressed = compressed,
-                    uploadedAt = if (compressed) profile.imageUploadedAt else null,
+                    uploadedAt = profile.imageUploadedAt?.takeIf {
+                        compressed || profile.compressedImage.isBlank()
+                    },
                 )
             }
     }
