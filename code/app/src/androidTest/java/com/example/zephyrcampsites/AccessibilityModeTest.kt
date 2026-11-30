@@ -6,15 +6,24 @@ package com.example.zephyrcampsites
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -103,11 +112,7 @@ class AccessibilityModeTest {
     fun turningItOnRestylesImmediatelyAndTurningItOffRestoresTheDefaults() {
         val seen = mutableListOf<ThemeSeen>()
         showSettings(seen)
-        fun backButtonHeight(): Dp {
-            val bounds = composeTestRule.onNodeWithTag("SettingsBack").getUnclippedBoundsInRoot()
-            return bounds.bottom - bounds.top
-        }
-        val defaultHeight = backButtonHeight()
+        val defaultHeight = nodeHeight("SettingsBack")
         val defaults = composeTestRule.runOnIdle { seen.last() }
         assertFalse(defaults.mode)
         assertEquals(systemFontScale, defaults.fontScale, 0.001f)
@@ -129,14 +134,52 @@ class AccessibilityModeTest {
             ACCESSIBLE_LIGHT_COLORS.primary
         }
         assertEquals(expectedPrimary, accessible.primary)
-        assertTrue(backButtonHeight() > defaultHeight)
+        assertTrue(nodeHeight("SettingsBack") > defaultHeight)
         assertEquals(AccessibleStatusColors, accessible.statusColors)
         assertEquals(AccessibleComponentSizes.minTouchTarget, accessible.minTouchTarget)
 
         composeTestRule.onNodeWithTag("AccessibilityModeToggle").performClick()
 
         assertEquals(defaults, composeTestRule.runOnIdle { seen.last() })
-        assertEquals(defaultHeight, backButtonHeight())
+        assertEquals(defaultHeight, nodeHeight("SettingsBack"))
+    }
+
+    @Test
+    fun interactiveComponentsGrowImmediatelyWhenAccessibilityModeChanges() {
+        val accessibilityEnabled = mutableStateOf(false)
+        composeTestRule.setContent {
+            ZephyrCampsitesTheme(accessibilityMode = accessibilityEnabled.value) {
+                Column {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.testTag("AccessibleSizeButton")
+                    ) {
+                        Text("Action")
+                    }
+                    Box(Modifier.testTag("AccessibleSizeIcon")) { // Includes the space reserved around the icon.
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Filled.Add, contentDescription = "Add")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = "",
+                        onValueChange = {},
+                        label = { Text("Accessible input") },
+                        modifier = Modifier.testTag("AccessibleSizeInput")
+                    )
+                }
+            }
+        }
+
+        val defaultButtonHeight = nodeHeight("AccessibleSizeButton")
+        val defaultIconHeight = nodeHeight("AccessibleSizeIcon")
+        val defaultInputHeight = nodeHeight("AccessibleSizeInput")
+
+        composeTestRule.runOnIdle { accessibilityEnabled.value = true }
+
+        assertTrue(nodeHeight("AccessibleSizeButton") > defaultButtonHeight)
+        assertTrue(nodeHeight("AccessibleSizeIcon") > defaultIconHeight)
+        assertTrue(nodeHeight("AccessibleSizeInput") > defaultInputHeight)
     }
 
     @Test
@@ -237,6 +280,12 @@ class AccessibilityModeTest {
             }
         }
     }
+
+    /** Returns a node's layout height so accessibility sizing is checked at the rendered UI. */
+    private fun nodeHeight(tag: String): Dp = composeTestRule
+        .onNodeWithTag(tag)
+        .getUnclippedBoundsInRoot()
+        .let { bounds -> bounds.bottom - bounds.top }
 
     /** Records what the theme provides each time this screen is drawn. */
     @Composable
