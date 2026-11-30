@@ -8,6 +8,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.storage.StorageException
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -29,11 +31,91 @@ import org.junit.Test
 class ProfileImageStorageTest {
     private fun <T> await(task: Task<T>): T = Tasks.await(task, 20, TimeUnit.SECONDS)
 
+    private fun isolatedOptions(): FirebaseOptions = FirebaseOptions.Builder(FirebaseApp.getInstance().options)
+        .setApiKey("AIza" + UUID.randomUUID().toString().replace("-", "") + "000")
+        .build()
+
+    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    @Test
+    fun failedStorageDeletionSurvivesReloadForReplacementAndRemoval() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("notificationEmulator") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val options = isolatedOptions()
+        assertEquals("demo-zephyr-notifications", options.projectId)
+        val app = FirebaseApp.initializeApp(context, options, "owner-${UUID.randomUUID()}")
+        val other = FirebaseApp.initializeApp(context, isolatedOptions(), "other-${UUID.randomUUID()}")
+        val firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082) }
+        val storage = FirebaseStorage.getInstance(app).apply { useEmulator("127.0.0.1", 9199) }
+        val denied = FirebaseStorage.getInstance(other).apply { useEmulator("127.0.0.1", 9199) }
+        val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099) }
+        val model = AccountsModel(firestore, storage, auth)
+        val failedDelete = object : AccountsModel(firestore, storage, auth) {
+            override fun deleteProfileObject(path: String): Task<Void?> =
+                denied.reference.child(path).delete()
+        }
+        val photo = File.createTempFile("retry", ".png", context.cacheDir)
+        try {
+            val otherAuth = FirebaseAuth.getInstance(other).apply { useEmulator("127.0.0.1", 9099) }
+            await(otherAuth.signInAnonymously())
+            val ready = TaskCompletionSource<Account>()
+            model.getOrCreateAccount(ready::setResult, ready::setException)
+            val account = await(ready.task)
+            val profile = firestore.document("accounts/${account.id}")
+            fun reload(): Account {
+                val loaded = TaskCompletionSource<Account?>()
+                AccountsModel(firestore, storage, auth).getAccount(account.id, loaded::setResult, loaded::setException)
+                return checkNotNull(await(loaded.task))
+            }
+            fun save(source: AccountsModel, success: () -> Unit, error: (Exception) -> Unit) {
+                source.updateOwnProfileImage(context, account, Uri.fromFile(photo), success, error)
+            }
+            val bitmap = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+            photo.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            bitmap.recycle()
+            val added = TaskCompletionSource<Unit>()
+            save(model, { added.setResult(Unit) }, added::setException)
+            await(added.task)
+            for (replace in listOf(true, false)) {
+                val oldPath = account.imagePath
+                val old = storage.reference.child(oldPath)
+                val failed = TaskCompletionSource<Exception?>()
+                if (replace) {
+                    save(failedDelete, { failed.setResult(null) }, failed::setResult)
+                } else {
+                    failedDelete.removeOwnProfileImage(account, { failed.setResult(null) }, failed::setResult)
+                }
+                assertEquals(StorageException.ERROR_NOT_AUTHORIZED, (await(failed.task) as StorageException).errorCode)
+                val current = checkNotNull(await(profile.get(Source.SERVER)).getString("imagePath"))
+                assertTrue(if (replace) current.isNotBlank() && current != oldPath else current.isEmpty())
+                assertTrue(await(old.getBytes(150L * 1024)).isNotEmpty())
+                val reopened = reload()
+                assertEquals(oldPath, reopened.pendingImageDeletion)
+                val cleaned = TaskCompletionSource<Unit>()
+                model.retryProfileImageCleanup(reopened, { cleaned.setResult(Unit) }, cleaned::setException)
+                await(cleaned.task)
+                val missing = runCatching { await(old.metadata) }.exceptionOrNull()?.cause as StorageException
+                assertEquals(StorageException.ERROR_OBJECT_NOT_FOUND, missing.errorCode)
+                val persisted = await(profile.get(Source.SERVER))
+                assertTrue(!persisted.contains("pendingImageDeletion"))
+                assertEquals(current, persisted.getString("imagePath"))
+                if (replace) {
+                    val bytes = await(storage.reference.child(current).getBytes(150L * 1024))
+                    assertTrue(bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte())
+                }
+            }
+        } finally {
+            photo.delete()
+            await(firestore.terminate())
+            app.delete()
+            other.delete()
+        }
+    }
+
     @Test
     fun legacyImageSurvivesFailedReplacementAndRetrySavesOnlyOneObject() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("notificationEmulator") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val options = FirebaseApp.getInstance().options
+        val options = isolatedOptions()
         assertEquals("demo-zephyr-notifications", options.projectId)
         val app = FirebaseApp.initializeApp(context, options, "profile-${UUID.randomUUID()}")
         val firestore = FirebaseFirestore.getInstance(app)

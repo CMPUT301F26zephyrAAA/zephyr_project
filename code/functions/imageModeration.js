@@ -222,3 +222,5 @@ module.exports = (db, storageBucket = () => getStorage().bucket()) => ({
     return {};
   }),
 });
+
+module.exports.objectPath = objectPath;

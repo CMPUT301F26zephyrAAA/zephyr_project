@@ -10,6 +10,7 @@ const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
 const {notificationsEnabled} = require("./lotteryNotifications");
+const {objectPath} = require("./imageModeration");
 
 const MAX_REJECTION_REASON_LENGTH = 500;
 
@@ -1145,6 +1146,14 @@ module.exports = (db) => {
       }
       const profile = await transaction.get(accounts.doc(accountId));
       if (!profile.exists) return null;
+      // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+      // Finish retired JPEG cleanup before deleting the only record of its path.
+      const pending = profile.get("pendingImageDeletion");
+      if (pending) {
+        const bucket = getStorage().bucket();
+        const path = objectPath(pending, bucket.name, "profile_images/" + accountId);
+        await bucket.file(path).delete({ignoreNotFound: true});
+      }
       const [entries, bookings, ratings] = await Promise.all([
         transaction.get(waitlist.where("accountId", "==", accountId)),
         transaction.get(reservations.where("accountId", "==", accountId)),

@@ -48,8 +48,12 @@ service cloud.firestore {
         ((verifiedAccount(accountId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'email', 'phoneNumber', 'notificationsEnabled',
-              'imagePath', 'compressedImage', 'imageUploadedAt'
-            ])) ||
+              'imagePath', 'compressedImage', 'imageUploadedAt', 'pendingImageDeletion'
+            ]) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingImageDeletion']) ||
+            !('pendingImageDeletion' in request.resource.data) ||
+            (request.resource.data.pendingImageDeletion == resource.data.get('imagePath', '') &&
+              request.resource.data.pendingImageDeletion != request.resource.data.imagePath))) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'imagePath', 'compressedImage'
