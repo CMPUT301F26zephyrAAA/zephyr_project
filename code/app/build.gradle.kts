@@ -76,3 +76,45 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:13.5.4")
 
 }
+
+// Compose windows reset LocalDensity. Route app overlays through the wrappers that restore it.
+val verifyAccessibilityOverlays by tasks.registering {
+    val sources = fileTree("src/main") {
+        include("**/*.kt")
+    }
+    val appDirectory = projectDir
+    val wrapper = file("src/main/java/com/example/zephyrcampsites/AppTextOverlays.kt")
+    inputs.files(sources)
+
+    doLast {
+        val overlayNames = "AlertDialog|DatePickerDialog|Dialog|DropdownMenu|ExposedDropdownMenu"
+        val aliasImport = Regex(
+            """(?m)^\s*import\s+androidx\.compose\.[\w.]+\.($overlayNames)\s+as\s+(\w+)\s*$"""
+        )
+        val directCall = Regex("""\b($overlayNames)\s*\(""")
+        val violations = sources.files.sortedBy { it.path }.flatMap { source ->
+            if (source == wrapper) {
+                return@flatMap emptyList()
+            }
+            val code = source.readText().replace(Regex("""(?m)^\s*//[^\r\n]*""")) { match ->
+                match.value.map { if (it == '\r' || it == '\n') it else ' ' }.joinToString("")
+            }
+            val calls = directCall.findAll(code).toList() + aliasImport.findAll(code).flatMap { alias ->
+                val name = Regex.escape(alias.groupValues[2])
+                Regex("""\b$name\s*\(""").findAll(code)
+            }.toList()
+            calls.map { call ->
+                val line = code.take(call.range.first).count { it == '\n' } + 1
+                "${source.relativeTo(appDirectory)}:$line"
+            }
+        }
+        check(violations.isEmpty()) {
+            "Use the App overlay wrappers to keep Accessibility Mode text scaling:\n" +
+                violations.joinToString("\n")
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifyAccessibilityOverlays)
+}
