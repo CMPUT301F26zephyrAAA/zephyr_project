@@ -93,13 +93,13 @@ class AdminRemovalNavigationTest {
             }
             compose.onNodeWithTag("AdminCampsiteList").performScrollToNode(hasTestTag(card))
             compose.onNodeWithTag(card).performClick()
-            compose.onNodeWithTag("DetailsBack").performScrollTo().performClick()
+            compose.onNodeWithTag("DetailsBack").performClick()
             compose.onNodeWithTag("AdminCampsiteList").performScrollToNode(hasTestTag(card))
             compose.onNodeWithTag(card).performClick()
-            compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+            compose.onNodeWithTag("RemoveCampsite").performClick()
             compose.onNodeWithText("CANCEL").performClick()
             assertTrue(await(site.get(Source.SERVER)).exists())
-            compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+            compose.onNodeWithTag("RemoveCampsite").performClick()
             compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
             compose.waitUntil(30_000) {
                 compose.onAllNodes(hasTestTag("AdminCampsiteList")).fetchSemanticsNodes().isNotEmpty()
