@@ -235,6 +235,35 @@ test("campsite edits are checked and lock at registration", async () => {
   assert.equal(f.rows["lottery/shared"].lotteryName, "Renamed");
 });
 
+test("the app writer increases capacity during registration only", async () => {
+  const f = fixture();
+  const limited = {...settings, waitlistCapacity: 5};
+  await f.saveLotterySettings(request("owner", limited));
+  const saved = f.rows["lottery/shared"];
+  saved.entrantCount = 3;
+  const edit = (fields) => f.saveLotterySettings(request("owner", {
+    ...limited, create: false, ...fields,
+  }));
+  await assert.rejects(edit({waitlistCapacity: 0}),
+      {code: "invalid-argument"});
+  await assert.rejects(edit({waitlistCapacity: 2}),
+      {code: "failed-precondition"});
+  await edit({waitlistCapacity: 3});
+  await edit({waitlistCapacity: null});
+  await edit({waitlistCapacity: 5});
+  f.rows["lottery/shared"].registrationStart = day(1);
+  const opened = (waitlistCapacity) => edit({
+    registrationStart: day(1), waitlistCapacity,
+  });
+  await assert.rejects(opened(4), {code: "failed-precondition"});
+  await assert.rejects(opened(null), {code: "failed-precondition"});
+  await opened(6);
+  assert.equal(f.rows["lottery/shared"].waitlistCapacity, 6);
+  assert.equal(f.rows["lottery/shared"].entrantCount, 3);
+  f.rows["lottery/shared"].waitlistCapacity = null;
+  await assert.rejects(opened(6), {code: "failed-precondition"});
+});
+
 test("availability requires a winner, linked site, and dates", async () => {
   const f = fixture();
   await draw(f);

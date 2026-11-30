@@ -8,6 +8,7 @@
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {validateCapacity} = require("./lotteryValidation");
 const {FieldValue} = require("firebase-admin/firestore");
 
 /**
@@ -107,16 +108,7 @@ module.exports = (db) => {
           "Number of winners must be positive.",
       );
     }
-    if (
-      values.waitlistCapacity !== null &&
-      (!Number.isInteger(values.waitlistCapacity) ||
-        values.waitlistCapacity <= 0)
-    ) {
-      throw new HttpsError(
-          "invalid-argument",
-          "Waitlist capacity must be positive.",
-      );
-    }
+    validateCapacity(values.waitlistCapacity);
     return values;
   }
 
@@ -306,31 +298,9 @@ module.exports = (db) => {
         );
       }
 
-      // Same capacity rules as LotteryCapacityValidator in the app.
-      const oldCapacity = lottery.get("waitlistCapacity") ?? null;
-      const newCapacity = values.waitlistCapacity;
-      if (newCapacity !== oldCapacity) {
-        if (
-          newCapacity !== null &&
-          newCapacity < (lottery.get("entrantCount") ?? 0)
-        ) {
-          throw new HttpsError(
-              "failed-precondition",
-              "Capacity cannot be less than the current entrant count.",
-          );
-        }
-        if (
-          started &&
-          (newCapacity === null ||
-            oldCapacity === null ||
-            newCapacity <= oldCapacity)
-        ) {
-          throw new HttpsError(
-              "failed-precondition",
-              "Capacity can only be increased after registration starts.",
-          );
-        }
-      }
+      validateCapacity(values.waitlistCapacity,
+          lottery.get("waitlistCapacity") ?? null,
+          lottery.get("entrantCount") ?? 0, started);
 
       await requireNoOverlap(
           transaction,
