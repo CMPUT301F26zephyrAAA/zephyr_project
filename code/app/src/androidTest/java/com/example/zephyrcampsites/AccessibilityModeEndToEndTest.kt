@@ -82,32 +82,57 @@ class AccessibilityModeEndToEndTest {
 
     // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings test. See the AI Documentation.
     @Test
-    fun administratorUsesSettingsAndKeepsTheChoiceAcrossRoles() {
+    fun administratorUsesSettingsAndAllRolesShareTheChoice() {
         startPhase("admin") { grantAdminClaim() }
 
-        // An administrator reaches Settings from their own profile.
+        // An administrator reaches Settings from their own profile and can switch it both ways.
         openSettings("Admin")
-        toggle().assertIsOff()
-        toggle().performClick()
-        state().assertTextEquals("On")
-        toggle().performClick()
-        state().assertTextEquals("Off")
-        toggle().performClick()
-        state().assertTextEquals("On")
+        expectMode(on = false)
+        setMode(on = true)
+        setMode(on = false)
+        setMode(on = true)
 
-        // Switching to Entrant keeps the administrator's choice.
+        // The administrator's choice is what the entrant and owner see.
         switchRoleFromSettings("Entrant")
         openSettingsFromMenu()
-        toggle().assertIsOn()
-        state().assertTextEquals("On")
+        expectMode(on = true)
+        switchRoleFromSettings("Owner")
+        openSettingsFromMenu()
+        expectMode(on = true)
 
-        // A change made as Entrant is what the administrator sees after switching back.
-        toggle().performClick()
-        state().assertTextEquals("Off")
+        // A change made as Owner is what the administrator and entrant see.
+        setMode(on = false)
         switchRoleFromSettings("Admin")
         openSettingsFromMenu()
-        toggle().assertIsOff()
-        state().assertTextEquals("Off")
+        expectMode(on = false)
+        switchRoleFromSettings("Entrant")
+        openSettingsFromMenu()
+        expectMode(on = false)
+    }
+
+    /**
+     * Switches Accessibility Mode and checks the notification preference did not change.
+     *
+     * @param on Whether Accessibility Mode should end up on.
+     */
+    private fun setMode(on: Boolean) {
+        toggle().performClick()
+        expectMode(on)
+        assertNotificationsUnchanged()
+    }
+
+    /**
+     * Checks the toggle and its On or Off label.
+     *
+     * @param on Whether Accessibility Mode should be on.
+     */
+    private fun expectMode(on: Boolean) {
+        if (on) {
+            toggle().assertIsOn()
+        } else {
+            toggle().assertIsOff()
+        }
+        state().assertTextEquals(if (on) "On" else "Off")
     }
 
     /**

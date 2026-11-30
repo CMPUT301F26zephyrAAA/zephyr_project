@@ -44,5 +44,5 @@ run_phase first firstLaunchIsOffAndAnEntrantTurnsItOn
 run_phase later laterLaunchKeepsItOnForAnOwnerWhoTurnsItOff
 # The same installation, now given the administrator claim, in another new process.
 "$ADB" shell am force-stop "$APP"
-run_phase admin administratorUsesSettingsAndKeepsTheChoiceAcrossRoles
+run_phase admin administratorUsesSettingsAndAllRolesShareTheChoice
 echo "All accessibility phases passed."
