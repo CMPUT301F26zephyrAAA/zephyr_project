@@ -32,6 +32,7 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.UUID
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,7 +56,8 @@ class ReservationConfirmationNavigationTest {
         assumeTrue(arguments.getString("reservationConfirmationEmulator") == "true")
         val portOffset = arguments.getString("reservationConfirmationPortOffset")?.toIntOrNull() ?: 0
         val app = FirebaseApp.getInstance()
-        assertEquals("demo-zephyr-booking", app.options.projectId)
+        val projectId = requireNotNull(app.options.projectId)
+        require(projectId == "demo-zephyr-booking" || projectId == "demo-zephyr-notifications")
         val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099 + portOffset) }
         val firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082 + portOffset) }
         FirebaseFunctions.getInstance(app).useEmulator("127.0.0.1", 5001 + portOffset)
@@ -69,7 +71,8 @@ class ReservationConfirmationNavigationTest {
         val checkIn = nextMonthDay(2)
         val checkout = nextMonthDay(4)
         val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
-        for (enabled in listOf(true, false)) {
+        val preference = arguments.getString("confirmationNotifications")?.toBooleanStrict()
+        for (enabled in preference?.let { listOf(it) } ?: listOf(true, false)) {
             auth.signOut()
             val user = checkNotNull(await(auth.signInAnonymously()).user)
             val entrant = Account("auth_${user.uid}", notificationsEnabled = enabled)
@@ -100,17 +103,23 @@ class ReservationConfirmationNavigationTest {
             val result = firestore.document("lotteryDrawResults/${lottery.id}")
             val entry = firestore.document("waitingList/${lottery.id}_${entrant.id}")
             val fixtures = listOf(profile, site, draw, result, entry)
-            await(firestore.batch()
-                .set(profile, entrant)
-                .set(site, campsite)
-                .set(draw, lottery)
-                .set(result, mapOf("winnerIds" to listOf(entrant.id)))
-                .set(entry, mapOf(
-                    "accountId" to entrant.id,
-                    "lotteryId" to lottery.id,
-                    "drawStatus" to "WINNER"
-                ))
-                .commit())
+            fun seed(path: String, data: Map<String, Any>) {
+                val fields = JSONObject()
+                data.forEach { (key, value) -> fields.put(key, firestoreFixtureValue(value)) }
+                localFixtureRequest(projectId, portOffset, "PATCH", path, JSONObject().put("fields", fields))
+            }
+            // AI Citation [AI-22-Bhav]. Only server-owned draw fixtures use the local seed writer.
+            // See the team AI Documentation Google Doc.
+            await(profile.set(mapOf("id" to entrant.id, "userType" to listOf("entrant", "owner"),
+                "notificationsEnabled" to enabled)))
+            await(site.set(campsite))
+            seed(draw.path, mapOf("id" to lottery.id, "lotteryName" to lottery.lotteryName,
+                "campsiteId" to campsite.id, "campsiteIds" to lottery.campsiteIds,
+                "registrationStart" to lottery.registrationStart, "registrationEnd" to lottery.registrationEnd,
+                "bookingStart" to lottery.bookingStart, "bookingEnd" to lottery.bookingEnd,
+                "drawCompleted" to true, "drawStatus" to "COMPLETED"))
+            seed(result.path, mapOf("winnerIds" to listOf(entrant.id)))
+            seed(entry.path, mapOf("accountId" to entrant.id, "lotteryId" to lottery.id, "drawStatus" to "WINNER"))
 
             try {
                 val scenario = if (enabled) {
@@ -195,10 +204,9 @@ class ReservationConfirmationNavigationTest {
             } finally {
                 val reservations = await(firestore.collection("reservation")
                     .whereEqualTo("accountId", entrant.id).get(Source.SERVER))
-                await(firestore.batch().apply {
-                    fixtures.forEach { delete(it) }
-                    reservations.documents.forEach { delete(it.reference) }
-                }.commit())
+                (fixtures + reservations.documents.map { it.reference }).forEach {
+                    localFixtureRequest(projectId, portOffset, "DELETE", it.path)
+                }
                 await(user.delete())
                 auth.signOut()
             }
@@ -227,13 +235,13 @@ class ReservationConfirmationNavigationTest {
 
     private fun waitForText(text: String) {
         compose.waitUntil(20_000) {
-            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText(text)).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
     }
 
     private fun waitForTag(tag: String) {
         compose.waitUntil(20_000) {
-            compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
     }
 

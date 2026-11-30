@@ -1,7 +1,6 @@
 // Displays the entrant campsite list and its filters.
 package com.example.zephyrcampsites
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,18 +46,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.text.isDigitsOnly
 import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
-import coil.annotation.ExperimentalCoilApi
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest.Builder
 import com.google.android.gms.location.FusedLocationProviderClient
 import java.util.Date
 
@@ -65,16 +63,10 @@ import java.util.Date
  *
  * @property currentUserFilters Holds user filtering, if they choose to filter list of campsites.
  */
-class CampsiteSummaryView : ViewObserver<CampsiteModel> {
+class CampsiteSummaryView {
     var currentUserFilters = UserFilter("", null, Int.MAX_VALUE, null, null, 1) // Holds user filters that they have set, in (Search string, device location, distance limit, start date, end date, # of guests)
+    // AI Citation [AI-22-Bhav]. Browse results and availability. See the team AI Documentation Google Doc.
     private val userFilterManager = UserFilterManager()
-
-    /**
-     * Update function for MVC? But doesn't seem to be needed because of how Jetpack Compose works.
-     */
-    override fun update(model: CampsiteModel) {
-        // ?
-    }
 
     /**
      * Displaying the summary of a list of campsites.
@@ -93,11 +85,12 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
         openDetail: (Int) -> Unit,
         searchHandler: (UserFilter) -> List<Campsite>,
         filterPage: () -> Unit,
-        imageLoader: (Int) -> String,
+        imageLoader: (String, (String?) -> Unit) -> Unit,
         locationClient: FusedLocationProviderClient,
         showOwnerView: Boolean = false,
         onViewChanged: ((Boolean) -> Unit)?,
-        onViewAllLotteries: (() -> Unit)? = null
+        onViewAllLotteries: (() -> Unit)? = null,
+        loadOccupied: (suspend (Long, Long) -> Set<String>)? = null
 
 
     ) {
@@ -109,7 +102,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
 
         val focusManager = LocalFocusManager.current
 
-        var errorState by remember { mutableStateOf(false) }
+
 
 
         Column(modifier = Modifier
@@ -150,6 +143,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
             if (filterOpen) {
                 userFilterManager.FilterSetter(
                     locationClient = locationClient,
+                    modifier = Modifier.weight(1f, fill = false),
                     clearFilter = {
                         searchString.clearText()
                         currentUserFilters.searchString = ""
@@ -161,12 +155,49 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                     })
             }
             Spacer(modifier = Modifier.size(30.dp))
-            var displayList: List<Campsite> = listOf()
-            try {
-                displayList = searchHandler(currentUserFilters)
-            } catch (_: java.lang.IllegalStateException) {
-                errorState = true
+            val results = try {
+                searchHandler(currentUserFilters)
+            } catch (_: IllegalStateException) {
+                null
             }
+            val start = currentUserFilters.startDate?.time
+            val end = currentUserFilters.endDate?.time
+            val checkBookings = loadOccupied != null && start != null && end != null
+            var occupied by remember(start, end) { mutableStateOf<Set<String>?>(null) }
+            var lookupFailed by remember(start, end) { mutableStateOf(false) }
+            LaunchedEffect(start, end) {
+                if (loadOccupied != null && start != null && end != null) {
+                    val checkout = if (end > start) end else java.util.Calendar.getInstance().apply {
+                        timeInMillis = start
+                        add(java.util.Calendar.DAY_OF_MONTH, 1)
+                    }.timeInMillis
+                    while (true) {
+                        try {
+                            occupied = loadOccupied(start, checkout)
+                            lookupFailed = false
+                        } catch (exception: kotlinx.coroutines.CancellationException) {
+                            throw exception
+                        } catch (_: Exception) {
+                            occupied = null
+                            lookupFailed = true
+                        }
+                        kotlinx.coroutines.delay(30_000)
+                    }
+                }
+            }
+            val displayList = if (checkBookings && occupied == null) emptyList() else
+                results.orEmpty().filter { it.id !in occupied.orEmpty() }
+            Text(
+                text = when {
+                    results == null -> "Unable to load campsites."
+                    lookupFailed -> "Unable to check availability."
+                    checkBookings && occupied == null -> "Checking availability…"
+                    displayList.isEmpty() -> "0 campsites found. Try adjusting your search or filters."
+                    displayList.size == 1 -> "1 campsite found"
+                    else -> "${displayList.size} campsites found"
+                },
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,7 +207,10 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         CampsiteRow(
                             item = campsite,
-                            onClick = { id -> openDetail(id) },
+                            onClick = { id ->
+                                focusManager.clearFocus()
+                                openDetail(id)
+                            },
                             imageGrabber = imageLoader
                         )
                     }
@@ -224,16 +258,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                 }
             }
         }
-        if (errorState) {
-            ErrorDialog(
-                title = "Failed to load campsites!",
-                text = "Fail to acquire list of campsites. Please check your connection and try again later.",
-                dismiss = {
-                    println("dismissed")
-                    errorState = false
-                }
-            )
-        }
+
     }
 
     /**
@@ -243,39 +268,33 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
      * @param item Campsite to display
      * @param onClick Function passed in to trigger when row is clicked
      */
-    @OptIn(ExperimentalCoilApi::class) // For image loader
     @Composable
-    private fun CampsiteRow(item: Campsite, onClick: (Int) -> Unit, imageGrabber: (Int) -> String) {
+    private fun CampsiteRow(item: Campsite, onClick: (Int) -> Unit, imageGrabber: (String, (String?) -> Unit) -> Unit) {
+        val id = item.id.toIntOrNull()?.takeIf { it > 0 && it.toString() == item.id }
         ElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 40.dp, vertical = 16.dp)
                 .testTag("CampsiteRow${item.id}")
-                .clickable { onClick(item.id.toInt()) },
+                .clickable(enabled = id != null) { id?.let(onClick) },
             elevation = CardDefaults.cardElevation(
                 defaultElevation = 5.dp
             )
         ) {
-            // For loading campsite main image
-            // TODO: set up cloud firebase storage. do not use rn
-            if (item.imagePath != "") {
-                Row() {
-                    Image(
-                        painter = rememberAsyncImagePainter(
-                            Builder(LocalContext.current).data(
-                            data = imageGrabber(item.id.toInt())
-                        ).apply(block = { crossfade(false) }).build()
-                        ),
-                        contentDescription = "Campsite ${item.id} main image",
-                        contentScale = ContentScale.Crop
-                    )
-                }
+            val compressed = item.compressedImages.firstOrNull { it.isNotBlank() }
+            val path = item.imagePath.ifBlank { item.promoImagePaths.firstOrNull { it.isNotBlank() }.orEmpty() }
+            val thumbnail = Modifier.fillMaxWidth().height(112.dp)
+            if (compressed != null) {
+                AdminCompressedImage(compressed, thumbnail, ContentScale.Crop)
+            } else if (path.isNotBlank()) {
+                StorageImage(path, imageGrabber, thumbnail, ContentScale.Crop)
             }
             Row() {
                 Column(modifier = Modifier.fillMaxSize().padding(vertical = 20.dp, horizontal = 15.dp)) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = item.name,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
@@ -285,16 +304,14 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "\uD83D\uDCCD ${item.location}",
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
                     Spacer(modifier = Modifier.size(20.dp))
-                    val ratingText : String = if (item.rating == mutableListOf<Int>()) {
-                        "⭐ Rating: N/A"
-                    } else {
-                        "⭐ Rating: ${"%.2f".format(item.rating.average())}"
-                    }
+                    val average = item.averageRating ?: item.rating.takeIf { it.isNotEmpty() }?.average()
+                    val ratingText = average?.let { "⭐ Rating: ${"%.2f".format(it)}" } ?: "No ratings yet"
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "\uD83D\uDC65 Max Occupancy: ${item.maxOccupancy}",
@@ -310,8 +327,9 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
                     }
                     Spacer(modifier = Modifier.size(30.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        Button(onClick = { onClick(item.id.toInt()) }, modifier = Modifier.testTag("CampsiteDetails${item.id}")) {
-                            Text("View Details")
+                        Button(onClick = { id?.let(onClick) }, enabled = id != null,
+                            modifier = Modifier.testTag("CampsiteDetails${item.id}")) {
+                            Text(if (id == null) "Details unavailable" else "View Details")
                         }
                     }
                 }

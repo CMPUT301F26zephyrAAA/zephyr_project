@@ -51,8 +51,8 @@ class ProfileImageControllerTest {
             if (error != null) {
                 onError(error)
             } else {
-                account.compressedImage = "new-compressed-image"
-                account.imagePath = ""
+                account.compressedImage = ""
+                account.imagePath = "profile_images/${account.id}/new.jpg"
                 onSuccess()
             }
         }
@@ -108,12 +108,8 @@ class ProfileImageControllerTest {
         assertEquals(1, model.updateCalls)
         assertNotNull(result)
 
-        assertEquals(
-            "new-compressed-image",
-            result?.compressedImage
-        )
-
-        assertEquals("", result?.imagePath)
+        assertEquals("profile_images/$accountId/new.jpg", result?.imagePath)
+        assertEquals("", result?.compressedImage)
         assertEquals("", account.compressedImage)
     }
 
@@ -137,10 +133,8 @@ class ProfileImageControllerTest {
 
         assertEquals(1, model.updateCalls)
 
-        assertEquals(
-            "new-compressed-image",
-            result?.compressedImage
-        )
+        assertEquals("profile_images/$accountId/new.jpg", result?.imagePath)
+        assertEquals("", result?.compressedImage)
 
         assertEquals(
             "old-image",

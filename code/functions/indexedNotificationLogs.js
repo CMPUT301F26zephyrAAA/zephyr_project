@@ -84,7 +84,8 @@ async function syncSource(db, ref) {
     ]);
     let next = indexRows(source);
     if (ref.parent.id === "reservationNotificationLogs" &&
-        source.get("status") === "device-unverified") {
+        source.get("status") === "device-unverified" &&
+        source.get("type") !== "reservation_cancellation") {
       const inbox = await transaction.get(db.collection("lotteryNotifications")
           .doc("reservation-confirmed-" + ref.id));
       if (inbox.get("type") === "reservation_confirmation" &&
@@ -192,7 +193,9 @@ function indexedNotificationHandlers(db) {
       return {
         path: row.sourcePath, senderAccountId: row.senderAccountId,
         recipientAccountId: recipient, sentAtMillis: row.sentAt.toMillis(),
-        delivery: row.delivery, channel: SOURCES[row.sourcePath.split("/")[0]],
+        delivery: row.delivery,
+        channel: data.type === "reservation_cancellation" ?
+          "Reservation cancellation" : SOURCES[row.sourcePath.split("/")[0]],
         recipientName: storedName && storedName !== "Unnamed entrant" ?
           storedName : null,
         message: data.message ?? null,

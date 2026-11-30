@@ -81,6 +81,7 @@ class AccountsView {
         onDelete: () -> Unit,
         onImageSelected: (Uri) -> Unit = {},
         onRemoveImage: () -> Unit = {},
+        onRetryCleanup: () -> Unit = {},
         isImageUpdating: Boolean = false,
         imageError: String = "",
         canManageImage: Boolean = false
@@ -114,6 +115,8 @@ class AccountsView {
                 onSelectImage = {
                     imagePicker.launch("image/*")
                 },
+                pendingCleanup = account.pendingImageDeletion.isNotBlank(),
+                onRetryCleanup = onRetryCleanup,
                 onRemoveImage = onRemoveImage
             )
             Text(
@@ -198,6 +201,8 @@ class AccountsView {
         imageError: String,
         canManageImage: Boolean,
         onSelectImage: () -> Unit,
+        pendingCleanup: Boolean,
+        onRetryCleanup: () -> Unit,
         onRemoveImage: () -> Unit
     ) {
         val hasProfileImage =
@@ -301,7 +306,11 @@ class AccountsView {
                 )
             }
 
-            if (canManageImage) {
+            if (canManageImage && pendingCleanup) {
+                OutlinedButton(onClick = onRetryCleanup, enabled = !isImageUpdating) {
+                    Text("Retry previous photo cleanup")
+                }
+            } else if (canManageImage) {
                 OutlinedButton(
                     onClick = onSelectImage,
                     enabled = !isImageUpdating,

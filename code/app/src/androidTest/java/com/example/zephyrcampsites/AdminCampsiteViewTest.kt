@@ -64,11 +64,13 @@ class AdminCampsiteViewTest {
                 { _, result -> result(null) },
                 { selected = it },
                 {},
+                ownerNames = mapOf("owner" to "Sam Rivera"),
             )
         }
         compose.onNodeWithText("Pine Lake").assertIsDisplayed()
         compose.onNodeWithText("Location: Jasper").assertIsDisplayed()
-        compose.onNodeWithText("Owner: owner").assertIsDisplayed()
+        compose.onNodeWithText("Owner: Sam Rivera").assertIsDisplayed()
+        compose.onNodeWithText("Owner: owner").assertDoesNotExist()
         compose.onNodeWithText("Maximum occupancy: 4").assertIsDisplayed()
         compose.onNodeWithText("Rating: Not rated").assertIsDisplayed()
         compose.onNodeWithTag("AdminCampsite_1").performClick()
@@ -125,11 +127,11 @@ class AdminCampsiteViewTest {
                     showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
         compose.onNodeWithText("CANCEL").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(1, requests) }
     }
@@ -180,7 +182,7 @@ class AdminCampsiteViewTest {
                     showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.onNodeWithText("Removal failed.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("RemoveCampsite").assertIsEnabled()

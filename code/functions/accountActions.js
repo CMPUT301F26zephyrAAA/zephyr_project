@@ -10,6 +10,7 @@ const {getStorage} = require("firebase-admin/storage");
 const logger = require("firebase-functions/logger");
 const {usesLotteryOffer} = require("./sharedLotteries");
 const {notificationsEnabled} = require("./lotteryNotifications");
+const {objectPath} = require("./imageModeration");
 
 const MAX_REJECTION_REASON_LENGTH = 500;
 
@@ -271,6 +272,131 @@ module.exports = (db) => {
     return {};
   });
 
+  // OpenAI Codex, US 03.01.01 campsite removal, 2026-11-29.
+  /** Removes a campsite, updates its lotteries, and sends notices. */
+  const removeRegisteredCampsite = authenticated(async (data, auth) => {
+    const campsiteId = id(data.campsiteId);
+    await db.runTransaction(async (transaction) => {
+      // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+      if (!await hasAdminAccess(db, auth, transaction)) {
+        throw new HttpsError("permission-denied",
+            "Administrator access required.");
+      }
+      const site = await transaction.get(campsites.doc(campsiteId));
+      if (!site.exists) return;
+
+      const [primary, linked, bookings] = await Promise.all([
+        transaction.get(lotteries.where("campsiteId", "==", campsiteId)),
+        transaction.get(lotteries.where(
+            "campsiteIds", "array-contains", campsiteId,
+        )),
+        transaction.get(reservations.where("campsiteId", "==", campsiteId)),
+      ]);
+      const affected = new Map([...primary.docs, ...linked.docs]
+          .map((lottery) => [lottery.id, lottery]));
+      const now = Date.now();
+      const recipients = new Set([site.get("ownerID")]);
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
+      for (const booking of bookings.docs) {
+        const status = reservationStatus(
+            booking.get("status"), booking.get("cancelled"),
+        );
+        if (booking.get("rejectedByOwner") === true ||
+            status === "cancelled" || status === "rejected") continue;
+        const checkout = booking.get("bookedPeriodEnd")?.toMillis?.();
+        if (!Number.isFinite(checkout)) {
+          throw new HttpsError("failed-precondition",
+              "A reservation has no valid checkout. Review it before removal.");
+        }
+        if (checkout > now) {
+          throw new HttpsError("failed-precondition",
+              "This campsite has a current or future reservation. " +
+              "Resolve it or wait for checkout before removing the campsite.");
+        }
+      }
+      const operations = await Promise.all([...affected.values()].map(
+          async (lottery) => {
+            const ids = lottery.get("campsiteIds");
+            const remaining = Array.isArray(ids) ?
+              ids.filter((siteId) => siteId !== campsiteId) : [];
+            const active = lottery.get("drawStatus") !== "CANCELLED" &&
+              (lottery.get("bookingEnd") ??
+                lottery.get("registrationEnd") ?? Infinity) > now;
+            const [entries, result] = active || !remaining.length ?
+              await Promise.all([
+                transaction.get(waitlist.where("lotteryId", "==", lottery.id)),
+                transaction.get(results.doc(lottery.id)),
+              ]) : [{docs: []}, null];
+            if (active) {
+              const idsFromResult = (field) => {
+                const ids = result?.get(field);
+                return Array.isArray(ids) ? ids : [];
+              };
+              const declined = new Set(idsFromResult("declinedIds"));
+              const entrants = [
+                ...entries.docs.filter((entry) =>
+                  entry.get("drawStatus") !== "DECLINED",
+                ).map((entry) => entry.get("accountId")),
+                ...idsFromResult("winnerIds"),
+                ...idsFromResult("backupIds"),
+              ];
+              for (const entrant of entrants) {
+                if (!declined.has(entrant)) recipients.add(entrant);
+              }
+            }
+            return {lottery, remaining, entries: entries.docs, result};
+          },
+      ));
+      const refs = [...recipients].filter((recipient) =>
+        typeof recipient === "string" && /^[^/]{1,128}$/.test(recipient) &&
+        !/^(__.*__|\.{1,2})$/.test(recipient),
+      ).map((recipient) => accounts.doc(recipient));
+      const profiles = refs.length ?
+        (await transaction.getAll(...refs)).filter((profile) =>
+          profile.exists && profile.get("deletionPending") !== true,
+        ) : [];
+      const timestamp = FieldValue.serverTimestamp();
+      for (const {lottery, remaining, entries, result} of operations) {
+        if (remaining.length) {
+          transaction.update(lottery.ref, {
+            campsiteId: remaining[0],
+            campsiteIds: remaining,
+            availabilityUpdatedAt: timestamp,
+          });
+        } else {
+          for (const entry of entries) transaction.delete(entry.ref);
+          if (result?.exists) transaction.delete(result.ref);
+          transaction.delete(lottery.ref);
+        }
+      }
+      const name = site.get("name");
+      const siteName = typeof name === "string" && name.trim() ?
+        name.trim().slice(0, 100) : "Campsite";
+      for (let offset = 0; offset < profiles.length; offset += 100) {
+        const group = profiles.slice(offset, offset + 100);
+        transaction.create(notifications.doc(), {
+          lotteryId: "",
+          lotteryName: siteName,
+          campsiteId,
+          senderAccountId: "auth_" + auth.uid,
+          message: siteName + " was removed by an administrator. " +
+            "Registration and booking are closed for this campsite. " +
+            "Any shared lottery continues for its remaining campsites.",
+          allEntrants: false,
+          intendedRecipientIds: group.map((profile) => profile.id),
+          deliveredRecipientIds: group.filter(notificationsEnabled)
+              .map((profile) => profile.id),
+          sentAt: timestamp,
+        });
+      }
+      // Preserve QR numbers for sites created before registration markers.
+      transaction.set(site.ref.collection("identity").doc("registration"),
+          {issued: true});
+      transaction.delete(site.ref);
+    });
+    return {};
+  });
+
   /** Returns the public label used on campsite detail screens. */
   const getAccountDisplayName = authenticated(async (data) => {
     const site = await campsites.doc(id(data.campsiteId)).get();
@@ -495,6 +621,9 @@ module.exports = (db) => {
         );
       }
 
+      const campsite = await transaction.get(campsites.doc(campsiteId));
+      const campsiteName = booking.get("campsiteName") ||
+        campsite.get("name") || "your campsite";
       const affectedLotteries = await availabilityLotteries(
           transaction, campsiteId,
       );
@@ -517,6 +646,24 @@ module.exports = (db) => {
           availabilityUpdatedAt: FieldValue.serverTimestamp(),
         });
       }
+      // AI Citation [AI-21-Bhav]
+      // OpenAI, Codex, 2026-11-29. Logs each entrant cancellation once.
+      // See Bhav's entry in the team AI Documentation Google Doc.
+      const enabled = notificationsEnabled(account);
+      const log = db.collection("reservationNotificationLogs")
+          .doc("reservation-cancelled-" + reservationId);
+      transaction.create(log, {
+        type: "reservation_cancellation",
+        reservationId,
+        campsiteId,
+        senderAccountId: "system",
+        recipientAccountId: accountId,
+        message: `Your reservation at ${campsiteName} has been cancelled.`,
+        sentAt: cancelledAt,
+        status: enabled ? "device-unverified" : "suppressed",
+        failureReason: enabled ? "Device delivery is unverified." :
+          "Recipient disabled notifications.",
+      });
       return {cancelledAtMillis: cancelledAt.toMillis()};
     });
   });
@@ -1010,6 +1157,16 @@ module.exports = (db) => {
       }
       const profile = await transaction.get(accounts.doc(accountId));
       if (!profile.exists) return null;
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
+      // Keep the cleanup path until Storage has removed the retired JPEG.
+      const pending = profile.get("pendingImageDeletion");
+      if (pending) {
+        const bucket = getStorage().bucket();
+        const path = objectPath(
+            pending, bucket.name, "profile_images/" + accountId,
+        );
+        await bucket.file(path).delete({ignoreNotFound: true});
+      }
       const [entries, bookings, ratings] = await Promise.all([
         transaction.get(waitlist.where("accountId", "==", accountId)),
         transaction.get(reservations.where("accountId", "==", accountId)),
@@ -1121,6 +1278,7 @@ module.exports = (db) => {
     removeCampsiteFeedback,
     removeCampsiteReview,
     removeOwnerPrivileges,
+    removeRegisteredCampsite,
     deleteProfile,
   };
 };

@@ -14,6 +14,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -25,8 +38,7 @@ import org.junit.runner.RunWith
  * Tests the existing CampsiteDetailView without changing
  * production UI code.
  *
- * Uses existing Firestore test records for draw status.
- * No decline is submitted to Firebase.
+ * Seeds an isolated signed-in entrant and their draw status in a named local emulator.
  */
 @RunWith(AndroidJUnit4::class)
 class ReservationOfferDeclineUiTest {
@@ -34,64 +46,54 @@ class ReservationOfferDeclineUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    // Completed lottery with an existing winner.
-    private val winnerLotteryId =
-        "755f05b5-476e-4270-86a2-562533ce6383"
+    // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+    private val projectId = "demo-zephyr-booking"
+    private val fixtures = mutableListOf<String>()
+    private var session: FirebaseApp? = null
 
-    private val winnerAccountId =
-        "7263f0ae1994d6cc"
-
-    // Test lottery that has already been declined.
-    private val declinedLotteryId =
-        "test_decline_010403"
-
-    private val declinedAccountId =
-        "c5489fc3791b76fc"
-
-    /**
-     * Fake waiting list dependency.
-     * Avoids joining or leaving any real waiting list.
-     */
-    private class FakeWaitingListGateway : WaitingListGateway {
-
-        override fun isEntrantJoined(
-            lotteryId: String,
-            accountId: String,
-            onResult: (Boolean) -> Unit,
-            onError: (String) -> Unit
-        ) {
-            onResult(true)
-        }
-
-        override fun joinWaitingList(
-            lotteryId: String,
-            accountId: String,
-            onSuccess: () -> Unit,
-            onError: (String) -> Unit
-        ) {
-            onError("Joining is disabled in this test")
-        }
-
-        override fun leaveWaitingList(
-            lotteryId: String,
-            accountId: String,
-            onSuccess: () -> Unit,
-            onError: (String) -> Unit
-        ) {
-            onError("Leaving is disabled in this test")
+    @After
+    fun clearFixtures() {
+        fixtures.forEach { localFixtureRequest(projectId, 0, "DELETE", it) }
+        session?.let { app ->
+            FirebaseAuth.getInstance(app).currentUser?.let { user ->
+                Tasks.await(user.delete(), 15, TimeUnit.SECONDS)
+            }
+            app.delete()
         }
     }
 
-    /**
-     * Displays the real campsite detail screen.
-     */
-    private fun showScreen(
-        lotteryId: String,
-        accountId: String,
-        entrantMode: Boolean = true
-    ) {
+    /** Displays details using real reservation and membership reads for this entrant. */
+    private fun showScreen(status: String = "WINNER", reserved: Boolean = false, entrantMode: Boolean = true) {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("reservationConfirmationEmulator") == "true")
+        val suffix = UUID.randomUUID().toString()
+        val lotteryId = "decline-$suffix"
+        val options = FirebaseOptions.Builder().setProjectId(projectId)
+            .setApplicationId("1:123456789:android:0123456789abcdef")
+            .setApiKey("AIza" + suffix.replace("-", "") + "000") // Isolate the Auth SDK’s emulator routing cache.
+            .build()
+        val app = FirebaseApp.initializeApp(InstrumentationRegistry.getInstrumentation().targetContext, options, lotteryId)
+        session = app
+        val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1", 9099) }
+        val db = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082) }
+        val functions = FirebaseFunctions.getInstance(app).apply { useEmulator("127.0.0.1", 5001) }
+        val accountId = "auth_" + checkNotNull(Tasks.await(auth.signInAnonymously(), 15, TimeUnit.SECONDS).user).uid
+        fun seed(path: String, data: Map<String, Any>) {
+            val fields = JSONObject()
+            data.forEach { (key, value) -> fields.put(key, firestoreFixtureValue(value)) }
+            localFixtureRequest(projectId, 0, "PATCH", path, JSONObject().put("fields", fields))
+            fixtures.add(path)
+        }
+        seed("waitingList/${lotteryId}_$accountId", mapOf(
+            "accountId" to accountId, "lotteryId" to lotteryId, "drawStatus" to status
+        ))
+        if (reserved) {
+            val arrival = Instant.now().plusSeconds(86400)
+            seed("reservation/$lotteryId", mapOf("accountId" to accountId, "lotteryId" to lotteryId,
+                "campsiteId" to "8", "bookedPeriodStart" to arrival,
+                "bookedPeriodEnd" to arrival.plusSeconds(86400), "cancelled" to false))
+        }
         val campsite = Campsite("8").apply {
-            name = "aa"
+            name = "Pine Lake"
             location = "Edmonton"
         }
 
@@ -103,10 +105,10 @@ class ReservationOfferDeclineUiTest {
         }
 
         val waitingListController =
-            WaitingListController(FakeWaitingListGateway())
+            WaitingListController(WaitingListModel(db))
 
         val offerController =
-            ReservationOfferController(ReservationOfferModel())
+            ReservationOfferController(ReservationOfferModel(db, functions))
 
         composeTestRule.setContent {
             ZephyrCampsitesTheme {
@@ -117,6 +119,7 @@ class ReservationOfferDeclineUiTest {
                     lottery = lottery,
                     waitingListController = waitingListController,
                     reservationOfferController = offerController,
+                    reservationsModel = ReservationsModel(db),
                     codeGenerator = { _, _ ->
                         error("QR generation not used in this test")
                     },
@@ -141,10 +144,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun winnerSeesWinningMessage() {
-        showScreen(
-            winnerLotteryId,
-            winnerAccountId
-        )
+        showScreen()
 
         waitForText(
             "Congratulations! You won the lottery."
@@ -160,10 +160,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun winnerCanOpenDeclineConfirmation() {
-        showScreen(
-            winnerLotteryId,
-            winnerAccountId
-        )
+        showScreen()
 
         waitForText("Decline Reservation")
 
@@ -187,10 +184,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun cancellingDeclineKeepsOfferAvailable() {
-        showScreen(
-            winnerLotteryId,
-            winnerAccountId
-        )
+        showScreen()
 
         waitForText("Decline Reservation")
 
@@ -216,10 +210,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun declinedEntrantSeesDeclinedMessage() {
-        showScreen(
-            declinedLotteryId,
-            declinedAccountId
-        )
+        showScreen(status = "DECLINED")
 
         waitForText(
             "You have declined this reservation opportunity."
@@ -235,10 +226,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun declinedEntrantCannotDeclineAgain() {
-        showScreen(
-            declinedLotteryId,
-            declinedAccountId
-        )
+        showScreen(status = "DECLINED")
 
         waitForText(
             "You have declined this reservation opportunity."
@@ -251,11 +239,7 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun nonEntrantCannotSeeDeclineButton() {
-        showScreen(
-            winnerLotteryId,
-            winnerAccountId,
-            entrantMode = false
-        )
+        showScreen(entrantMode = false)
 
         composeTestRule.waitForIdle()
 
@@ -267,20 +251,15 @@ class ReservationOfferDeclineUiTest {
 
     @Test
     fun winnerWithExistingReservationCannotDecline() {
-        showScreen(
-            lotteryId = "ui_test_reserved_lottery",
-            accountId = "ui_test_reserved_entrant"
-        )
+        showScreen(reserved = true)
 
         waitForText(
-            "Reservation already created. Use Cancel Reservation in My Trips."
+            "This lottery offer has already been used. See My Trips."
         )
 
         composeTestRule
-            .onNodeWithText(
-                "Reservation already created. Use Cancel Reservation in My Trips."
-            )
-            .assertIsDisplayed()
+            .onNodeWithText("This lottery offer has already been used. See My Trips.")
+            .performScrollTo().assertIsDisplayed()
 
         composeTestRule
             .onNodeWithText("Decline Reservation")

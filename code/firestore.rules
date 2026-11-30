@@ -48,8 +48,12 @@ service cloud.firestore {
         ((verifiedAccount(accountId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'email', 'phoneNumber', 'notificationsEnabled',
-              'imagePath', 'compressedImage', 'imageUploadedAt'
-            ])) ||
+              'imagePath', 'compressedImage', 'imageUploadedAt', 'pendingImageDeletion'
+            ]) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingImageDeletion']) ||
+            !('pendingImageDeletion' in request.resource.data) ||
+            (request.resource.data.pendingImageDeletion == resource.data.get('imagePath', '') &&
+              request.resource.data.pendingImageDeletion != request.resource.data.imagePath))) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'imagePath', 'compressedImage'
@@ -77,6 +81,7 @@ service cloud.firestore {
     match /campsite/{campsiteId} {
       allow read: if true;
       allow create: if verifiedAccount(request.resource.data.get('ownerID', '')) &&
+        !exists(/databases/$(database)/documents/campsite/$(campsiteId)/identity/registration) &&
         accountActive(request.resource.data.ownerID) &&
         ownerNotRevoked(request.resource.data.ownerID) &&
         request.resource.data.get('rating', []) == [] &&
@@ -84,11 +89,22 @@ service cloud.firestore {
       allow update: if request.resource.data.get('ownerID', '') == resource.data.get('ownerID', '') &&
         ((verifiedAccount(resource.data.get('ownerID', '')) &&
           ownerNotRevoked(resource.data.ownerID) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rating', 'averageRating'])) ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'rating', 'averageRating', 'maxOccupancy', 'bookingPeriodStart', 'bookingPeriodEnd'
+          ])) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));
-      allow delete: if notificationAdmin();
+      // The removeRegisteredCampsite callable updates lotteries and inboxes atomically.
+
+      // Issued numbers survive deletion of their parent so an old QR cannot open a new site.
+      match /identity/registration {
+        allow get: if request.auth != null;
+        allow create: if request.resource.data.keys().hasOnly(['issued']) &&
+          request.resource.data.issued == true &&
+          !exists(campsiteRecord(campsiteId)) &&
+          verifiedAccount(getAfter(campsiteRecord(campsiteId)).data.ownerID);
+      }
 
       match /ratings/{accountId} {
         allow read: if request.auth != null;
@@ -167,9 +183,7 @@ service cloud.firestore {
       // The winner count changes only through saveLotterySettings, which locks it
       // with server time once registration starts.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
-        (validCountUpdate(lotteryId) ||
-          (notificationAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationEnd'])));
+        validCountUpdate(lotteryId);
       allow delete: if notificationAdmin();
     }
 

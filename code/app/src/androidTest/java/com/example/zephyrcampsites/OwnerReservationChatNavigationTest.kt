@@ -69,6 +69,12 @@ class OwnerReservationChatNavigationTest {
     @Test
     fun ownerStartsConversationAndEntrantRepliesFromMyTrips() {
         val app = emulatorApp()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
         val auth = FirebaseAuth.getInstance(app)
         val firestore = FirebaseFirestore.getInstance(app)
         val functions = FirebaseFunctions.getInstance(app)
@@ -103,7 +109,7 @@ class OwnerReservationChatNavigationTest {
         assertEquals(entrantId, ownerBooking["entrantAccountId"])
         ActivityScenario.launch(MainActivity::class.java).use {
             openOwnerBooking(campsiteName)
-            waitFor("Confirmed · Upcoming")
+            waitFor("Confirmed")
             compose.onNodeWithText("Message Entrant").performScrollTo().performClick()
             waitFor("MESSAGES")
             waitFor(entrantName)
@@ -123,8 +129,9 @@ class OwnerReservationChatNavigationTest {
             openRole("Entrant")
             waitFor("My Trips")
             compose.onNodeWithText("My Trips").performClick()
+            compose.onNodeWithTag("reservationsTab").performClick()
             waitFor("New message")
-            compose.onNodeWithText("View Details", ignoreCase = true).performClick()
+            compose.onNodeWithTag("viewReservationDetails_$bookingId").performScrollTo().performClick()
             compose.onNodeWithText("Message Owner", ignoreCase = true).performClick()
             waitFor("MESSAGES")
             waitFor(firstMessage)
@@ -536,10 +543,16 @@ class OwnerReservationChatNavigationTest {
         compose.onNode(enabledRole).performClick()
     }
 
+    // AI Citation [AI-23-Bhav]. Wait for the signed-in conversation before typing.
+    // See Bhav's entry in the team AI Documentation Google Doc.
     private fun sendMessage(message: String) {
-        waitFor("Type a message")
-        compose.onNodeWithText("Type a message").performTextInput(message)
+        val composer = hasText("Type a message") and isEnabled()
+        compose.waitUntil(conditionDescription = "signed-in chat ready for input", timeoutMillis = 30_000) {
+            compose.onAllNodes(composer).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(composer).performTextInput(message)
         compose.onNodeWithText("SEND").performClick()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
     }
 
     private fun waitFor(text: String, substring: Boolean = false) {

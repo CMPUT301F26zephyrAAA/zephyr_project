@@ -22,13 +22,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,7 +53,6 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
-import androidx.compose.ui.text.font.FontWeight
 import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
 /**
@@ -189,47 +188,8 @@ class AdminBrowseProfileView {
     /** Displays the segmented role filters from the supplied mockup. */
     @Composable
     private fun ProfileTabs(selected: String, onSelected: (String) -> Unit) {
-        val shape = RoundedCornerShape(10.dp)
-        val outline = Color(0xFF454545)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).height(IntrinsicSize.Min).clip(shape)
-                .border(1.dp, outline, shape).selectableGroup(),
-        ) {
-            listOf("All", "Entrants", "Owners").forEachIndexed { index, label ->
-                if (index > 0) {
-                    Spacer(Modifier.fillMaxHeight().width(1.dp).background(outline))
-                }
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                        .background(
-                            if (label == selected) {
-                                accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
-                            } else {
-                                accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant)
-                            }
-                        )
-                        .selectable(label == selected, role = Role.Tab) { onSelected(label) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = accessibilityColor(
-                            Color.Black,
-                            if (label == selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        ),
-                        fontWeight = if (label == selected) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        }
-                    )
-                }
-            }
-        }
+        AdminFilterTabs(listOf("All", "Entrants", "Owners"), selected, onSelected,
+            56.dp, 10.dp, Color(0xFF454545), MaterialTheme.typography.bodyLarge)
     }
 
     /**
@@ -267,50 +227,56 @@ class AdminBrowseProfileView {
         BackHandler(enabled = isDeleting) {}
 
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "PROFILE DETAILS",
-                style = MaterialTheme.typography.headlineMedium,
-            )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = "PROFILE DETAILS",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            AdminProfileImage(targetAccount.imagePath, loadImage, targetAccount.compressedImage)
-            Text(
-                text =
-                    "Name: ${if(targetAccount.name.isBlank()) { "N/A" } else { targetAccount.name }}",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                text =
-                    "Email: ${if(targetAccount.email.isBlank()) { "N/A" } else { targetAccount.email }}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text =
-                    "Phone Number: ${if(targetAccount.phoneNumber.isBlank()) { "N/A" } else { targetAccount.phoneNumber }}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = "Roles: ${targetAccount.userType.joinToString()}",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = "Device ID: ${targetAccount.id}",
-                style = MaterialTheme.typography.bodySmall,
-            )
+                AdminProfileImage(targetAccount.imagePath, loadImage, targetAccount.compressedImage)
+                Text(
+                    text =
+                        "Name: ${if(targetAccount.name.isBlank()) { "N/A" } else { targetAccount.name }}",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text =
+                        "Email: ${if(targetAccount.email.isBlank()) { "N/A" } else { targetAccount.email }}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text =
+                        "Phone Number: ${if(targetAccount.phoneNumber.isBlank()) { "N/A" } else { targetAccount.phoneNumber }}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = "Roles: ${targetAccount.userType.joinToString()}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = "Device ID: ${targetAccount.id}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
 
-            if (errorMessage.isNotEmpty()) {
-                Text(text = errorMessage, color = MaterialTheme.colorScheme.error)
+                if (errorMessage.isNotEmpty()) {
+                    Text(text = errorMessage, color = MaterialTheme.colorScheme.error)
+                }
+
+                if (ownerRemoved) {
+                    Text("Owner privileges removed.")
+                }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            if (ownerRemoved) {
-                Text("Owner privileges removed.")
-            } else if (canRemoveOwner) {
+            if (canRemoveOwner) {
                 Button(
                     onClick = { showOwnerConfirmation = true },
                     enabled = !isDeleting,
@@ -326,8 +292,13 @@ class AdminBrowseProfileView {
                 onClick = { showDeleteConfirmation = true },
                 enabled = !isDeleting,
                 modifier = Modifier.fillMaxWidth().testTag("AdminDeleteProfileButton"),
-                colors =
-                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accessibilityColor(
+                        lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
+                        MaterialTheme.colorScheme.errorContainer,
+                    ),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
             ) {
                 Text("Remove Profile")
             }
@@ -479,7 +450,7 @@ class AdminBrowseProfileView {
             else ->
                 Column {
                     Text(error ?: "Profile no longer exists.")
-                    OutlinedButton(onClick = onBack) { Text("BACK") }
+                    LotteryListAction("BACK", onBack)
                 }
         }
     }
@@ -521,7 +492,9 @@ fun AdminProfileImage(
                 contentDescription = "Default profile image",
                 modifier = Modifier.height(48.dp),
             )
-            Text("No profile image", style = MaterialTheme.typography.bodySmall)
+            if (!compact) {
+                Text("No profile image", style = MaterialTheme.typography.bodySmall)
+            }
         }
     } else {
         AsyncImage(

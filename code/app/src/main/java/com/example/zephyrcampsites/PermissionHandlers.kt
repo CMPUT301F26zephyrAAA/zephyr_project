@@ -1,10 +1,15 @@
+// Handles Android permission requests and document-picker results.
 package com.example.zephyrcampsites
 
+import android.app.Activity
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.location.Location
+import android.widget.Toast
+import java.io.IOException
+import java.io.OutputStream
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
@@ -69,20 +74,30 @@ class PermissionHandlers {
         return rememberLauncherForActivityResult( // Launcher to save QR code (Opens destination picker)
             contract = ActivityResultContracts.StartActivityForResult()
         ) { result ->
-            val image = saveTarget.asAndroidBitmap()
-            val data = result.data
-            val uri = data?.data
-            if (uri != null) {
-                context.contentResolver.openOutputStream(uri)?.let { outputStream ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            image.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
-                            outputStream.flush()
-                            outputStream.close()
+            val uri = result.data?.data
+            if (result.resultCode == Activity.RESULT_OK && uri != null) {
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        writeQrExport({ context.contentResolver.openOutputStream(uri) }) { stream ->
+                            saveTarget.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream)
                         }
                     }
+                    val message = if (saved) "QR code saved." else "Unable to save the QR code."
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             }
         }
+    }
+}
+
+// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+/** Closes the chosen document on success and failure, including a rejected or unavailable provider. */
+internal fun writeQrExport(open: () -> OutputStream?, encode: (OutputStream) -> Boolean): Boolean {
+    return try {
+        open()?.use(encode) ?: false
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }

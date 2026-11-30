@@ -3,7 +3,7 @@
 // OpenAI, Codex, US 02.10.01 integration tests, 2026-11-27.
 // See the team AI Documentation Google Doc.
 const assert = require("node:assert/strict");
-const {randomUUID} = require("node:crypto");
+const {createHash, randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
 const {initializeApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
@@ -382,6 +382,132 @@ const validBooking = {
   bookedPeriodStart: Timestamp.fromMillis(1000),
   bookedPeriodEnd: Timestamp.fromMillis(2000),
 };
+
+test("deleting a campsite does not make its issued QR number reusable",
+    async () => {
+      const {owner} = accounts;
+      const path = "campsite/issued-" + suffix;
+      const marker = path + "/identity/registration";
+      const create = (path, data) => ({
+        update: {name: documents + "/" + path, fields: fields(data)},
+        currentDocument: {exists: false},
+      });
+      const site = create(path, {ownerID: owner.accountId});
+      const identity = create(marker, {issued: true});
+      assert.equal((await commit(owner, [site, identity])).status, 200);
+      await db.doc(path).delete();
+      assert.equal((await db.doc(marker).get()).exists, true);
+      assert.equal((await commit(owner, [site])).status, 403);
+      assert.equal((await db.doc(path).get()).exists, false);
+    });
+
+test("campsite date searches and edits respect held reservations", async () => {
+  const {owner, outsider} = accounts;
+  const site = db.collection("campsite").doc(
+      String(1000000000 + Math.floor(Math.random() * 1100000000)));
+  const day = 86400000;
+  const start = Date.now() + day;
+  const arrival = start + day;
+  const checkout = arrival + day;
+  const end = checkout + day;
+  await site.create({ownerID: owner.accountId, name: "Original",
+    maxOccupancy: 8,
+    bookingPeriodStart: Timestamp.fromMillis(start),
+    bookingPeriodEnd: Timestamp.fromMillis(end), compressedImages: ["old"]});
+  const reservation = db.collection("reservation").doc();
+  await reservation.set({campsiteId: site.id, numberOfGuests: 4,
+    bookedPeriodStart: Timestamp.fromMillis(arrival),
+    bookedPeriodEnd: Timestamp.fromMillis(checkout)});
+  const occupied = async (start, end) => {
+    const response = await call("listOccupiedCampsites", outsider,
+        {start, end});
+    return response.result.includes(site.id);
+  };
+  assert.equal(await occupied(start, arrival), false);
+  assert.equal(await occupied(arrival, checkout), true);
+  assert.equal(await occupied(checkout, end), false);
+  const data = {id: site.id, name: "Updated", location: "Lake", description: "",
+    maxOccupancy: 4, pricePerNight: 10, rules: "", tags: [], latitude: 53,
+    longitude: -114, start: arrival, end: checkout, images: []};
+  const edit = (user, changes) => call("saveCampsiteDetails", user,
+      {...data, ...changes});
+  assert.equal((await edit(outsider, {})).error.status, "PERMISSION_DENIED");
+  for (const change of [{maxOccupancy: 3}, {start: checkout}, {end: arrival}]) {
+    const refused = await edit(owner, change);
+    assert.equal(refused.error.status, "FAILED_PRECONDITION");
+    assert.equal((await site.get()).get("name"), "Original");
+  }
+  assert.equal((await patch(owner, site.path, {maxOccupancy: 2}, true))
+      .status, 403);
+  assert.deepEqual((await edit(owner, {})).result, {});
+  assert.deepEqual((await site.get()).get("compressedImages"), ["old"]);
+  assert.deepEqual((await edit(owner, {images: ["new"]})).result, {});
+  const imageDates = (await site.get()).get("imageUploadDates");
+  assert.deepEqual((await edit(owner, {images: ["new"]})).result, {});
+  assert.deepEqual((await site.get()).get("compressedImages"), ["old", "new"]);
+  assert.deepEqual((await site.get()).get("imageUploadDates"), imageDates);
+  await reservation.update({status: "rejected"});
+  assert.equal(await occupied(arrival, checkout), false);
+  assert.deepEqual((await edit(owner, {maxOccupancy: 2})).result, {});
+});
+
+test("admin removal closes solo registrations and updates shared listings",
+    async (t) => {
+      const {admin, otherBackup, optedOut} = accounts;
+      const site = db.doc("campsite/remove-" + suffix);
+      const removalNotices = db.collection("lotteryNotifications")
+          .where("campsiteId", "==", site.id);
+      t.after(async () => {
+        const records = await removalNotices.get();
+        await Promise.all(records.docs.map((doc) => doc.ref.delete()));
+      });
+      const solo = db.doc("lottery/remove-solo-" + suffix);
+      const shared = db.doc("lottery/remove-shared-" + suffix);
+      const entry = db.doc("waitingList/remove-optout-" + suffix);
+      await site.set({ownerID: otherBackup.accountId, name: "Removal fixture"});
+      const settings = {campsiteId: site.id, bookingEnd: Date.now() + 3600000};
+      await solo.set(settings);
+      await shared.set({...settings, campsiteIds: [site.id, campsiteId]});
+      await entry.set({lotteryId: solo.id, accountId: optedOut.accountId});
+      const batch = db.batch();
+      for (let i = 0; i < 501; i++) {
+        batch.set(db.collection("waitingList").doc(),
+            {lotteryId: solo.id, accountId: optedOut.accountId});
+      }
+      await batch.commit();
+      const remove = (user) =>
+        call("removeRegisteredCampsite", user, {campsiteId: site.id});
+      const refused = await remove(otherBackup);
+      assert.equal(refused.error.status, "PERMISSION_DENIED");
+      const stay = db.doc("reservation/remove-active-" + suffix);
+      t.after(() => stay.delete());
+      await stay.set({campsiteId: site.id, accountId: optedOut.accountId,
+        bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 86400000),
+        status: "confirmed", cancelled: false});
+      assert.equal((await remove(admin)).error.status, "FAILED_PRECONDITION");
+      assert.equal((await removalNotices.get()).empty, true);
+      assert.equal((await site.get()).exists, true);
+      assert.equal((await entry.get()).exists, true);
+      assert.equal((await stay.get()).get("status"), "confirmed");
+      await stay.update({cancelled: true, cancelledByRole: "entrant"});
+      assert.deepEqual((await remove(admin)).result, {});
+      assert.equal((await stay.get()).get("cancelledByRole"), "entrant");
+      assert.deepEqual((await remove(admin)).result, {});
+      assert.equal((await site.get()).exists, false);
+      assert.equal((await solo.get()).exists, false);
+      assert.equal((await entry.get()).exists, false);
+      assert.equal((await db.collection("waitingList")
+          .where("lotteryId", "==", solo.id).get()).empty, true);
+      assert.deepEqual((await shared.get()).get("campsiteIds"), [campsiteId]);
+      const notices = await removalNotices.get();
+      assert.equal(notices.size, 1);
+      assert.deepEqual(notices.docs[0].get("deliveredRecipientIds"),
+          [otherBackup.accountId]);
+      const messages = (await inbox(otherBackup)).result;
+      assert.ok(messages.some((message) => message.id === notices.docs[0].id));
+      assert.equal((await site.collection("identity").doc("registration")
+          .get()).exists, true);
+    });
 
 test("fresh profile reads and writes require ownership", async () => {
   const {admin, reviewer, outsider} = accounts;
@@ -893,6 +1019,64 @@ test("entrant cancellation releases only its dates and stays in history",
       assert.equal(rebooked.result.totalPriceCents, 6525);
     });
 
+test("entrant cancellation logs distinguish opt-out and unverified delivery",
+    async () => {
+      const {reviewer, optedOut, admin} = accounts;
+      const site = "cancellation-log-site-" + suffix;
+      await db.doc("campsite/" + site).set({name: "Pine Lake"});
+      await db.doc("adminNotificationSearchState/v1").set({ready: true});
+      for (const [entrant, status, delivery] of [
+        [reviewer, "device-unverified", "DEVICE_UNVERIFIED"],
+        [optedOut, "suppressed", "SUPPRESSED"],
+      ]) {
+        const reservationId = "cancel-log-" + entrant.accountId;
+        const logPath = "reservationNotificationLogs/reservation-cancelled-" +
+          reservationId;
+        await db.doc("reservation/" + reservationId).set({
+          accountId: entrant.accountId,
+          campsiteId: site,
+          status: "confirmed",
+          bookedPeriodStart: Timestamp.fromMillis(Date.now() + 60000),
+          bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 120000),
+        });
+        const cancel = () => call("cancelEntrantReservation", entrant, {
+          reservationId,
+        });
+        const [first, retry] = await Promise.all([cancel(), cancel()]);
+        assert.ok(first.result, JSON.stringify(first));
+        assert.deepEqual(retry.result, first.result);
+        const log = (await db.doc(logPath).get()).data();
+        assert.equal(log.status, status);
+        assert.equal(log.sentAt.toMillis(), first.result.cancelledAtMillis);
+        assert.equal(log.recipientAccountId, entrant.accountId);
+        assert.equal(log.senderAccountId, "system");
+        assert.match(log.message, /Pine Lake.*cancelled/);
+        const history = await call("listAdminNotificationLogs", admin, {});
+        assert.equal(history.result.logs.filter((row) => row.path === logPath)
+            .length, 1);
+        assert.equal((await call("listAdminNotificationLogs", entrant, {}))
+            .error.status, "PERMISSION_DENIED");
+        const filters = {
+          sender: "system", recipient: entrant.accountId, delivery,
+          fromMillis: first.result.cancelledAtMillis,
+          untilMillis: first.result.cancelledAtMillis + 1,
+        };
+        let indexed = [];
+        for (let attempt = 0; attempt < 20 && !indexed.length; attempt++) {
+          const search = await call("searchAdminNotificationLogs", admin,
+              filters);
+          assert.ok(search.result, JSON.stringify(search));
+          indexed = search.result.logs.filter((row) => row.path === logPath);
+          if (!indexed.length) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        }
+        assert.equal(indexed.length, 1);
+        assert.equal(indexed[0].channel, "Reservation cancellation");
+        assert.equal(indexed[0].delivery, delivery);
+      }
+    });
+
 test("owner rejection denies a deletion-pending account", async () => {
   const site = "pending-owner-" + suffix;
   const reservation = db.doc("reservation/pending-owner-" + suffix);
@@ -1104,6 +1288,86 @@ test("verified admin can moderate managed campsite images", async () => {
       403,
   );
 });
+
+// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+test("profile uploads enforce size, type and ownership on create and update",
+    async () => {
+      const {allowed, outsider, admin} = accounts;
+      const bucket = getStorage(app).bucket(projectId + ".appspot.com");
+      const path = "profile_images/" + allowed.accountId + "/boundary.jpg";
+      const url = "http://127.0.0.1:9199/v0/b/" + bucket.name + "/o";
+      const upload = (account, type, size) => fetch(
+          url + "?name=" + encodeURIComponent(path), {
+            method: "POST",
+            headers: {"Authorization": "Firebase " + account.idToken,
+              "Content-Type": type, "X-Goog-Upload-Protocol": "raw"},
+            body: Buffer.alloc(size),
+          });
+      const remove = (account) => fetch(url + "/" + encodeURIComponent(path), {
+        method: "DELETE",
+        headers: {Authorization: "Firebase " + account.idToken},
+      });
+      const limit = 150 * 1024;
+      assert.equal((await upload(outsider, "image/jpeg", 1)).status, 403);
+      for (const existing of [false, true]) {
+        assert.equal((await bucket.file(path).exists())[0], existing);
+        assert.equal((await upload(allowed, "image/png", 32)).status, 403);
+        assert.equal((await upload(allowed, "image/jpeg", 0)).status, 403);
+        const oversized = await upload(allowed, "image/jpeg", limit + 1);
+        assert.equal(oversized.status, 403);
+        assert.equal((await upload(allowed, "image/jpeg", limit)).status, 200);
+      }
+      assert.equal((await remove(outsider)).status, 403);
+      assert.equal((await remove(allowed)).status, 204);
+      await bucket.file(path).save(Buffer.from("legacy image/png"));
+      assert.equal((await remove(admin)).status, 204);
+    });
+
+test("profile moderation removes legacy and Storage photos with an audit",
+    async () => {
+      const {otherBackup, admin} = accounts;
+      const ownerId = otherBackup.accountId;
+      const profile = db.doc("accounts/" + ownerId);
+      const path = "profile_images/" + ownerId + "/moderation.jpg";
+      const bucket = getStorage(app).bucket(projectId + ".appspot.com");
+      const file = bucket.file(path);
+      const hash = (value) => createHash("sha256").update(value).digest("hex");
+      for (const compressed of [true, false]) {
+        const value = compressed ?
+          Buffer.from("legacy photo").toString("base64") : path;
+        const field = compressed ? "compressedImage" : "imagePath";
+        const data = {
+          ownerId, type: "profile", compressed, digest: hash(value),
+        };
+        if (!compressed) {
+          await file.save(Buffer.from("stored photo"),
+              {contentType: "image/jpeg"});
+          const [metadata] = await file.getMetadata();
+          data.generation = metadata.generation;
+        }
+        await profile.update({
+          [field]: value, imageUploadedAt: Timestamp.now(),
+        });
+        assert.equal((await call("moderateUploadedImage", otherBackup, data))
+            .error.status, "PERMISSION_DENIED");
+        const audit = db.doc("imageModeration/" +
+          hash(JSON.stringify(["profile", ownerId, compressed, data.digest])));
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const removed = await call("moderateUploadedImage", admin, data);
+          assert.deepEqual(removed.result, {});
+        }
+        const saved = await profile.get();
+        assert.equal(saved.get(field), "");
+        assert.equal(saved.get("imageUploadedAt"), undefined);
+        assert.equal(saved.get("name"), "otherBackup");
+        const record = await audit.get();
+        assert.equal(record.get("status"), "REMOVED");
+        assert.equal(record.get("adminId"), admin.localId);
+        assert.ok(record.get("removedAt") instanceof Timestamp);
+        assert.equal((await audit.collection("attempts").get()).size, 1);
+        assert.equal((await file.exists())[0], false);
+      }
+    });
 
 test("profile cleanup is atomic and can be retried", async () => {
   const {deleting, outsider} = accounts;
@@ -1386,34 +1650,20 @@ test("everyone uses current membership and honors opt-outs", async () => {
       new Set([late.accountId, optedOut.accountId]),
   );
   assert.deepEqual(record.deliveredRecipientIds, [late.accountId]);
-  assert.equal(
-      (
-        await patch(
-            optedOut,
-            `accounts/${optedOut.accountId}`,
-            {
-              notificationsEnabled: true,
-            },
-            true,
-        )
-      ).status,
-      200,
-  );
-  assert.deepEqual((await inbox(optedOut)).result, []);
-  assert.equal(
-      (
-        await patch(
-            late,
-            `accounts/${late.accountId}`,
-            {
-              notificationsEnabled: false,
-            },
-            true,
-        )
-      ).status,
-      200,
-  );
-  assert.deepEqual((await inbox(late)).result, []);
+  try {
+    assert.equal((await patch(optedOut, `accounts/${optedOut.accountId}`,
+        {notificationsEnabled: true}, true)).status, 200);
+    assert.deepEqual((await inbox(optedOut)).result, []);
+    assert.equal((await patch(late, `accounts/${late.accountId}`,
+        {notificationsEnabled: false}, true)).status, 200);
+    assert.deepEqual((await inbox(late)).result, []);
+  } finally {
+    await Promise.all([
+      db.doc("accounts/" + optedOut.accountId)
+          .update({notificationsEnabled: false}),
+      db.doc("accounts/" + late.accountId).update({notificationsEnabled: true}),
+    ]);
+  }
 });
 
 // AI Citation [AI-40]

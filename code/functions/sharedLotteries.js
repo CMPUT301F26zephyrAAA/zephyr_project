@@ -7,6 +7,7 @@
 // reservation notifications, and downloadable reservation CSV.
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 // Hiral - [AI-16] OpenAI ChatGPT Implement admin assigning roles functionality
+const {validateCapacity} = require("./lotteryValidation");
 const {createHash} = require("node:crypto");
 const {notificationsEnabled} = require("./lotteryNotifications");
 const {reservationConfirmation} = require("./reservationConfirmation");
@@ -373,12 +374,10 @@ function sharedLotteryHandlers(db, {
           registrationEnd < bookingStart &&
           bookingStart < bookingEnd) ||
         !Number.isInteger(numberOfWinners) || numberOfWinners < 1 ||
-        numberOfWinners > 2147483647 ||
-        (waitlistCapacity !== null &&
-          (!Number.isInteger(waitlistCapacity) || waitlistCapacity < 1 ||
-            waitlistCapacity > 2147483647))) {
+        numberOfWinners > 2147483647) {
       fail("invalid-argument", "Check the lottery name, dates, and capacity.");
     }
+    validateCapacity(waitlistCapacity);
     const invitedIds = data.invitedCampsiteIds ?? [];
     if (!Array.isArray(invitedIds) || invitedIds.length > 100 ||
         !invitedIds.every(validId) ||
@@ -454,21 +453,15 @@ function sharedLotteryHandlers(db, {
         ].some((key) => current[key] !== settings[key]);
         const savedWinners = current.numberOfWinners ?? 1;
         const winnersChanged = savedWinners !== numberOfWinners;
-        const oldCapacity = current.waitlistCapacity ?? null;
-        if (started && (datesChanged || winnersChanged ||
-          sitesChanged || oldCapacity !== waitlistCapacity)) {
+        validateCapacity(waitlistCapacity, current.waitlistCapacity ?? null,
+            current.entrantCount ?? 0, started);
+        if (started && (datesChanged || winnersChanged || sitesChanged)) {
           fail("failed-precondition",
               "Lottery settings are locked after registration opens.");
         }
         if (started) {
-          transaction.update(ref, {lotteryName});
+          transaction.update(ref, {lotteryName, waitlistCapacity});
           return {lotteryId};
-        }
-        if (oldCapacity !== waitlistCapacity &&
-            waitlistCapacity !== null &&
-            waitlistCapacity < (current.entrantCount ?? 0)) {
-          fail("failed-precondition",
-              "The waitlist capacity cannot be changed to that value.");
         }
       }
       if (registrationStart !== current?.registrationStart &&
