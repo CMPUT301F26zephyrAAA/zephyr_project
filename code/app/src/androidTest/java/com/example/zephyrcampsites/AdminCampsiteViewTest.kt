@@ -1,10 +1,16 @@
 package com.example.zephyrcampsites
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Date
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -14,7 +20,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AdminCampsiteViewTest {
     @get:Rule val compose = createComposeRule()
-    private val admin = Account("admin", userType = "admin")
+    private val admin = Account("admin", userType = listOf("admin"))
     private val campsite =
         Campsite("1").apply {
             name = "Pine Lake"
@@ -22,6 +28,29 @@ class AdminCampsiteViewTest {
             ownerID = "owner"
             maxOccupancy = 4
         }
+
+    @Test
+    fun ownerAvailabilityBadgeUsesThePaletteAndRestoresItsOriginalColors() {
+        val now = System.currentTimeMillis()
+        val day = TimeUnit.DAYS.toMillis(1)
+        campsite.bookingPeriodStart = Date(now - day)
+        campsite.bookingPeriodEnd = Date(now + day)
+        val originalGreen = Color(0xFF08BE50)
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithText("Available"),
+            defaultColors = { dark ->
+                val base = if (dark) {
+                    darkColorScheme().surface
+                } else {
+                    lightColorScheme().surface
+                }
+                listOf(originalGreen.copy(alpha = 0.15f).compositeOver(base), originalGreen)
+            },
+            accessibleColors = { listOf(it.primaryContainer, it.onPrimaryContainer) }
+        ) {
+            MyCampsitesView().AvailabilityStatus(campsite)
+        }
+    }
 
     @Test
     fun browseShowsRequiredFieldsAndSelectsTheCorrectCampsite() {
@@ -35,11 +64,13 @@ class AdminCampsiteViewTest {
                 { _, result -> result(null) },
                 { selected = it },
                 {},
+                ownerNames = mapOf("owner" to "Sam Rivera"),
             )
         }
         compose.onNodeWithText("Pine Lake").assertIsDisplayed()
         compose.onNodeWithText("Location: Jasper").assertIsDisplayed()
-        compose.onNodeWithText("Owner: owner").assertIsDisplayed()
+        compose.onNodeWithText("Owner: Sam Rivera").assertIsDisplayed()
+        compose.onNodeWithText("Owner: owner").assertDoesNotExist()
         compose.onNodeWithText("Maximum occupancy: 4").assertIsDisplayed()
         compose.onNodeWithText("Rating: Not rated").assertIsDisplayed()
         compose.onNodeWithTag("AdminCampsite_1").performClick()
@@ -93,13 +124,14 @@ class AdminCampsiteViewTest {
                     {},
                     account = admin,
                     onRemove = { requests++ },
+                    showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
         compose.onNodeWithText("CANCEL").performClick()
         compose.runOnIdle { assertEquals(0, requests) }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.runOnIdle { assertEquals(1, requests) }
     }
@@ -147,9 +179,10 @@ class AdminCampsiteViewTest {
                     account = admin,
                     removalError = error.value,
                     onRemove = { error.value = "Removal failed." },
+                    showAdminActions = true,
                 )
         }
-        compose.onNodeWithTag("RemoveCampsite").performScrollTo().performClick()
+        compose.onNodeWithTag("RemoveCampsite").performClick()
         compose.onNodeWithTag("ConfirmRemoveCampsite").performClick()
         compose.onNodeWithText("Removal failed.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("RemoveCampsite").assertIsEnabled()

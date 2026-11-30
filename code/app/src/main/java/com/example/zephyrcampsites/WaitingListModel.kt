@@ -1,8 +1,10 @@
+// Reads and changes lottery registrations with their corresponding entrant count.
 package com.example.zephyrcampsites
 
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
 /**
  * Model responsible for reading & writing lottery waiting list registration in firebase firestore
@@ -14,6 +16,29 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
     private val waitingList = firestore.collection("waitingList")
     private val lotteries = firestore.collection("lottery")
 
+    // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
+    /**
+     * Observes the lottery IDs registered to an entrant.
+     *
+     * @param accountId Entrant profile ID.
+     * @param onResult Receives the joined lottery IDs.
+     * @param onError Called when Firestore cannot load the registrations.
+     * @return Listener registration to remove when the tab closes.
+     */
+    fun observeJoinedLotteryIds(
+        accountId: String,
+        onResult: (Set<String>) -> Unit,
+        onError: () -> Unit
+    ): ListenerRegistration =
+        waitingList.whereEqualTo("accountId", accountId).addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                onError()
+            } else {
+                onResult(snapshot.documents.mapNotNull {
+                    (it.get("lotteryId") as? String)?.takeIf(String::isNotBlank)
+                }.toSet())
+            }
+        }
 
     /**
      * Creates a consistent document Id for an entrant in a lottery
@@ -78,6 +103,16 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
                 throw IllegalStateException("Lottery not found")
             }
 
+            // Do not allow new entrants once the draw has started.
+            val drawCompleted = lotteryDocument.getBoolean("drawCompleted") ?: false
+            val drawStatus = lotteryDocument.getString("drawStatus") ?: "PENDING"
+
+            if (drawCompleted || drawStatus == "PROCESSING" || drawStatus == "COMPLETED") {
+                throw IllegalStateException(
+                    "You cannot join after the lottery draw has started"
+                )
+            }
+
             val registrationStart = lotteryDocument.getLong("registrationStart")
                 ?: throw IllegalStateException("Lottery registration start is missing")
 
@@ -132,8 +167,10 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
 
             transaction.update(
                 lotteryRef,
-                "entrantCount",
-                entrantCount + 1
+                mapOf(
+                    "entrantCount" to entrantCount + 1,
+                    "waitlistChangeAccountId" to accountId
+                )
             )
 
             true
@@ -173,10 +210,16 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
                 throw IllegalStateException("Lottery not found")
             }
 
-            val drawCompleted = lotteryDocument.getBoolean("drawCompleted")
-            //temporary compatibility until draw logic is implemented (deferred this acceptance criteria for final checkpoint)
-            if (drawCompleted == true) {
-                throw IllegalStateException("You cannot leave after the lottery draw")
+
+            // Check whether the lottery draw has started or finished.
+            val drawCompleted = lotteryDocument.getBoolean("drawCompleted") ?: false
+            val drawStatus = lotteryDocument.getString("drawStatus") ?: "PENDING"
+
+            // Only allow leaving before the lottery draw starts.
+            if (!WaitingListValidator.canLeave(drawCompleted, drawStatus)) {
+                throw IllegalStateException(
+                    "You cannot leave after the lottery draw has started"
+                )
             }
 
             val registration = transaction.get(registrationRef)
@@ -193,8 +236,10 @@ class WaitingListModel(private val firestore: FirebaseFirestore = Firebase.fires
 
             transaction.update(
                 lotteryRef,
-                "entrantCount",
-                (entrantCount - 1).coerceAtLeast(0L)
+                mapOf(
+                    "entrantCount" to (entrantCount - 1).coerceAtLeast(0L),
+                    "waitlistChangeAccountId" to accountId
+                )
             )
             true
         }

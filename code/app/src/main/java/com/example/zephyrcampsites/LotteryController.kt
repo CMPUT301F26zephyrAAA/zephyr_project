@@ -1,4 +1,10 @@
 package com.example.zephyrcampsites
+
+// AI Citation [AI-40]
+// Anthropic, Claude Code assisted with KDoc for the
+// lottery create, update, and lookup methods.
+// AI usage and citation documented in the team AI Documentation.
+// Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 /**
  * Handles actions related to campsite lotteries.
  */
@@ -6,9 +12,26 @@ class LotteryController(
     private val lotteryModel: LotteryModel
 ) {
 
+    /**
+     * Creates a lottery for a campsite.
+     *
+     * @param lotteryName Name shown for the lottery.
+     * @param campsiteIds IDs of every campsite in the lottery. All must belong to the owner.
+     * @param registrationStart Registration start in epoch milliseconds.
+     * @param registrationEnd Registration end in epoch milliseconds.
+     * @param bookingStart Booking period start in epoch milliseconds.
+     * @param bookingEnd Booking period end in epoch milliseconds.
+     * @param numberOfWinners Number of winners to draw.
+     * @param waitlistCapacity Maximum entrants, or null for no limit.
+     * @param invitedCampsiteIds Sites whose owners must accept before they join.
+     * @param onSuccess Called with the lottery ID after Firebase saves it.
+     * @param onFailure Called if the save fails.
+     * @return ID of the new lottery.
+     * @throws IllegalArgumentException If the input is invalid.
+     */
     fun createLottery(
         lotteryName: String,
-        campsiteId: String,
+        campsiteIds: List<String>, // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
         registrationStart: Long,
         registrationEnd: Long,
         bookingStart: Long,
@@ -16,11 +39,12 @@ class LotteryController(
         numberOfWinners: Int,
         waitlistCapacity: Int?,
         onSuccess: (String) -> Unit,
-        onFailure: (Exception) -> Unit
+        onFailure: (Exception) -> Unit,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String {
         return lotteryModel.createLottery(
             lotteryName = lotteryName,
-            campsiteId = campsiteId,
+            campsiteIds = campsiteIds,
             registrationStart = registrationStart,
             registrationEnd = registrationEnd,
             bookingStart = bookingStart,
@@ -28,44 +52,8 @@ class LotteryController(
             numberOfWinners = numberOfWinners,
             waitlistCapacity = waitlistCapacity,
             onSuccess = onSuccess,
-            onFailure = onFailure
-        )
-    }
-
-    /**
-     * Updates the registration period for an existing lottery.
-
-     * @param newStart New registration start date and time.
-     * @param newEnd New registration end date and time.
-     */
-    fun updateRegistrationPeriod(
-        lotteryId: String,
-        newStart: Long,
-        newEnd: Long
-    ) {
-        lotteryModel.updateRegistrationPeriod(
-            lotteryId,
-            newStart,
-            newEnd
-        )
-    }
-
-    /**
-     * Updates the booking period for an existing lottery.
-     *
-     * @param lotteryId ID of the lottery to update.
-     * @param newStart New booking start date and time.
-     * @param newEnd New booking end date and time.
-     */
-    fun updateBookingPeriod(
-        lotteryId: String,
-        newStart: Long,
-        newEnd: Long
-    ) {
-        lotteryModel.updateBookingPeriod(
-            lotteryId,
-            newStart,
-            newEnd
+            onFailure = onFailure,
+            invitedCampsiteIds = invitedCampsiteIds
         )
     }
 
@@ -77,34 +65,41 @@ class LotteryController(
      */
     fun getLotteryByCampsiteId(campsiteId: String): Lottery? {
         return lotteryModel.lotteries.find {
-            it.campsiteId == campsiteId
+            campsiteId in it.participatingCampsiteIds()
         }
     }
 
     /**
-     * Updates the number of winners for a lottery.
+     * Finds a lottery using its ID.
+     *
+     * @param lotteryId ID of the lottery.
+     * @return The matching lottery, or null if none exists.
      */
-    fun updateNumberOfWinners(lotteryId: String, newCount: Int) {
-        lotteryModel.updateNumberOfWinners(lotteryId, newCount)
-    }
-
-    /**
-     * Updates the waitlist capacity for a lottery.
-     */
-    fun updateWaitlistCapacity(lotteryId: String, newCapacity: Int?) {
-        lotteryModel.updateWaitlistCapacity(lotteryId, newCapacity)
-    }
-
-    /**
-    Find a lottery using its ID.*/
     fun getLotteryById(lotteryId: String): Lottery? {
         return lotteryModel.lotteries.find {
             it.id == lotteryId
         }
     }
 
+    /**
+     * Saves changes to an owner's lottery listing.
+     *
+     * @param lotteryId ID of the lottery to update.
+     * @param lotteryName New lottery name.
+     * @param registrationStart Registration start in epoch milliseconds.
+     * @param registrationEnd Registration end in epoch milliseconds.
+     * @param bookingStart Booking period start in epoch milliseconds.
+     * @param bookingEnd Booking period end in epoch milliseconds.
+     * @param numberOfWinners Number of winners to draw.
+     * @param waitlistCapacity Maximum entrants, or null for no limit.
+     * @param onSuccess Called after Firebase saves the changes.
+     * @param onFailure Called if the save fails.
+     * @throws IllegalArgumentException If the input is invalid or dates changed after
+     * registration started.
+     */
     fun updateLottery(
         lotteryId: String,
+        campsiteIds: List<String>,
         lotteryName: String,
         registrationStart: Long,
         registrationEnd: Long,
@@ -117,6 +112,7 @@ class LotteryController(
     ) {
         lotteryModel.updateLottery(
             lotteryId = lotteryId,
+            campsiteIds = campsiteIds,
             lotteryName = lotteryName,
             registrationStart = registrationStart,
             registrationEnd = registrationEnd,

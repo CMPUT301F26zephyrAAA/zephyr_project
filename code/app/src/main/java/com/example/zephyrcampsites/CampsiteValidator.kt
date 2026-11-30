@@ -1,3 +1,4 @@
+// Holds the campsite form input and validates required fields.
 package com.example.zephyrcampsites
 
 data class CampsiteFormInput(
@@ -7,8 +8,7 @@ data class CampsiteFormInput(
     val maxOccupancy: String = "",
     val pricePerNight: String = "",
     val tags: String = "",
-    val rules: String = "",
-    val toggle: Boolean = true
+    val rules: String = ""
 )
 
 data class CampsiteFormErrors(
@@ -36,7 +36,7 @@ object CampsiteValidator {
             },
             pricePerNight = when {
                 input.pricePerNight.isBlank() -> "Required"
-                price == null || price < 0 -> "Enter 0 or more"
+                price == null || !price.isFinite() || price < 0 -> "Enter 0 or more"
                 else -> null
             }
         )

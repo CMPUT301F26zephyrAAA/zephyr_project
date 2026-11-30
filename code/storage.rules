@@ -1,0 +1,34 @@
+// Access for the profile and campsite image paths used by the Android app.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, 2026-11-27. See the team AI Documentation.
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function admin() {
+      let accountId = request.auth == null ? '' : 'auth_' + request.auth.uid;
+      return request.auth != null && request.auth.token.get('admin', false) == true &&
+        !firestore.exists(/databases/(default)/documents/revokedAdmins/$(accountId));
+    }
+
+    function owns(accountId) {
+      return request.auth != null && accountId == 'auth_' + request.auth.uid;
+    }
+
+    match /campsites/{campsiteId}/{file} {
+      function activeOwner() {
+        let owner = firestore.get(/databases/(default)/documents/campsite/$(campsiteId)).data.ownerID;
+        return owns(owner) &&
+          !firestore.exists(/databases/(default)/documents/revokedCampsiteOwners/$(owner));
+      }
+      allow get: if true;
+      allow write: if admin() || activeOwner();
+    }
+
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
+    match /profile_images/{accountId}/{file} {
+      allow get, delete: if owns(accountId) || admin();
+      allow create, update: if (owns(accountId) || admin()) &&
+        request.resource.contentType == 'image/jpeg' &&
+        request.resource.size > 0 && request.resource.size <= 150 * 1024;
+    }
+  }
+}

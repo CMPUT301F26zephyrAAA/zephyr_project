@@ -150,7 +150,7 @@ class CampsiteDetailViewTest {
 
         composeTestRule.onNodeWithText("Price per night: Not provided").assertExists()
         composeTestRule.onNodeWithText("Rating: Not rated").assertExists()
-        composeTestRule.onNodeWithText("Owner: owner-demo").assertExists()
+        composeTestRule.onNodeWithText("Owner: Not Provided").assertExists()
         composeTestRule.onNodeWithText("No open fires.\nCancellation requires 24 hours notice.")
             .performScrollTo()
             .assertIsDisplayed()
@@ -166,7 +166,7 @@ class CampsiteDetailViewTest {
 
     @Test
     fun adminDoesNotSeeOwnerControls() {
-        showDetails(account = Account("admin-demo").apply { userType = "admin" })
+        showDetails(account = Account("admin-demo").apply { userType = listOf("admin") })
         composeTestRule.onNodeWithText("Generate/Hide QR").assertDoesNotExist()
         composeTestRule.onNodeWithText("Download/Save QR").assertDoesNotExist()
         composeTestRule.onNodeWithText("Manage Lottery").assertDoesNotExist()
@@ -174,9 +174,21 @@ class CampsiteDetailViewTest {
 
     @Test
     fun differentOwnerDoesNotSeeOwnerControls() {
-        showDetails(account = Account("other-owner").apply { userType = "owner" })
+        showDetails(account = Account("other-owner").apply { userType = listOf("owner") })
         composeTestRule.onNodeWithText("Generate/Hide QR").assertDoesNotExist()
         composeTestRule.onNodeWithText("Download/Save QR").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Manage Lottery").assertDoesNotExist()
+    }
+
+    @Test
+    fun differentOwnerCannotEditOrManageLotteryInOwnerView() {
+        showDetails(
+            account = Account("other-owner").apply { userType = listOf("owner") },
+            showOwnerView = true
+        )
+
+        composeTestRule.onNodeWithText("Generate/Hide QR").assertDoesNotExist()
+        composeTestRule.onNodeWithText("EDIT DETAILS").assertDoesNotExist()
         composeTestRule.onNodeWithText("Manage Lottery").assertDoesNotExist()
     }
 
@@ -190,12 +202,14 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     showOwnerView = true,
-                    account = Account(campsite.ownerID).apply { userType = "owner" },
+                    account = Account(campsite.ownerID).apply { userType = listOf("owner") },
+                    onEdit = {},
                     onManageLottery = { id -> managedId = id }
                 )
             }
         }
 
+        composeTestRule.onNodeWithText("EDIT DETAILS").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Generate/Hide QR").performScrollTo().performClick()
         composeTestRule.onNodeWithContentDescription("Generated QR code of ${campsite.name}")
             .assertExists()
@@ -210,12 +224,14 @@ class CampsiteDetailViewTest {
      * @param imageUrl Local fixture image path, or null for the placeholder.
      * @param ownerName Owner name supplied to the view.
      * @param account Account viewing the campsite.
+     * @param showOwnerView Whether the owner preview is enabled.
      * @param onBack Called when Back is pressed.
      */
     private fun showDetails(
         imageUrl: String? = null,
         ownerName: String? = "Jordan Lee",
         account: Account = Account("entrant-demo"),
+        showOwnerView: Boolean = false,
         onBack: () -> Unit = {}
     ) {
         composeTestRule.setContent {
@@ -223,10 +239,12 @@ class CampsiteDetailViewTest {
                 CampsiteDetailView().DetailView(
                     campsite = campsite,
                     codeGenerator = { _, _ ->
-                        throw AssertionError("Accounts that do not own the campsite must not generate QR codes.")
+                        check(showOwnerView) { "The QR code must not be generated outside owner view." }
+                        ImageBitmap(2, 2)
                     },
                     onBack = onBack,
                     account = account,
+                    showOwnerView = showOwnerView,
                     imageUrl = imageUrl,
                     ownerName = ownerName
                 )
@@ -235,7 +253,7 @@ class CampsiteDetailViewTest {
     }
     // [AI-07] OpenAI, ChatGPT, assistance with developing Compose UI tests and a fake waiting-list implementation for simulating registration and removal operations.
 
-    private class FakeWaitingListGateway : WaitingListGateway {
+    internal class FakeWaitingListGateway : WaitingListGateway {
         var joinCalled = false
         var joined = false
         var failJoin = false
@@ -295,9 +313,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -333,9 +352,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -383,9 +403,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -435,9 +456,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -469,9 +491,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -504,9 +527,10 @@ class CampsiteDetailViewTest {
                     codeGenerator = { _, _ -> ImageBitmap(2, 2) },
                     onBack = {},
                     account = Account("entrant-test").apply {
-                        userType = "entrant"
+                        userType = listOf("entrant")
                     },
                     lottery = lottery,
+                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -531,4 +555,4 @@ class CampsiteDetailViewTest {
         assertTrue(fake.joinCalled)
         assertFalse(fake.joined)
     }
-}
+} 

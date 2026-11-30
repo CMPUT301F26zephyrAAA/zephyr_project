@@ -1,6 +1,8 @@
+// Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 package com.example.zephyrcampsites
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,7 +16,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AdminProfileViewTest {
     @get:Rule val compose = createComposeRule()
-    private val admin = Account("admin", userType = "admin")
+    private val admin = Account("admin", userType = listOf("admin"))
     private val profile =
         Account(
             "entrant",
@@ -26,6 +28,24 @@ class AdminProfileViewTest {
     private class FakeAccountsModel(private val profiles: List<Account>) : AccountsModel() {
         var listens = 0
         var deletions = 0
+        var revocations = 0
+        var removalReason: String? = null
+
+        override fun removeOwnerPrivileges(
+            ownerId: String,
+            reason: String,
+            onSuccess: () -> Unit,
+            onError: (Exception) -> Unit,
+        ) {
+            revocations++
+            removalReason = reason
+            val error = failure
+            if (error == null) {
+                onSuccess()
+            } else {
+                onError(error)
+            }
+        }
         var failure: Exception? = null
 
         override fun observeAccounts(
@@ -58,12 +78,14 @@ class AdminProfileViewTest {
         val model = FakeAccountsModel(listOf(profile))
         var selected: Account? = null
         compose.setContent {
-            AdminBrowseProfileView().AdminProfileListView(admin, model, { selected = it }, {})
+            AdminBrowseProfileView().AdminProfileListView(admin, model, { account, _ ->
+                selected = account
+            }, {})
         }
         compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
         compose.onNodeWithText("Email: taylor@example.com").assertIsDisplayed()
         compose.onNodeWithText("Phone Number: 7805550100").assertIsDisplayed()
-        compose.onNodeWithText("No profile image").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Default profile image").assertIsDisplayed()
         compose.onNodeWithTag("ProfileItem_entrant").performClick()
         compose.runOnIdle {
             assertEquals(profile, selected)
@@ -72,11 +94,66 @@ class AdminProfileViewTest {
     }
 
     @Test
+    fun selectedAdminTabUsesThePaletteAndRestoresItsOriginalColors() {
+        val model = FakeAccountsModel(listOf(profile))
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithText("All"),
+            defaultColors = { listOf(Color.White, Color.Black) },
+            accessibleColors = { listOf(it.primaryContainer, it.onPrimaryContainer) }
+        ) {
+            AdminBrowseProfileView().AdminProfileListView(
+                account = admin,
+                accountsModel = model,
+                onProfileSelected = { _, _ -> },
+                onBack = {}
+            )
+        }
+        compose.onNodeWithText("All").assertIsSelected()
+    }
+
+    @Test
+    fun ownersTabRequiresARegisteredCampsiteAndKeepsBackVisible() {
+        val entrant = profile
+        val owner = Account("owner", name = "Owner Profile")
+        val adminProfile = admin.copy(name = "Admin Profile")
+        val model = FakeAccountsModel(listOf(entrant, owner, adminProfile))
+        val registeredOwnerIds = mutableStateOf(setOf(owner.id))
+        var openedFromOwners: Boolean? = null
+        compose.setContent {
+            AdminBrowseProfileView().AdminProfileListView(
+                admin, model, { _, fromOwners -> openedFromOwners = fromOwners }, {},
+                registeredOwnerIds = registeredOwnerIds.value,
+            )
+        }
+        compose.onNodeWithText("All").assertIsSelected()
+        compose.onNodeWithText("Admin Profile").assertIsDisplayed()
+        compose.onNodeWithTag("ProfileItem_owner").performClick()
+        compose.runOnIdle { assertEquals(false, openedFromOwners) }
+
+        compose.onNodeWithText("Owners").performClick().assertIsSelected()
+        compose.onNodeWithText("Owner Profile").assertIsDisplayed()
+        compose.onNodeWithTag("ProfileItem_owner").performClick()
+        compose.runOnIdle { assertEquals(true, openedFromOwners) }
+        compose.onNodeWithText("Taylor Morgan").assertDoesNotExist()
+        compose.onNodeWithText("Admin Profile").assertDoesNotExist()
+
+        compose.runOnIdle { registeredOwnerIds.value = emptySet() }
+        compose.onNodeWithText("No profiles found.").assertIsDisplayed()
+
+        compose.onNodeWithText("Entrants").performClick().assertIsSelected()
+        compose.onNodeWithText("Taylor Morgan").assertIsDisplayed()
+        compose.onNodeWithTag("ProfileItem_owner").performClick()
+        compose.runOnIdle { assertEquals(false, openedFromOwners) }
+        compose.onNodeWithText("BACK").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, model.listens) }
+    }
+
+    @Test
     fun emptyListAndBackAreDisplayed() {
         var back = false
         compose.setContent {
             AdminBrowseProfileView()
-                .AdminProfileListView(admin, FakeAccountsModel(emptyList()), {}, { back = true })
+                .AdminProfileListView(admin, FakeAccountsModel(emptyList()), { _, _ -> }, { back = true })
         }
         compose.onNodeWithText("No profiles found.").assertIsDisplayed()
         compose.onNodeWithText("BACK").performClick()
@@ -87,10 +164,41 @@ class AdminProfileViewTest {
     fun nonAdminDoesNotStartProfileListener() {
         val model = FakeAccountsModel(listOf(profile))
         compose.setContent {
-            AdminBrowseProfileView().AdminProfileListView(Account("entrant"), model, {}, {})
+            AdminBrowseProfileView().AdminProfileListView(Account("entrant"), model, { _, _ -> }, {})
         }
         compose.onNodeWithText("Administrator access required.").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, model.listens) }
+    }
+
+    @Test
+    fun ownerRevocationRequiresAReasonAndShowsSuccess() {
+        val model = FakeAccountsModel(listOf(profile))
+        compose.setContent {
+            AdminBrowseProfileView().AdminProfileDetailView(
+                admin, profile, AccountsController(model), {}, {},
+                showOwnerRemoval = true,
+            )
+        }
+        val removeButton = compose.onNodeWithText("Remove Owner Privileges")
+        val deleteProfile = compose.onNodeWithTag("AdminDeleteProfileButton")
+        removeButton.assertIsDisplayed()
+        deleteProfile.assertIsDisplayed()
+        assertTrue(removeButton.fetchSemanticsNode().boundsInRoot.bottom <=
+            deleteProfile.fetchSemanticsNode().boundsInRoot.top)
+        removeButton.performClick()
+        compose.onNodeWithText("Remove Privileges").assertIsNotEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(0, model.revocations) }
+
+        removeButton.performClick()
+        compose.onNodeWithText("Reason for removal").performTextInput("Policy violation")
+        compose.onNodeWithText("Remove Privileges").performClick()
+        compose.onNodeWithText("Owner privileges removed.").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, model.revocations)
+            assertEquals("Policy violation", model.removalReason)
+            assertEquals(0, model.deletions)
+        }
     }
 
     @Test
@@ -107,13 +215,14 @@ class AdminProfileViewTest {
                     {},
                 )
         }
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithText("Remove Owner Privileges").assertDoesNotExist()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle {
             assertEquals(0, model.deletions)
             assertFalse(returned)
         }
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithTag("ConfirmRemoveProfile").performClick()
         compose.runOnIdle {
             assertEquals(1, model.deletions)
@@ -138,7 +247,7 @@ class AdminProfileViewTest {
                     {},
                 )
         }
-        compose.onNodeWithTag("AdminDeleteProfileButton").performScrollTo().performClick()
+        compose.onNodeWithTag("AdminDeleteProfileButton").performClick()
         compose.onNodeWithTag("ConfirmRemoveProfile").performClick()
         compose.onNodeWithText("Permission denied").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertFalse(returned) }

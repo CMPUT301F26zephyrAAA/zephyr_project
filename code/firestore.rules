@@ -1,0 +1,383 @@
+// Firestore rules for reservation chat, verified accounts, and lottery notifications.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, write protection, 2026-11-27.
+// accounts/{accountId}: auth_<Firebase UID>. Preferences are booleans.
+// lottery/{lotteryId}: campsiteId, registration millis, entrantCount and waitlistChangeAccountId.
+// waitingList/{lotteryId}_{accountId}: paired entry for the lottery's counter transaction.
+// revokedCampsiteOwners/{accountId}: server-written catalogue visibility flag.
+// ownerRemovalAudit/{accountId}: server-written adminId, ownerId, reason, timestamp.
+// campsite/{campsiteId}: ownerID supplies the owner account for the reservation.
+// reservation/{reservationId}: accountId, campsiteId, bookedPeriodStart, bookedPeriodEnd, cancelled.
+// reservationChat/{reservationId}: entrantAccountId, ownerAccountId, campsiteId. Immutable.
+// messages/{messageId}: senderUid, senderAccountId, text (1 to 2,000 characters), sentAt (server timestamp).
+// New messages require recipientAccountId and reservationId. Older messages remain readable.
+// readReceipts/{accountId}: readAt (newest incoming message timestamp seen).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedAccount(accountId) {
+      return request.auth != null && validId(accountId) &&
+        accountId == 'auth_' + request.auth.uid;
+    }
+
+    function accountRecord(accountId) {
+      return /databases/$(database)/documents/accounts/$(accountId);
+    }
+
+    function notificationAdmin() {
+      let accountId = request.auth == null ? '' : 'auth_' + request.auth.uid;
+      return request.auth != null && request.auth.token.get('admin', false) == true &&
+        !exists(/databases/$(database)/documents/revokedAdmins/$(accountId));
+    }
+
+    function validManagedProfile(accountId) {
+      let data = request.resource.data;
+      return data.get('id', accountId) == accountId &&
+        data.get('notificationsEnabled', true) is bool;
+    }
+
+    match /accounts/{accountId} {
+      allow create: if verifiedAccount(accountId) &&
+        validManagedProfile(accountId) &&
+        request.resource.data.keys().hasOnly(['id', 'userType', 'notificationsEnabled']) &&
+        request.resource.data.id == accountId &&
+        request.resource.data.notificationsEnabled is bool &&
+        request.resource.data.userType == ['entrant', 'owner'];
+      allow get: if verifiedAccount(accountId) || notificationAdmin();
+      allow list: if notificationAdmin();
+      allow update: if validManagedProfile(accountId) &&
+        ((verifiedAccount(accountId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'email', 'phoneNumber', 'notificationsEnabled',
+              'imagePath', 'compressedImage', 'imageUploadedAt', 'pendingImageDeletion'
+            ]) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingImageDeletion']) ||
+            !('pendingImageDeletion' in request.resource.data) ||
+            (request.resource.data.pendingImageDeletion == resource.data.get('imagePath', '') &&
+              request.resource.data.pendingImageDeletion != request.resource.data.imagePath))) ||
+          (notificationAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'imagePath', 'compressedImage'
+            ])));
+      // Profile deletion and dependant writes are performed by deleteProfile.
+    }
+
+    function ownerNotRevoked(accountId) {
+      return validId(accountId) &&
+        !exists(/databases/$(database)/documents/revokedCampsiteOwners/$(accountId));
+    }
+
+    match /revokedCampsiteOwners/{accountId} {
+      allow read: if request.auth != null;
+    }
+
+    match /ownerRemovalAudit/{accountId} {
+      allow read: if notificationAdmin();
+    }
+
+    function campsiteRecord(campsiteId) {
+      return /databases/$(database)/documents/campsite/$(campsiteId);
+    }
+
+    match /campsite/{campsiteId} {
+      allow read: if true;
+      allow create: if verifiedAccount(request.resource.data.get('ownerID', '')) &&
+        !exists(/databases/$(database)/documents/campsite/$(campsiteId)/identity/registration) &&
+        accountActive(request.resource.data.ownerID) &&
+        ownerNotRevoked(request.resource.data.ownerID) &&
+        request.resource.data.get('rating', []) == [] &&
+        request.resource.data.get('averageRating', null) == null;
+      allow update: if request.resource.data.get('ownerID', '') == resource.data.get('ownerID', '') &&
+        ((verifiedAccount(resource.data.get('ownerID', '')) &&
+          ownerNotRevoked(resource.data.ownerID) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'rating', 'averageRating', 'maxOccupancy', 'bookingPeriodStart', 'bookingPeriodEnd'
+          ])) ||
+          (notificationAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));
+      // The removeRegisteredCampsite callable updates lotteries and inboxes atomically.
+
+      // Issued numbers survive deletion of their parent so an old QR cannot open a new site.
+      match /identity/registration {
+        allow get: if request.auth != null;
+        allow create: if request.resource.data.keys().hasOnly(['issued']) &&
+          request.resource.data.issued == true &&
+          !exists(campsiteRecord(campsiteId)) &&
+          verifiedAccount(getAfter(campsiteRecord(campsiteId)).data.ownerID);
+      }
+
+      match /ratings/{accountId} {
+        allow read: if request.auth != null;
+      }
+    }
+
+    function lotteryRecord(lotteryId) {
+      return /databases/$(database)/documents/lottery/$(lotteryId);
+    }
+
+    function lotteryOwner(lottery) {
+      let campsiteId = lottery.get('campsiteId', '');
+      return validId(campsiteId) && exists(campsiteRecord(campsiteId)) ?
+        get(campsiteRecord(campsiteId)).data.get('ownerID', '') : '';
+    }
+
+    function registrationRecord(lotteryId, accountId) {
+      return /databases/$(database)/documents/waitingList/$(lotteryId + '_' + accountId);
+    }
+
+    // Allows an entrant to check their own canonical registration path before it exists.
+    // This keeps first-time joins from failing while never revealing another entrant's path.
+    function isOwnRegistrationPath(registrationId) {
+      return request.auth != null &&
+        registrationId.matches('[^/]+_auth_' + request.auth.uid);
+    }
+
+    // Owners can read registrations for their own lottery without accessing profiles.
+    function ownsLottery(lotteryId) {
+      let lotteryPath = lotteryRecord(lotteryId);
+      return request.auth != null && validId(lotteryId) && exists(lotteryPath) &&
+        validId(get(lotteryPath).data.get('campsiteId', '')) &&
+        exists(campsiteRecord(get(lotteryPath).data.get('campsiteId', ''))) &&
+        get(campsiteRecord(get(lotteryPath).data.get('campsiteId', '')))
+          .data.get('ownerID', '') == 'auth_' + request.auth.uid &&
+        accountActive('auth_' + request.auth.uid);
+    }
+
+    function drawOpen(lottery) {
+      return lottery.get('drawCompleted', false) == false &&
+        lottery.get('drawStatus', 'PENDING') == 'PENDING';
+    }
+
+    function joiningAllowed(lottery) {
+      let time = request.time.toMillis();
+      let capacity = lottery.get('waitlistCapacity', null);
+      return drawOpen(lottery) && lottery.registrationStart <= time &&
+        time < lottery.registrationEnd && lottery.entrantCount is int &&
+        (capacity == null || lottery.entrantCount < capacity);
+    }
+
+    function accountActive(accountId) {
+      return exists(accountRecord(accountId)) &&
+        get(accountRecord(accountId)).data.get('deletionPending', false) == false;
+    }
+
+    function countMatchesChange(lotteryId, accountId, before, after) {
+      let entry = registrationRecord(lotteryId, accountId);
+      return before is int && before >= 0 && after is int &&
+        ((after == before + 1 && !exists(entry) && existsAfter(entry)) ||
+          (after == (before > 0 ? before - 1 : 0) && exists(entry) && !existsAfter(entry)));
+    }
+
+    function validCountUpdate(lotteryId) {
+      let next = request.resource.data;
+      let accountId = next.get('waitlistChangeAccountId', '');
+      return next.diff(resource.data).affectedKeys()
+        .hasOnly(['entrantCount', 'waitlistChangeAccountId']) &&
+        validId(accountId) && (verifiedAccount(accountId) || notificationAdmin()) &&
+        countMatchesChange(lotteryId, accountId, resource.data.entrantCount, next.entrantCount);
+    }
+
+    match /lottery/{lotteryId} {
+      allow read: if true;
+      // Callables enforce the registration cutoff and serialize booking periods.
+      // The winner count changes only through saveLotterySettings, which locks it
+      // with server time once registration starts.
+      allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
+        validCountUpdate(lotteryId);
+      allow delete: if notificationAdmin();
+    }
+
+    function validRegistration(entry, registrationId) {
+      return validId(entry.accountId) && validId(entry.lotteryId) &&
+        registrationId == entry.lotteryId + '_' + entry.accountId;
+    }
+
+    function verifiedJoin(entry) {
+      let path = lotteryRecord(entry.lotteryId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return verifiedAccount(entry.accountId) && accountActive(entry.accountId) &&
+        entry.keys().hasOnly(['id', 'name', 'accountId', 'lotteryId', 'joinedAt', 'drawStatus', 'backupPosition']) &&
+        entry.get('id', entry.lotteryId + '_' + entry.accountId) == entry.lotteryId + '_' + entry.accountId &&
+        entry.get('name', '') == '' &&
+        entry.get('drawStatus', 'WAITING') == 'WAITING' &&
+        entry.get('backupPosition', 0) == 0 && entry.joinedAt is int &&
+        joiningAllowed(before) && ownerNotRevoked(lotteryOwner(before)) &&
+        after.waitlistChangeAccountId == entry.accountId &&
+        after.entrantCount == before.entrantCount + 1;
+    }
+
+    function verifiedLeave(entry) {
+      let path = lotteryRecord(entry.lotteryId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return (notificationAdmin() || (verifiedAccount(entry.accountId) && drawOpen(before))) &&
+        after.waitlistChangeAccountId == entry.accountId &&
+        after.entrantCount == (before.entrantCount > 0 ? before.entrantCount - 1 : 0);
+    }
+
+    match /waitingList/{registrationId} {
+      // The requesting entrant can get their canonical path even when it is not yet present.
+      // Current campsite owners and admins can read existing registrations.
+      allow get: if isOwnRegistrationPath(registrationId) || notificationAdmin() ||
+        ownsLottery(resource.data.lotteryId);
+      allow list: if notificationAdmin() || ownsLottery(resource.data.lotteryId);
+      allow create: if validRegistration(request.resource.data, registrationId) &&
+        verifiedJoin(request.resource.data);
+      allow delete: if validRegistration(resource.data, registrationId) &&
+        ((notificationAdmin() && !existsAfter(lotteryRecord(resource.data.lotteryId))) ||
+          verifiedLeave(resource.data));
+    }
+
+    match /lotteryDrawResults/{lotteryId} {
+      allow read: if request.auth != null;
+      // Declines, promotions, and queue changes are server-managed.
+    }
+
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Entrants use the server write time
+    // for direct cancellations; owner rejections go through the callable.
+    match /reservation/{reservationId} {
+      function ownsReservedCampsite() {
+        let ownerId = chatOwner(resource.data.get('campsiteId', ''));
+        return verifiedAccount(ownerId) && ownerNotRevoked(ownerId);
+      }
+
+      function validCancellation() {
+        let next = request.resource.data;
+        return resource.data.get('cancelled', true) == false &&
+          resource.data.get('bookedPeriodStart', null) is timestamp &&
+          request.time < resource.data.bookedPeriodStart &&
+          next.cancelled == true && next.status == 'cancelled' &&
+          next.cancelledBy == 'auth_' + request.auth.uid &&
+          next.cancelledByRole == 'entrant' &&
+          next.cancelledAt == request.time &&
+          next.diff(resource.data).affectedKeys().hasOnly([
+            'cancelled', 'status', 'cancelledAt', 'cancelledBy', 'cancelledByRole',
+            'cancellationReason'
+          ]);
+      }
+
+      allow get: if verifiedAccount(resource.data.get('accountId', '')) ||
+        notificationAdmin() || ownsReservedCampsite();
+      allow list: if verifiedAccount(resource.data.get('accountId', '')) || notificationAdmin();
+      // The reservation holder can cancel their own upcoming stay directly.
+      // An owner rejection must use rejectOwnerReservation, which performs
+      // ownership, lifecycle, audit, notification, and availability checks.
+      allow update: if verifiedAccount(resource.data.get('accountId', '')) &&
+        validCancellation();
+    }
+
+    function validId(value) {
+      return value is string && value.size() > 0 && value.size() <= 128 &&
+        value.matches('[^/]+') && !(value in ['.', '..']);
+    }
+
+    // AI Citation [AI-05-Bhav] (Bhav Saluja)
+    // OpenAI, Codex, November 27, 2026. Derives chat access from the saved booking and campsite.
+    // See the team AI Documentation.
+    function chatBooking(reservationId) {
+      let reservation = get(/databases/$(database)/documents/reservation/$(reservationId));
+      return reservation == null ? {} : reservation.data;
+    }
+
+    function chatOwner(campsiteId) {
+      let campsite = validId(campsiteId) ? get(campsiteRecord(campsiteId)) : null;
+      return campsite == null ? '' : campsite.data.get('ownerID', '');
+    }
+
+    function canOpenChat(booking, ownerId) {
+      let entrantId = booking.get('accountId', '');
+      return request.auth != null &&
+        booking.get('cancelled', true) == false &&
+        booking.get('bookedPeriodStart', null) is timestamp &&
+        booking.get('bookedPeriodEnd', null) is timestamp &&
+        booking.bookedPeriodStart < booking.bookedPeriodEnd &&
+        (verifiedAccount(entrantId) ||
+          (verifiedAccount(ownerId) && ownerNotRevoked(ownerId))) &&
+        validId(entrantId) && entrantId.matches('auth_.+') && accountActive(entrantId) &&
+        validId(ownerId) && ownerId.matches('auth_.+') && accountActive(ownerId);
+    }
+
+    function sameBooking(data, booking, ownerId) {
+      return data.entrantAccountId == booking.accountId &&
+        data.ownerAccountId == ownerId && data.campsiteId == booking.campsiteId;
+    }
+
+    function isValidConversation(data, booking, ownerId) {
+      return data.keys().hasOnly(['entrantAccountId', 'ownerAccountId', 'campsiteId']) &&
+        sameBooking(data, booking, ownerId);
+    }
+
+    // AI Citation [AI-11-Bhav] (Bhav Saluja)
+    // OpenAI, Codex, November 28, 2026. Required and validated routing IDs on message creation.
+    // See Bhav's entry in the team's AI Documentation.
+    function isValidMessage(data, booking, ownerId, reservationId) {
+      let recipientId = data.senderAccountId == ownerId ? booking.accountId : ownerId;
+      return data.keys().hasOnly([
+          'senderUid', 'senderAccountId', 'recipientAccountId', 'reservationId', 'text', 'sentAt'
+        ]) &&
+        data.keys().hasAll(['recipientAccountId', 'reservationId']) &&
+        data.senderUid == request.auth.uid && data.senderAccountId in [booking.accountId, ownerId] &&
+        verifiedAccount(data.senderAccountId) &&
+        data.recipientAccountId == recipientId && data.reservationId == reservationId &&
+        data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+        data.text.matches('(?s).*\\S.*') &&
+        data.sentAt == request.time;
+    }
+
+    match /reservationChat/{reservationId} {
+      function canReadConversation(booking, data) {
+        let ownerId = chatOwner(booking.get('campsiteId', ''));
+        return canOpenChat(booking, ownerId) &&
+          (data == null || sameBooking(data, booking, ownerId));
+      }
+
+      function canCreateConversation(booking) {
+        let ownerId = chatOwner(booking.get('campsiteId', ''));
+        return canOpenChat(booking, ownerId) &&
+          isValidConversation(request.resource.data, booking, ownerId);
+      }
+
+      allow get: if canReadConversation(chatBooking(reservationId), resource == null ? null : resource.data);
+      allow create: if canCreateConversation(chatBooking(reservationId));
+
+      function canAccessChat(booking, ownerId) {
+        let conversation = get(/databases/$(database)/documents/reservationChat/$(reservationId));
+        return canOpenChat(booking, ownerId) && conversation != null &&
+          sameBooking(conversation.data, booking, ownerId);
+      }
+
+      match /messages/{messageId} {
+        function canReadMessages(booking) {
+          return canAccessChat(booking, chatOwner(booking.get('campsiteId', '')));
+        }
+
+        function canSendMessage(booking) {
+          let ownerId = chatOwner(booking.get('campsiteId', ''));
+          return canAccessChat(booking, ownerId) &&
+            isValidMessage(request.resource.data, booking, ownerId, reservationId);
+        }
+
+        allow read: if canReadMessages(chatBooking(reservationId));
+        allow create: if canSendMessage(chatBooking(reservationId));
+      }
+
+      match /readReceipts/{accountId} {
+        function ownsReceipt(booking) {
+          let ownerId = chatOwner(booking.get('campsiteId', ''));
+          return verifiedAccount(accountId) && accountId in [booking.get('accountId', ''), ownerId] &&
+            canAccessChat(booking, ownerId);
+        }
+
+        function validReceipt(data) {
+          return data.keys().hasOnly(['readAt']) && data.readAt is timestamp && data.readAt <= request.time;
+        }
+
+        allow get: if ownsReceipt(chatBooking(reservationId));
+        allow create: if ownsReceipt(chatBooking(reservationId)) && validReceipt(request.resource.data);
+        allow update: if ownsReceipt(chatBooking(reservationId)) &&
+          validReceipt(request.resource.data) && request.resource.data.readAt >= resource.data.readAt;
+      }
+    }
+  }
+}

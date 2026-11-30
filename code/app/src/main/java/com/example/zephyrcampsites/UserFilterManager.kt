@@ -1,9 +1,15 @@
+// AI Citation [AI-21-Bhav]
+// OpenAI, Codex, 2026-11-29. Keeps filters scrollable on narrow screens.
+// See Bhav's entry in the team AI Documentation.
+// Renders and updates the entrant campsite filters.
 package com.example.zephyrcampsites
 
 import android.Manifest
 import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,12 +22,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuBoxScope
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +65,7 @@ class UserFilterManager {
      * @SuppressLint is used for shushing IDE about missing permissions, checks are implemented already
      *
      * @param locationClient Location provider client, used to get device location. Has to be instantiated inside MainActivity's onCreate method, therefore it is passed in.
+     * @param modifier Bounds the scrollable filter panel within the results screen.
      * @param clearFilter Method to respond when filter is cleared
      * @param onError Displays a validation error and its dismissal action.
      * @param currentUserFilters Filter values retained when returning from details.
@@ -70,27 +77,21 @@ class UserFilterManager {
         locationClient: FusedLocationProviderClient,
         clearFilter: () -> Unit,
         onError: @Composable ((String, String, () -> Unit) -> Unit),
-        currentUserFilters: UserFilter
+        currentUserFilters: UserFilter,
+        modifier: Modifier = Modifier
     ) {
         // Helpers for permissions and timezone converts
         val permissionLauncher = PermissionHandlers().locationHandler(locationClient, { location -> currentUserFilters.deviceLocation = location })
         val helpers = LocalConverter()
 
         // Acquires current filters from currentUserFilters
-        var startDate by remember { mutableStateOf(currentUserFilters.startDate) }
-        var endDate by remember { mutableStateOf(currentUserFilters.endDate) }
         val guests: TextFieldState = rememberTextFieldState(initialText = currentUserFilters.guests?.toString().orEmpty())
 
         // Configurations for filter options
-        val distanceOptions = listOf(15, 30, 50, 100) // List of selectable distances (in km)
         var distanceDropdownMenuText by remember { mutableStateOf("Select distance (default: unlimited)") }
         if (currentUserFilters.distanceLimit != Int.MAX_VALUE) { // For setting what is displayed as text when dropdown is closed
             distanceDropdownMenuText = "${currentUserFilters.distanceLimit}km"
         }
-        val dateRangePickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = startDate?.time,
-            initialSelectedEndDateMillis = endDate?.time,
-        ) // For setting what the user has already selected as the displayed date in picker
 
         // Flags to track current states
         var dateSelect by remember { mutableStateOf(false) } // Flag to track if user is selecting date
@@ -105,18 +106,19 @@ class UserFilterManager {
 
         val userLocale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] // Gets locale in a composable way, allows update if changed while app is open. Ref: https://stackoverflow.com/a/70617283
 
-        Card(modifier = Modifier
+        Card(modifier = modifier
             .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
             .padding(horizontal = 10.dp)) {
             Column(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.tertiary)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Choose maximum distance for campsite: ",
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -143,22 +145,15 @@ class UserFilterManager {
                             colors = ExposedDropdownMenuDefaults.textFieldColors(),
                         )
 
-                        ExposedDropdownMenu(
+                        DistanceOptionsMenu(
                             expanded = distanceSelect,
-                            onDismissRequest = { distanceSelect = false }
-                        ) {
-                            distanceOptions.forEach { selection ->
-                                DropdownMenuItem(
-                                    onClick = { // Records the chosen limit, changes the dropdown menu text (when closed), and closes menu
-                                        currentUserFilters.distanceLimit = selection
-                                        distanceDropdownMenuText = "${selection}km"
-                                        distanceSelect = false
-                                    },
-                                    text = { Text(text = "${selection}km") },
-                                    modifier = Modifier.testTag("DistanceOption${selection}")
-                                )
+                            onDismissRequest = { distanceSelect = false },
+                            onSelected = { selection ->
+                                currentUserFilters.distanceLimit = selection
+                                distanceDropdownMenuText = "${selection}km"
+                                distanceSelect = false
                             }
-                        }
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.size(20.dp))
@@ -171,7 +166,7 @@ class UserFilterManager {
                     Text(
                         text = "Current selected date: " +
                             "${formatter.format(selectedStart)} to ${formatter.format(selectedEnd)}",
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
 
@@ -180,7 +175,13 @@ class UserFilterManager {
                         Text(text = "Click to select dates you want to stay...")
                     }
                     if (dateSelect) {
-                        DatePickerDialog(
+                        // AI Citation [AI-24-Bhav]. Restore saved local dates in the UTC picker.
+                        // See Bhav's entry in the team AI Documentation.
+                        val dateRangePickerState = rememberDateRangePickerState(
+                            initialSelectedStartDateMillis = selectedStart?.let { helpers.pickerDateMillis(it.time) },
+                            initialSelectedEndDateMillis = selectedEnd?.let { helpers.pickerDateMillis(it.time) }
+                        )
+                        AppDatePickerDialog(
                             onDismissRequest = { dateSelect = false },
                             confirmButton = {
                                 TextButton(
@@ -198,7 +199,9 @@ class UserFilterManager {
                                             dateSelected = true
                                             datesTriggered = true
                                         }
-                                    }, modifier = Modifier.testTag("DateSelectConfirm")
+                                    },
+                                    enabled = dateRangePickerState.selectedEndDateMillis != null,
+                                    modifier = Modifier.testTag("DateSelectConfirm")
                                 ) { Text("Confirm") }
                             },
                             dismissButton = {
@@ -249,9 +252,6 @@ class UserFilterManager {
                     Spacer(modifier = Modifier.weight(1f))
                     Button(
                         onClick = { // Resets all function variables and currentUserFilters, alongside relevant flags
-                            startDate = null
-                            endDate = null
-
                             currentUserFilters.startDate = null
                             currentUserFilters.endDate = null
                             guests.edit { replace(0, length, "1") }
@@ -274,6 +274,25 @@ class UserFilterManager {
                     alertTriggered = false
                     guests.edit { replace(0, length, "10") }
                 })
+        }
+    }
+}
+
+/** Shows the available distance limits under the filter field. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ExposedDropdownMenuBoxScope.DistanceOptionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    onSelected: (Int) -> Unit
+) {
+    AppExposedDropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
+        for (distance in listOf(15, 30, 50, 100)) {
+            DropdownMenuItem(
+                text = { Text("${distance}km") },
+                onClick = { onSelected(distance) },
+                modifier = Modifier.testTag("DistanceOption$distance")
+            )
         }
     }
 }

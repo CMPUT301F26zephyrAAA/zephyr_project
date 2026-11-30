@@ -1,3 +1,4 @@
+// Validates campsite edits and coordinates publishing and loading.
 package com.example.zephyrcampsites
 
 import android.location.Location
@@ -28,6 +29,20 @@ class CampsiteController(val model: CampsiteModel) {
         }
     }
 
+    /**
+     * Retrieves all campsites associated with the specified owner.
+     *
+     * @param ownerId The unique ID of the campsite owner.
+     * @return A list of campsites belonging to the owner.
+     * @throws IllegalStateException If the database cannot be reached.
+     */
+    fun getOwnerCampsites(ownerId: String): List<Campsite> {
+        if (model.error != null) {
+            throw IllegalStateException("Unable to reach database.")
+        }
+
+        return filterOwnerCampsites(model.campsites, ownerId)
+    }
 
     fun validate(input: CampsiteFormInput): CampsiteFormErrors = CampsiteValidator.validate(input)
 
@@ -72,7 +87,6 @@ class CampsiteController(val model: CampsiteModel) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() },
             rules = input.rules.trim(),
-            toggle = input.toggle,
             geolocation = geolocation,
             startDate = startDate,
             endDate = endDate,
@@ -116,7 +130,7 @@ class CampsiteController(val model: CampsiteModel) {
         }
 
         // Only the campsite owner can edit it
-        if (account.userType != "owner" || account.id != campsite.ownerID) {
+        if ("owner" !in account.userType || account.id != campsite.ownerID) {
             onFailure("You do not have permission to edit this campsite.")
             return
         }
@@ -126,26 +140,6 @@ class CampsiteController(val model: CampsiteModel) {
 
         if (errors.hasErrors) {
             onFailure("Please fix the highlighted fields.")
-            return
-        }
-
-        // Prevent occupancy reductions until reservation checks exist
-        val newOccupancy = input.maxOccupancy.trim().toIntOrNull()
-
-        if (newOccupancy == null) {
-            onFailure("Invalid maximum occupancy.")
-            return
-        }
-
-        if (newOccupancy < campsite.maxOccupancy) {
-            onFailure(
-                "Cannot reduce maximum occupancy until reservations can be checked."
-            )
-            return
-        }
-
-        if (startDate != campsite.bookingPeriodStart || endDate != campsite.bookingPeriodEnd) {
-            onFailure("Availability dates cannot be changed until reservations can be checked.")
             return
         }
 
@@ -177,7 +171,7 @@ class CampsiteController(val model: CampsiteModel) {
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit,
     ) {
-        if (account?.userType != "admin" || account.id.isBlank()) {
+        if (account == null || "admin" !in account.userType || account.id.isBlank()) {
             onFailure("Only administrators can remove campsites.")
             return
         }
@@ -228,30 +222,17 @@ class CampsiteController(val model: CampsiteModel) {
                 latitude = campsite.geolocation.latitude
                 longitude = campsite.geolocation.longitude
             }
-            // TODO: WHEN BOOKING MODEL IS DONE: Modify logic to check date first, then query for max amount of occupants within date range and pass that to guestsCheck
             if (
-                regexCheck(searchString, campsite.name, campsite.location) &&
+                (campsite.name.contains(searchString, ignoreCase = true) ||
+                    campsite.location.contains(searchString, ignoreCase = true)) &&
                 locationCheck(campsiteLocConvert, deviceLocation, distanceLimit) &&
                 matchDate &&
-                guestsCheck(campsite.maxOccupancy, 0, guests) //0 for now, check bookings for total bookers later
+                (guests == null || campsite.maxOccupancy >= guests)
             ) {
                 resultList.add(campsite)
             }
         }
         return resultList
-    }
-
-    /**
-     * (Preliminary) Gets the main image for a campsite.
-     * Currently, does not do anything as image storage has not been set up.
-     *
-     * @param id ID of campsite to retrieve image for.
-     */
-    fun imageGetter(id: Int) : String {
-        if (model.error != null) {
-            throw IllegalStateException("Unable to reach database.")
-        }
-        return model.getCampsiteImage("campsite/$id.png")
     }
 
     /**
@@ -267,23 +248,6 @@ class CampsiteController(val model: CampsiteModel) {
         onError: (Exception) -> Unit
     ) {
         model.getCampsiteImage(path = path, onResult = onResult, onError = onError)
-    }
-
-    /**
-     * Private helper function to check for partial, case-insensitive match.
-     * Will return true if search is completely empty.
-     *
-     * @param search String to search for
-     * @param name Name string to search within
-     * @param location Location string to search within
-     * @return Type boolean of if search is a (partial, case-insensitive) match with either name or location.
-     */
-    private fun regexCheck(search : String, name : String, location : String) : Boolean {
-        if (search == "") {
-            return true
-        }
-        val regex = Regex(pattern = search, option = RegexOption.IGNORE_CASE)
-        return (regex.containsMatchIn((name)) || regex.containsMatchIn(location))
     }
 
     /**
@@ -320,23 +284,6 @@ class CampsiteController(val model: CampsiteModel) {
     }
 
     /**
-     * Private helper function to check if campsite can hold amount of prospective guests.
-     * Checks for capacity only, not dates.
-     * Will return true if guest amount of null.
-     *
-     * @param max Maximum occupancy of target campsite
-     * @param occupied Amount of guests already booked
-     * @param guests Amount of prospective guests
-     * @return Type boolean of if campsite can hold amount of guests.
-     */
-    private fun guestsCheck( max: Int, occupied: Int, guests: Int?) : Boolean {
-        if (guests == null) {
-            return true
-        }
-        return (max - occupied >= guests)
-    }
-
-    /**
      * Requests removal of a selected campsite image for an administrator.
      *
      * @param account Current administrator.
@@ -352,7 +299,7 @@ class CampsiteController(val model: CampsiteModel) {
         onSuccess: () -> Unit,
         onError: (Exception) -> Unit,
     ) {
-        if (account?.userType != "admin" || account.id.isBlank()) {
+        if (account == null || "admin" !in account.userType || account.id.isBlank()) {
             onError(IllegalArgumentException("Only administrators can remove images."))
             return
         }
@@ -367,7 +314,7 @@ class CampsiteController(val model: CampsiteModel) {
         onSuccess: () -> Unit,
         onError: (Exception) -> Unit
     ) {
-        if (account?.userType != "admin" || account.id.isBlank()) {
+        if (account?.userType?.contains("admin") != true || account.id.isBlank()) {
             onError(
                 IllegalArgumentException(
                     "Only administrators can remove images."
@@ -383,5 +330,25 @@ class CampsiteController(val model: CampsiteModel) {
             onSuccess = onSuccess,
             onError = onError
         )
+    }
+}
+
+/**
+ * Filters campsites belonging to the specified owner.
+ *
+ * @param campsites List of registered campsites.
+ * @param ownerId ID of the campsite owner.
+ * @return Campsites belonging to the specified owner.
+ */
+internal fun filterOwnerCampsites(
+    campsites: List<Campsite>,
+    ownerId: String
+): List<Campsite> {
+    if (ownerId.isBlank()) {
+        return emptyList()
+    }
+
+    return campsites.filter {
+        it.ownerID == ownerId
     }
 }

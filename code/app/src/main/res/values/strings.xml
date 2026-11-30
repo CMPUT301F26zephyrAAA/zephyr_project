@@ -11,7 +11,7 @@
     <string name="policy_reservations_heading">Reservations</string>
     <string name="policy_reservations_body">If selected, review the dates still available before confirming a reservation. Another winner may have already reserved the dates you wanted. If no suitable dates remain, you can decline the reservation opportunity.</string>
     <string name="policy_rules_heading">Campsite rules and cancellation</string>
-    <string name="policy_rules_body">Read the campsite details, rules, and cancellation policy before confirming a reservation. If the owner requires acknowledgment of the rules, you must accept them before confirming. Refer to the campsite\'s own policy when considering a cancellation.</string>
+    <string name="policy_rules_body">Read and accept the campsite rules and cancellation policy before confirming a reservation. Refer to the campsite\'s own policy when considering a cancellation.</string>
     <string name="policy_notifications_heading">Notifications</string>
     <string name="policy_notifications_body">Notification preferences let entrants choose whether to receive app notifications. Turning notifications off does not change lottery results or reservation records. Review your lottery and reservation status in the app.</string>
     <string name="policy_ratings_heading">Ratings</string>
@@ -22,6 +22,14 @@
     <string name="settings_back">BACK</string>
     <string name="settings_notifications_title">App Notifications</string>
     <string name="settings_notifications_description">Receive notifications on your phone whenever there is an update on your lottery or reservation.</string>
+    <string name="settings_accessibility_title">Accessibility Mode</string>
+    <string name="settings_accessibility_description">Use colour-blind friendly colours, larger text, and larger buttons throughout the app.</string>
+    <string name="settings_accessibility_on">On</string>
+    <string name="settings_accessibility_off">Off</string>
+    <string name="status_available">Available</string>
+    <string name="calendar_booked">Booked</string>
+    <string name="calendar_selected">Selected</string>
+    <string name="status_unavailable">Unavailable</string>
     <string name="settings_saving">Saving notification preference...</string>
     <string name="rating_title">RATE CAMPSITE</string>
     <string name="rating_your_rating">Your Rating:</string>
@@ -35,7 +43,14 @@
     <string name="rating_missing_campsite">Campsite unavailable</string>
     <string name="rating_retry">Retry</string>
     <string name="rating_star_description">%1$d out of 5 stars</string>
+    <string name="campsite_reviews">Reviews</string>
+    <string name="campsite_write_review">Write Review</string>
+    <string name="campsite_review_text">Your review</string>
+    <string name="campsite_submit_review">Submit Review</string>
+    <string name="campsite_review_saved">Review submitted.</string>
+    <string name="campsite_reviews_empty">No reviews yet.</string>
     <string name="campsite_map_description">Map of %1$s</string>
     <string name="campsite_map_missing">Map location not provided.</string>
     <string name="campsite_map_error">Unable to load map. Check your connection.</string>
+    <string name="campsite_map_retry">Retry map</string>
 </resources>

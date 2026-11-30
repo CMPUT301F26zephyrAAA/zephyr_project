@@ -25,7 +25,7 @@ class RatingControllerTest {
 
     @Test
     fun missingAccountAndOtherRolesNeverLoadOrSave() {
-        for (account in listOf(null, entrant.copy(userType = "owner"), entrant.copy(userType = "admin"))) {
+        for (account in listOf(null, entrant.copy(userType = listOf("owner")), entrant.copy(userType = listOf("admin")))) {
             controller.loadRating("1", account, { assertNull(it) }, { fail(it) })
             controller.submitRating("1", account, CampsiteRating("stay", 4), { fail("Unexpected save") }, {})
         }
@@ -103,5 +103,13 @@ class RatingControllerTest {
                 onSuccess()
             }
         }
+
+        override fun observeReviews(campsiteId: String, onResult: (List<String>) -> Unit, onError: (String) -> Unit):
+            com.google.firebase.firestore.ListenerRegistration = error("Unexpected review lookup")
+
+        override fun submitReview(
+            campsiteId: String, accountId: String, reservationId: String, review: String,
+            onSuccess: () -> Unit, onError: (String) -> Unit
+        ) = error("Unexpected review submission")
     }
 }

@@ -1,4 +1,13 @@
+// Displays campsite details and role-specific actions.
 package com.example.zephyrcampsites
+
+// AI Citation [AI-26]
+// OpenAI, ChatGPT assisted with reservation offer
+// status display and decline confirmation UI.
+// AI usage and citation documented in the GitHub Wiki.
+// Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
+// Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
+// Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 
 import android.content.Intent
 import androidx.compose.foundation.Image
@@ -17,10 +26,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -30,15 +40,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -74,6 +85,9 @@ class CampsiteDetailView {
      * @param codeGenerator Function that generates the campsite QR code.
      * @param onBack Returns to the previous screen.
      * @param onManageLottery Opens lottery management for this campsite.
+     * @param onReservationMessages Opens replies for reservations at this campsite.
+     * @param onBookingCalendar Opens the selected campsite's booking calendar.
+     * @param onChooseWinningCampsite Opens the campsite choice for a multi-campsite win.
      * @param ratingController Controller used to check rating eligibility.
      * @param onRateCampsite Opens the rating screen for an eligible entrant.
      * @param onRemoved Returns to browsing after successful removal.
@@ -87,13 +101,22 @@ class CampsiteDetailView {
         showOwnerView: Boolean = false,
         codeGenerator: (String, Int) -> ImageBitmap,
         onBack: () -> Unit,
-        onManageLottery: (String) -> Unit,
-        onEdit: (Int) -> Unit,
+        onManageLottery: ((String) -> Unit)?,
+        onEdit: ((Int) -> Unit)?,
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
+        reservationOfferController: ReservationOfferController? = null,
+        lotteryCampsites: List<Campsite> = emptyList(),
         ratingController: RatingController? = null,
-        onRateCampsite: (String) -> Unit = {},
+        onRateCampsite: ((String) -> Unit)? = null,
         onRemoved: () -> Unit = onBack,
+        showEntrantActions: Boolean = false,
+        showAdminActions: Boolean = false,
+        onReservationMessages: (() -> Unit)? = null,
+        onBookingCalendar: (() -> Unit)? = null,
+        onChooseWinningCampsite: ((String) -> Unit)? = null,
+        adminRatingGateway: AdminRatingGateway? = null,
+        ratingRemovalEnabled: Boolean = true,
     ) {
         var removing by remember(campsiteId) { mutableStateOf(false) }
         var removalError by remember(campsiteId) { mutableStateOf<String?>(null) }
@@ -127,11 +150,11 @@ class CampsiteDetailView {
                 )
             }
             if (ownerId.isNotBlank()) {
-                accountsController.findAccount(
-                    deviceId = ownerId,
-                    onResult = { owner ->
+                accountsController.findCampsiteOwnerName(
+                    campsiteId = campsiteId.toString(),
+                    onResult = { name ->
                         if (active) {
-                            ownerName = owner?.name
+                            ownerName = name
                         }
                     },
                     onError = {
@@ -150,6 +173,10 @@ class CampsiteDetailView {
             onBack = onBack,
             account = account,
             showOwnerView = showOwnerView,
+            showEntrantActions = showEntrantActions,
+            showAdminActions = showAdminActions,
+            adminRatingGateway = adminRatingGateway,
+            ratingRemovalEnabled = ratingRemovalEnabled,
             imageUrl = imageUrl,
             ownerName = ownerName,
             isLoading = model.isLoading,
@@ -161,14 +188,24 @@ class CampsiteDetailView {
             },
             onManageLottery = onManageLottery,
             onEdit = onEdit,
+            onReservationMessages = onReservationMessages,
+            onBookingCalendar = onBookingCalendar,
+            onChooseWinningCampsite = onChooseWinningCampsite,
             lottery = lottery,
             waitingListController = waitingListController,
+            reservationOfferController = reservationOfferController,
+            lotteryCampsites = lotteryCampsites,
             ratingController = ratingController,
             onRateCampsite = onRateCampsite,
             removing = removing,
             removalError = removalError,
             onRemove = {
-                if (campsite != null && !removing) {
+                if (
+                    showAdminActions &&
+                    account?.userType?.contains("admin") == true &&
+                    campsite != null &&
+                    !removing
+                ) {
                     removing = true
                     removalError = null
                     controller.removeCampsite(
@@ -199,6 +236,11 @@ class CampsiteDetailView {
      * @param ownerName Owner's display name, falling back to the stored owner ID.
      * @param statusText Message displayed when the campsite is unavailable.
      * @param onManageLottery Called when the owner opens lottery management.
+     * @param onReservationMessages Called when the owner opens reservation messages.
+     * @param onBookingCalendar Called when the owner opens the booking calendar.
+     * @param onChooseWinningCampsite Called with the lottery ID when a winner of a
+     * multi-campsite lottery chooses a campsite and dates.
+     * @param reservationsModel Reads the entrant's reservations. Tests pass an emulator instance.
      * @param ratingController Controller used to offer ratings only after a completed stay.
      * @param onRateCampsite Opens the rating screen for this campsite.
      * @param removing Whether removal is pending.
@@ -218,22 +260,104 @@ class CampsiteDetailView {
         statusText: String = "Campsite not found.",
         isLoading: Boolean = false,
         hasError: Boolean = false,
-        onEdit: (Int) -> Unit = {},
-        onManageLottery: (String) -> Unit = {},
+        onEdit: ((Int) -> Unit)? = null,
+        onManageLottery: ((String) -> Unit)? = null,
         lottery: Lottery? = null,
         waitingListController: WaitingListController? = null,
+        reservationOfferController: ReservationOfferController? = null,
+        lotteryCampsites: List<Campsite> = emptyList(),
         previewOwnerMode: Boolean = false,
         ratingController: RatingController? = null,
-        onRateCampsite: (String) -> Unit = {},
+        onRateCampsite: ((String) -> Unit)? = null,
         removing: Boolean = false,
         removalError: String? = null,
         onRemove: () -> Unit = {},
+        showEntrantActions: Boolean = false,
+        showAdminActions: Boolean = false,
+        onReservationMessages: (() -> Unit)? = null,
+        onBookingCalendar: (() -> Unit)? = null,
+        onChooseWinningCampsite: ((String) -> Unit)? = null,
+        adminRatingGateway: AdminRatingGateway? = null,
+        ratingRemovalEnabled: Boolean = true,
+        reservationsModel: ReservationsModel = remember { ReservationsModel() },
     ) {
 
+        val canRemoveCampsite = showAdminActions && account?.userType?.contains("admin") == true
+        val moderationAccountId = account?.id?.takeIf { canRemoveCampsite && it.isNotBlank() }
+        val ratingsCampsiteId = campsite?.id?.takeIf {
+            moderationAccountId != null && it.isNotBlank() && '/' !in it
+        }
+        // Hiral - [AI-03] OpenAI, ChatGPT, US-03.09.01
+        val moderationModel = remember(ratingsCampsiteId, moderationAccountId) {
+            if (ratingsCampsiteId != null) adminRatingGateway ?: RatingModel() else null
+        }
+
+        var ratingRows by remember(ratingsCampsiteId, moderationAccountId) {
+            mutableStateOf<List<CampsiteRating>?>(null)
+        }
+        var ratingLoadError by remember(ratingsCampsiteId, moderationAccountId) {
+            mutableStateOf<String?>(null)
+        }
+        var showingRatings by remember(ratingsCampsiteId, moderationAccountId) {
+            mutableStateOf(false)
+        }
+
+        DisposableEffect(ratingsCampsiteId, moderationModel) {
+            val stop = if (ratingsCampsiteId != null && moderationModel != null) {
+                moderationModel.observeAdminRatings(
+                    campsiteId = ratingsCampsiteId,
+                    onRatings = { rows ->
+                        ratingLoadError = null
+                        ratingRows = rows
+                    },
+                    onError = { message ->
+                        ratingRows = null
+                        ratingLoadError = message
+                    },
+                )
+            } else {
+                null
+            }
+
+            onDispose { stop?.invoke() }
+        }
+
+        if (showingRatings && campsite != null && ratingsCampsiteId != null && moderationModel != null) {
+            AdminRatingsScreen(
+                campsiteName = campsite.name,
+                ratings = ratingRows.orEmpty(),
+                loadError = ratingLoadError,
+                ratingRemovalEnabled = ratingRemovalEnabled,
+                removeRating = { selected, onResult, onError ->
+                    moderationModel.removeAdminRating(
+                        campsiteId = ratingsCampsiteId,
+                        adminAccountId = requireNotNull(moderationAccountId),
+                        selected = selected,
+                        onResult = { removed ->
+                            if (removed) ratingRows = ratingRows?.filterNot { it == selected }
+                            onResult(removed)
+                        },
+                        onError = onError,
+                    )
+                },
+                removeReview = { selected, onResult, onError ->
+                    moderationModel.removeAdminReview(
+                        campsiteId = ratingsCampsiteId,
+                        adminAccountId = requireNotNull(moderationAccountId),
+                        selected = selected,
+                        onResult = onResult,
+                        onError = onError,
+                    )
+                },
+                onBack = { showingRatings = false },
+            )
+            return
+        }
         var showRemoveConfirmation by remember(campsite?.id) { mutableStateOf(false) }
         BackHandler(enabled = removing) {}
-        if (showRemoveConfirmation && account?.userType == "admin" && campsite != null) {
-            AlertDialog(
+
+        if (showRemoveConfirmation && canRemoveCampsite && campsite != null) {
+            AppAlertDialog(
                 onDismissRequest = { showRemoveConfirmation = false },
                 title = { Text("Remove campsite?") },
                 text = {
@@ -258,17 +382,49 @@ class CampsiteDetailView {
         val accountId = account?.id
         var joined by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var checkingMembership by remember(lottery?.id, accountId) { mutableStateOf(true) }
-        var membershipError by remember (lottery?.id, accountId) {mutableStateOf(false)}
+        var membershipError by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var joining by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var leaving by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var showLeaveConfirmation by remember(lottery?.id, accountId) { mutableStateOf(false) }
         var joinError by remember(lottery?.id, accountId) { mutableStateOf("") }
+        var entrantDrawStatus by remember(lottery?.id, accountId) { mutableStateOf<String?>(null) }
+        var checkingDrawStatus by remember(lottery?.id, accountId) { mutableStateOf(true) }
+        var drawStatusError by remember(lottery?.id, accountId) { mutableStateOf("") }
+        var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
+        var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
+        // AI Citation [AI-16-Bhav]
+        // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from campsite details.
+        // See Bhav's entry in the team AI Documentation.
+        var justConfirmed by rememberSaveable(lottery?.id, accountId) { mutableStateOf(false) }
+        var confirmation by rememberSaveable(campsite?.id, accountId) {
+            mutableStateOf<ReservationConfirmation?>(null)
+        }
+        var confirmationSiteId by rememberSaveable(lottery?.id, accountId) {
+            mutableStateOf<String?>(null)
+        }
+        val notifyReservation = rememberReservationConfirmationNotifier(
+            accountId.orEmpty(), account?.notificationsEnabled == true
+        )
+        var reservationCheckError by remember(lottery?.id, accountId) { mutableStateOf("") }
 
-        LaunchedEffect(lottery?.id, accountId, waitingListController) {
+        if (showEntrantActions && accountId != null) {
+            confirmation?.let { saved ->
+                val bookedSite = (lotteryCampsites + listOfNotNull(campsite))
+                    .firstOrNull { it.id == confirmationSiteId }
+                ReservationConfirmationDialog(
+                    confirmation = saved,
+                    receipt = saved.toReceipt(bookedSite),
+                    notificationsEnabled = account?.notificationsEnabled == true,
+                    onClose = { confirmation = null }
+                )
+            }
+        }
+
+        LaunchedEffect(showEntrantActions, lottery?.id, accountId, waitingListController) {
             joinError = ""
             membershipError = false
 
-            if (lottery == null || accountId.isNullOrBlank() || waitingListController == null) {
+            if (!showEntrantActions || lottery == null || accountId.isNullOrBlank() || waitingListController == null) {
                 checkingMembership = false
             } else {
                 checkingMembership = true
@@ -289,17 +445,102 @@ class CampsiteDetailView {
                 )
             }
         }
+        // AI Citation [AI-44] Anthropic, Claude Code, refreshing the draw result. See the AI Documentation.
+        // Reloads the entrant's result when the draw finishes while this page is open.
+        LaunchedEffect(
+            showEntrantActions,
+            lottery?.id,
+            lottery?.drawStatus,
+            lottery?.drawCompleted,
+            accountId,
+            reservationOfferController
+        ) {
+            entrantDrawStatus = null
+            drawStatusError = ""
+            checkingReservations = true
+            hasExistingReservation = false
+            reservationCheckError = ""
+
+            if (
+                !showEntrantActions ||
+                lottery == null ||
+                accountId.isNullOrBlank() ||
+                reservationOfferController == null
+            ) {
+                checkingDrawStatus = false
+                checkingReservations = false
+            } else {
+                checkingDrawStatus = true
+
+                reservationOfferController.getEntrantDrawStatus(
+                    lotteryId = lottery.id,
+                    accountId = accountId,
+                    onResult = { status ->
+                        entrantDrawStatus = status
+                        checkingDrawStatus = false
+                        if (status == "WINNER") {
+                            reservationsModel.getEntrantReservations(
+                                accountId = accountId,
+                                onSuccess = { existing ->
+                                    hasExistingReservation = existing.any {
+                                        it.usesLotteryOffer(lottery)
+                                    }
+                                    checkingReservations = false
+                                },
+                                onError = { error ->
+                                    reservationCheckError = error.message
+                                        ?: "Could not verify existing reservations"
+                                    checkingReservations = false
+                                }
+                            )
+                        } else {
+                            checkingReservations = false
+                        }
+                    },
+                    onError = { error ->
+                        drawStatusError = error
+                        checkingDrawStatus = false
+                        checkingReservations = false
+                    }
+                )
+            }
+        }
         Scaffold(
             bottomBar = {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (canRemoveCampsite && campsite != null) {
+                        Button(
+                            onClick = { showRemoveConfirmation = true },
+                            enabled = !removing,
+                            modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accessibilityColor(
+                                    lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
+                                    MaterialTheme.colorScheme.errorContainer,
+                                ),
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            ),
+                        ) {
+                            Text(
+                                if (removing) {
+                                    "Removing..."
+                                } else {
+                                    "Remove Campsite"
+                                }
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = onBack,
                         enabled = !removing,
-                        modifier = Modifier.testTag("DetailsBack"),
+                        modifier = Modifier
+                            .then(if (showAdminActions) Modifier.fillMaxWidth() else Modifier)
+                            .testTag("DetailsBack"),
                     ) {
                         Text("BACK")
                     }
@@ -313,10 +554,10 @@ class CampsiteDetailView {
 
             ) {
                 /** The following code was generated by OpenAI, ChatGPT,
-                  * "Implement loading and error states for the campsite details screen
-                  * using Jetpack Compose",
-                  * 2026-11-06.
-                */
+                 * "Implement loading and error states for the campsite details screen
+                 * using Jetpack Compose",
+                 * 2026-11-06.
+                 */
                 if (campsite == null) {
                     Column(
                         modifier = Modifier
@@ -370,20 +611,17 @@ class CampsiteDetailView {
                         Text("Rating: ${ratingText(campsite)}")
                         Text("Price per night: ${priceText(campsite.pricePerNight)}")
 
-                        val owner = if (!ownerName.isNullOrBlank()) {
-                            ownerName
-                        } else {
-                            campsite.ownerID.ifBlank { "Not provided" }
-                        }
+                        val owner = ownerName?.takeIf{ it.isNotBlank() }
+                            ?: "Not Provided"
                         Text("Owner: $owner")
                         Text("Description", style = MaterialTheme.typography.titleMedium)
                         Text(campsite.description.ifBlank { "Not provided" })
-                        Text("Rules and cancellation policy", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Rules and cancellation policy",
+                            style = MaterialTheme.typography.titleMedium
+                        )
 
-                        val policies = (listOf(campsite.rules) + campsite.rulesPolicies)
-                            .filter { policy -> policy.isNotBlank() }
-                            .distinct()
-                        Text(policies.joinToString("\n").ifBlank { "Not provided" })
+                        Text(campsite.rulesAndPoliciesText().ifBlank { "Not provided" })
                         Text("Availability (booking period): ${availabilityText(campsite)}")
                     }
 
@@ -393,14 +631,9 @@ class CampsiteDetailView {
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (account?.userType == "entrant" && ratingController != null) {
-                            RatingView().RatingEntry(campsite.id, account, ratingController, onRateCampsite)
-                        }
-
                         // Entrant lottery registration
-                        if (
-                            !showOwnerView &&
-                            account != null && account.userType != "admin" &&
+                        if (showEntrantActions &&
+                            account != null &&
                             lottery != null &&
                             !accountId.isNullOrBlank() &&
                             waitingListController != null
@@ -449,23 +682,161 @@ class CampsiteDetailView {
                                 )
                             }
 
-                            if (joined){
+                            if (joined && !checkingDrawStatus) {
+                                when (entrantDrawStatus) {
+                                    "WINNER" -> {
+                                        Text(
+                                            text = "Congratulations! You won the lottery.",
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+
+                                    "BACKUP" -> {
+                                        Text("You are on the lottery backup list.")
+                                    }
+
+                                    "DECLINED" -> {
+                                        Text("You have declined this reservation opportunity.")
+                                    }
+                                }
+                            }
+
+                            if (drawStatusError.isNotEmpty()) {
+                                Text(
+                                    text = drawStatusError,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            // Offer decline is distinct from cancelling an existing reservation.
+                            // Never expose the action until the reservation check has finished.
+                            if (joined && entrantDrawStatus == "WINNER") {
+                                if (checkingReservations) {
+                                    Text("Checking reservation status...")
+                                } else if (reservationCheckError.isNotEmpty()) {
+                                    Text(
+                                        text = reservationCheckError,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else if (justConfirmed) {
+                                    Text("Reservation confirmed. View it in My Trips.")
+                                } else if (hasExistingReservation) {
+                                    Text("This lottery offer has already been used. See My Trips.")
+                                } else if (reservationOfferController != null) {
+                                    var showDeclineConfirmation by remember(lottery.id, accountId) {
+                                        mutableStateOf(false)
+                                    }
+                                    var declining by remember(lottery.id, accountId) {
+                                        mutableStateOf(false)
+                                    }
+                                    val multipleCampsites =
+                                        lottery.participatingCampsiteIds().distinct().size > 1
+                                    if (
+                                        System.currentTimeMillis() < lottery.bookingEnd &&
+                                        multipleCampsites &&
+                                        onChooseWinningCampsite != null
+                                    ) {
+                                        // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win entry. See the AI Documentation.
+                                        // A multi-campsite win lists every campsite before dates are chosen.
+                                        Button(
+                                            onClick = { onChooseWinningCampsite(lottery.id) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Choose Campsite and Dates")
+                                        }
+                                    } else if (System.currentTimeMillis() < lottery.bookingEnd) {
+                                        LotteryBookingPicker(
+                                            lottery = lottery,
+                                            campsite = campsite,
+                                            controller = reservationOfferController,
+                                            lotteryCampsites = lotteryCampsites,
+                                            onConfirmed = { saved, bookedSite ->
+                                                confirmation = saved
+                                                confirmationSiteId = bookedSite.id
+                                                justConfirmed = true
+                                                notifyReservation(saved.toReceipt(bookedSite))
+                                            },
+                                            onDecline = { showDeclineConfirmation = true }
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { showDeclineConfirmation = true },
+                                        enabled = !declining,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Decline Reservation")
+                                    }
+                                    if (showDeclineConfirmation) {
+                                        AppAlertDialog(
+                                            onDismissRequest = {
+                                                if (!declining) showDeclineConfirmation = false
+                                            },
+                                            title = { Text("Decline reservation?") },
+                                            text = {
+                                                Text("You will not be able to reclaim this reservation opportunity.")
+                                            },
+                                            confirmButton = {
+                                                TextButton(
+                                                    enabled = !declining,
+                                                    onClick = {
+                                                        declining = true
+                                                        drawStatusError = ""
+                                                        reservationOfferController.declineReservationOffer(
+                                                            lotteryId = lottery.id,
+                                                            accountId = accountId,
+                                                            onSuccess = {
+                                                                entrantDrawStatus = "DECLINED"
+                                                                declining = false
+                                                                showDeclineConfirmation = false
+                                                            },
+                                                            onError = { error ->
+                                                                drawStatusError = error
+                                                                declining = false
+                                                                showDeclineConfirmation = false
+                                                            }
+                                                        )
+                                                    }
+                                                ) {
+                                                    Text(if (declining) "Declining..." else "Yes, Decline")
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(
+                                                    onClick = { showDeclineConfirmation = false },
+                                                    enabled = !declining
+                                                ) { Text("Cancel") }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (joined) {
+                                val canLeave = !lottery.drawCompleted &&
+                                        lottery.drawStatus == "PENDING"
                                 Spacer(modifier = Modifier.size(8.dp))
+
                                 OutlinedButton(
                                     onClick = {
                                         showLeaveConfirmation = true
                                     },
-                                    enabled = !leaving && !joining,
+                                    enabled = !leaving && !joining && canLeave,
                                     modifier = Modifier.fillMaxWidth()
-                                ){
+                                ) {
                                     Text(
                                         if (leaving) "Leaving..."
                                         else "Leave Waiting List"
                                     )
                                 }
+                                if (!canLeave) {
+                                    Text(
+                                        text = "You cannot leave after the lottery draw has started.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             if (showLeaveConfirmation) {
-                                Dialog( //https://developer.android.com/develop/ui/compose/components/dialog
+                                AppDialog( //https://developer.android.com/develop/ui/compose/components/dialog
                                     onDismissRequest = {
                                         if (!leaving) showLeaveConfirmation = false
                                     }
@@ -514,31 +885,70 @@ class CampsiteDetailView {
 
                         }
 
-                        // Replace preview mode with actual campsite ownership validation
-                        // when account integration is completed. this is just for the testing purpose.
-                        if (account?.userType == "admin") {
+                        if (showEntrantActions && account != null && ratingController != null && onRateCampsite != null) {
+                            RatingView().RatingEntry(campsite.id, account, ratingController, onRateCampsite)
+                        }
+
+                        if (canRemoveCampsite) {
                             removalError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                            Button(
-                                onClick = { showRemoveConfirmation = true },
-                                enabled = !removing,
-                                modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
-                            ) {
-                                Text(
-                                    if (removing) {
-                                        "Removing..."
-                                    } else {
-                                        "REMOVE CAMPSITE"
-                                    }
+                            when {
+                                ratingsCampsiteId == null || ratingLoadError != null -> Text(
+                                    ratingLoadError ?: "Unable to load campsite ratings.",
+                                    color = MaterialTheme.colorScheme.error,
                                 )
+
+                                ratingRows == null -> Text(
+                                    "Loading ratings…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+
+                                ratingRows.orEmpty().isEmpty() -> Text(
+                                    "No ratings available for this campsite.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+
+                                else -> OutlinedButton(
+                                    onClick = { showingRatings = true },
+                                    enabled = !removing,
+                                    modifier = Modifier.fillMaxWidth().testTag("ViewCampsiteRatings"),
+                                ) {
+                                    Text("View Ratings and Reviews")
+                                }
                             }
-                        } else if (showOwnerView) {
+                        } else if (showOwnerView && account?.id == campsite.ownerID) {
                             ownerControls(
                                 campsite = campsite,
                                 codeGenerator = codeGenerator,
                                 onEdit = onEdit,
                                 onManageLottery = onManageLottery
                             )
-
+                            if (onReservationMessages != null) {
+                                Button(onClick = onReservationMessages, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Reservation Messages")
+                                }
+                            }
+                            onBookingCalendar?.let { openBookingCalendar ->
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = "Booking Management",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                OwnerBookingSummary(campsite.id, reservationsModel)
+                                OutlinedButton(
+                                    onClick = openBookingCalendar,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ViewBookingCalendar")
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Text("View Booking Calendar")
+                                        Text(
+                                            text = "View booked and available dates",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -600,8 +1010,13 @@ class CampsiteDetailView {
      * @param imageUrl Resolved image URL, or null if unavailable.
      * @param campsiteName Campsite name used in the image's accessibility description.
      */
+
     @Composable
-    private fun promotionalImage(imageUrl: String?, campsiteName: String, compressedImages:List<String>) {
+    private fun promotionalImage(
+        imageUrl: String?,
+        campsiteName: String,
+        compressedImages: List<String>
+    ) {
         val images = compressedImages.filter { it.isNotBlank() }
 
         var currentIndex by remember(images) {
@@ -610,37 +1025,31 @@ class CampsiteDetailView {
 
         val currentImage = images.getOrNull(currentIndex)
 
-
-        val decodedImage = key(currentImage) {
-            val result by produceState<Pair<Boolean, android.graphics.Bitmap?>>(
-                initialValue = false to null,
-                key1 = currentImage
-            ) {
-                val decoded = withContext(Dispatchers.Default) {
-                    try {
-                        if (currentImage.isNullOrBlank()) {
-                            null
-                        } else {
-                            val bytes = Base64.decode(
-                                currentImage,
-                                Base64.DEFAULT
-                            )
-
-                            BitmapFactory.decodeByteArray(
-                                bytes,
-                                0,
-                                bytes.size
-                            )
-                        }
-                    } catch (e: Exception) {
+        val decodedImage by produceState<Pair<Boolean, android.graphics.Bitmap?>>(
+            initialValue = false to null,
+            key1 = currentImage
+        ) {
+            val decoded = withContext(Dispatchers.Default) {
+                try {
+                    if (currentImage.isNullOrBlank()) {
                         null
+                    } else {
+                        val bytes = Base64.decode(
+                            currentImage,
+                            Base64.DEFAULT
+                        )
+                        BitmapFactory.decodeByteArray(
+                            bytes,
+                            0,
+                            bytes.size
+                        )
                     }
+                } catch (e: Exception) {
+                    null
                 }
-
-                value = true to decoded
             }
 
-            result
+            value = true to decoded
         }
 
         val decodingFinished = decodedImage.first
@@ -659,9 +1068,7 @@ class CampsiteDetailView {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp)
-                    .background(
-                        MaterialTheme.colorScheme.surfaceVariant
-                    ),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -671,7 +1078,8 @@ class CampsiteDetailView {
                             contentDescription =
                                 "Image ${currentIndex + 1} of $campsiteName",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
                                 .testTag("CampsitePromoImage")
                         )
                     }
@@ -684,24 +1092,21 @@ class CampsiteDetailView {
                     }
 
                     !currentImage.isNullOrBlank() && decodingFinished -> {
-                        Text(
-                            "No promotional image",
-                            modifier = Modifier.testTag("CampsiteImagePlaceholder")
-                        )
+                        ImagePlaceholder()
                     }
 
                     !imageUrl.isNullOrBlank() && !failed -> {
                         AsyncImage(
                             model = imageUrl,
-                            contentDescription =
-                                "Promotional image of $campsiteName",
+                            contentDescription = "Promotional image of $campsiteName",
                             contentScale = ContentScale.Crop,
                             onSuccess = { loading = false },
                             onError = {
                                 failed = true
                                 loading = false
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
                                 .testTag("CampsitePromoImage")
                         )
 
@@ -711,21 +1116,9 @@ class CampsiteDetailView {
                     }
 
                     else -> {
-                        Text(
-                            "No promotional image",
-                            modifier = Modifier.testTag(
-                                "CampsiteImagePlaceholder"
-                            )
-                        )
+                        ImagePlaceholder()
                     }
                 }
-            }
-
-            if (images.isEmpty() && (imageUrl.isNullOrBlank() || failed)) {
-                Icon(
-                    imageVector = Icons.Default.Landscape,
-                    contentDescription = "Default campsite image"
-                )
             }
 
             if (images.size > 1) {
@@ -743,7 +1136,8 @@ class CampsiteDetailView {
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            imageVector =
+                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Previous image"
                         )
                     }
@@ -759,47 +1153,6 @@ class CampsiteDetailView {
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next image"
-                        )
-                    }
-                }
-            }
-
-            if (images.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            currentIndex =
-                                (currentIndex - 1 + images.size) %
-                                        images.size
-                        }
-                    ) {
-                        Icon(
-                            imageVector =
-                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous image"
-                        )
-                    }
-
-                    Text(
-                        text = "${currentIndex + 1} / ${images.size}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-
-                    IconButton(
-                        onClick = {
-                            currentIndex =
-                                (currentIndex + 1) % images.size
-                        }
-                    ) {
-                        Icon(
                             imageVector =
                                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Next image"
@@ -807,6 +1160,24 @@ class CampsiteDetailView {
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun ImagePlaceholder() {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Landscape,
+                contentDescription = "Default campsite image"
+            )
+
+            Text(
+                text = "No promotional image",
+                modifier = Modifier.testTag("CampsiteImagePlaceholder")
+            )
         }
     }
 
@@ -821,16 +1192,19 @@ class CampsiteDetailView {
     private fun ownerControls(
         campsite: Campsite,
         codeGenerator: (String, Int) -> ImageBitmap,
-        onEdit: (Int) -> Unit,
-        onManageLottery: (String) -> Unit
+        onEdit: ((Int) -> Unit)?,
+        onManageLottery: ((String) -> Unit)?
     ) {
         val numericId = campsite.id.toIntOrNull() ?: return
 
-        Button(
-            onClick = { onEdit(numericId) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("EDIT DETAILS")
+        // Rendering Edit Campsite only when there is an edit callback.
+        onEdit?.let { edit ->
+            Button(
+                onClick = { edit(numericId) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("EDIT DETAILS")
+            }
         }
         var codeShow by remember(campsite.id) { mutableStateOf(false) }
         val code = remember(campsite.id) { codeGenerator("campsite", numericId) }
@@ -853,9 +1227,14 @@ class CampsiteDetailView {
                 Text("Download/Save QR")
             }
         }
-        Button(onClick = { onManageLottery(campsite.id) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Manage Lottery")
+        // Rendering Manage Lottery only when there is a management callback.
+        onManageLottery?.let { manage ->
+            Button(
+                onClick = { manage(campsite.id) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Manage Lottery")
+            }
         }
     }
-
 }

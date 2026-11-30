@@ -1,11 +1,14 @@
+// Displays campsite ratings and collects review submissions.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,6 +32,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +43,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.LocalAccessibilityMode
+import com.example.zephyrcampsites.ui.theme.LocalComponentSizes
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 
 /**
  * Offers and edits ratings only after a completed stay has been verified.
@@ -56,22 +63,22 @@ class RatingView {
      */
     @Composable
     fun RatingEntry(campsiteId: String, account: Account, controller: RatingController, onRate: (String) -> Unit) {
-        var eligible by remember(campsiteId, account.id) { mutableStateOf(false) }
+        var rating by remember(campsiteId, account.id) { mutableStateOf<CampsiteRating?>(null) }
         var error by remember(campsiteId, account.id) { mutableStateOf<String?>(null) }
         var retry by remember { mutableStateOf(0) }
         DisposableEffect(campsiteId, account.id, retry) {
             var active = true
-            eligible = false
+            rating = null
             error = null
             controller.loadRating(campsiteId, account,
-                onResult = { if (active) { eligible = it != null } },
+                onResult = { if (active) { rating = it } },
                 onError = { if (active) { error = it } }
             )
             onDispose { active = false }
         }
-        if (eligible) {
+        if (rating != null) {
             Button(onClick = { onRate(campsiteId) }, shape = RoundedCornerShape(2.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White),
                 modifier = Modifier.testTag("RateCampsiteEntry")) {
                 Text(stringResource(R.string.rating_title))
             }
@@ -81,6 +88,7 @@ class RatingView {
             Text(loadError, color = MaterialTheme.colorScheme.error)
             Button(onClick = { retry++ }) { Text(stringResource(R.string.rating_retry)) }
         }
+        CampsiteReviews(campsiteId, account, rating, controller)
     }
 
     /**
@@ -103,52 +111,65 @@ class RatingView {
         var error by remember(campsite?.id, account?.id) { mutableStateOf<String?>(null) }
         var retry by remember { mutableStateOf(0) }
         var active by remember(campsite?.id, account?.id) { mutableStateOf(true) }
-        DisposableEffect(campsite?.id, account?.id, retry) {
+        DisposableEffect(campsite?.id, account?.id, retry, controller) {
+            var observing = true
             active = true
             loading = true
             error = null
-            controller.loadRating(campsite?.id.orEmpty(), account,
+
+            val stop = controller.observeRating(
+                campsite?.id.orEmpty(),
+                account,
                 onResult = { result ->
-                    if (active) {
+                    if (observing) {
                         rating = result
+                        error = null
                         loading = false
                     }
                 },
                 onError = { message ->
-                    if (active) {
+                    if (observing) {
+                        rating = null
                         error = message
                         loading = false
                     }
+                },
+            )
+            onDispose {
+                observing = false
+                active = false
+                stop()
+            }
+        }
+        key(campsite?.id, account?.id) {
+            RatingForm(
+                campsiteName = campsite?.name.orEmpty(), rating = rating, loading = loading, saving = saving,
+                error = error, onRetry = { retry++ }, onBack = onBack,
+                onSubmit = { score, review ->
+                    val currentRating = rating
+                    if (currentRating != null && !saving) {
+                        saving = true
+                        error = null
+                        controller.submitRating(
+                            campsite?.id.orEmpty(), account,
+                            currentRating.copy(score = score, review = review),
+                            onSuccess = {
+                                if (active) {
+                                    saving = false
+                                    onSaved()
+                                }
+                            },
+                            onError = { message ->
+                                if (active) {
+                                    saving = false
+                                    error = message
+                                }
+                            }
+                        )
+                    }
                 }
             )
-            onDispose { active = false }
         }
-        RatingForm(
-            campsiteName = campsite?.name.orEmpty(), rating = rating, loading = loading, saving = saving,
-            error = error, onRetry = { retry++ }, onBack = onBack,
-            onSubmit = { score, review ->
-                val currentRating = rating
-                if (currentRating != null && !saving) {
-                    saving = true
-                    error = null
-                    controller.submitRating(campsite?.id.orEmpty(), account,
-                        currentRating.copy(score = score, review = review),
-                        onSuccess = {
-                            if (active) {
-                                saving = false
-                                onSaved()
-                            }
-                        },
-                        onError = { message ->
-                            if (active) {
-                                saving = false
-                                error = message
-                            }
-                        }
-                    )
-                }
-            }
-        )
     }
 
     /**
@@ -168,8 +189,12 @@ class RatingView {
         campsiteName: String, rating: CampsiteRating?, loading: Boolean = false, saving: Boolean = false,
         error: String? = null, onRetry: () -> Unit = {}, onSubmit: (Int, String) -> Unit, onBack: () -> Unit
     ) {
-        var score by rememberSaveable(rating) { mutableStateOf(rating?.score ?: 0) }
-        var review by rememberSaveable(rating) { mutableStateOf(rating?.review.orEmpty()) }
+        var scoreDraft by rememberSaveable { mutableStateOf<Int?>(null) }
+        var reviewDraft by rememberSaveable { mutableStateOf<String?>(null) }
+        val score = scoreDraft ?: rating?.score ?: 0
+        val review = reviewDraft ?: rating?.review.orEmpty()
+        val componentSizes = LocalComponentSizes.current
+        val reviewHeight = if (LocalAccessibilityMode.current) 156.dp else 120.dp
         Scaffold(
             bottomBar = {
                 Row(
@@ -179,9 +204,11 @@ class RatingView {
                     if (rating != null && !loading) {
                         Button(
                             onClick = { onSubmit(score, review) }, enabled = score in 1..5 && !saving,
-                            modifier = Modifier.width(139.dp).height(47.dp).testTag("SubmitRating"),
+                            modifier = Modifier.width(139.dp)
+                                .height(maxOf(47.dp, componentSizes.buttonMinHeight))
+                                .testTag("SubmitRating"),
                             shape = RoundedCornerShape(2.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White)
                         ) { Text(stringResource(if (saving) R.string.rating_saving else R.string.rating_submit)) }
                     } else {
                         Spacer(modifier = Modifier.weight(1f))
@@ -208,29 +235,48 @@ class RatingView {
                         Text(stringResource(R.string.rating_not_eligible))
                     }
                 } else {
-                    Text(stringResource(R.string.rating_your_rating), color = Color(0xFF237B67), fontSize = 16.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.rating_your_rating), color = accessibilityColor(Color(0xFF237B67), MaterialTheme.colorScheme.primary), fontSize = 16.sp)
+                    if (rating.score == 0) {
+                        Text("N/A", style = MaterialTheme.typography.bodySmall)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         for (value in 1..5) {
                             IconToggleButton(
-                                checked = value <= score, onCheckedChange = { score = value }, enabled = !saving,
-                                modifier = Modifier.size(48.dp).testTag("RatingStar$value")
+                                checked = value <= score, onCheckedChange = { scoreDraft = value }, enabled = !saving,
+                                modifier = Modifier.size(componentSizes.minTouchTarget)
+                                    .testTag("RatingStar$value")
                             ) {
                                 Icon(if (value <= score) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                     contentDescription = stringResource(R.string.rating_star_description, value),
-                                    tint = Color(0xFFFF9500), modifier = Modifier.size(44.dp))
+                                    tint = accessibilityColor(
+                                        Color(0xFFFF9500),
+                                        MaterialTheme.colorScheme.tertiary
+                                    ),
+                                    modifier = Modifier.size(componentSizes.minTouchTarget - 4.dp)
+                                )
                             }
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
-                    Text(stringResource(R.string.rating_review_label), color = Color(0xFF237B67), fontSize = 16.sp)
+                    val reviewFieldColor = accessibilityColor(
+                        Color(0xFFE8E8E8),
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    Text(stringResource(R.string.rating_review_label), color = accessibilityColor(Color(0xFF237B67), MaterialTheme.colorScheme.primary), fontSize = 16.sp)
                     TextField(
-                        value = review, onValueChange = { review = it }, enabled = !saving,
+                        value = review, onValueChange = { reviewDraft = it }, enabled = !saving,
                         placeholder = { Text(stringResource(R.string.rating_review_placeholder), fontSize = 14.sp) },
-                        modifier = Modifier.fillMaxWidth().height(120.dp).testTag("RatingReview"),
+                        modifier = Modifier.fillMaxWidth().height(reviewHeight).testTag("RatingReview"),
                         shape = RoundedCornerShape(4.dp),
-                        colors = TextFieldDefaults.colors(unfocusedContainerColor = Color(0xFFE8E8E8),
-                            focusedContainerColor = Color(0xFFE8E8E8), focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent)
+                        colors = TextFieldDefaults.colors(
+                            unfocusedContainerColor = reviewFieldColor,
+                            focusedContainerColor = reviewFieldColor,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        )
                     )
                 }
                 if (error != null) {

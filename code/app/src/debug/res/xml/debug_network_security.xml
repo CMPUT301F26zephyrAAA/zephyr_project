@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The local Firebase emulator uses HTTP on the test device's loopback address. -->
+<!-- AI Citation [AI-26-Bhav]. Exact-host debug configuration. See the team AI Documentation. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

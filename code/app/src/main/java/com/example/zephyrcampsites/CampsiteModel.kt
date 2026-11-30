@@ -1,3 +1,4 @@
+// Persists campsite details and observes the Firestore campsite collection.
 package com.example.zephyrcampsites
 
 import androidx.compose.runtime.mutableStateListOf
@@ -11,9 +12,8 @@ import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
-import com.google.android.gms.tasks.Tasks
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storage
 import com.google.firebase.firestore.FieldValue
@@ -22,6 +22,10 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Model class for Campsites. Also creates snapshot listener for self of the corresponding Firebase collection.
@@ -37,7 +41,7 @@ import kotlinx.coroutines.launch
 class CampsiteModel(
     private val firestore: FirebaseFirestore = Firebase.firestore,
     private val storage: FirebaseStorage? = null,
-) : ObservableModel<CampsiteModel>() {
+) {
     val campsites = mutableStateListOf<Campsite>()
     val connector = FirebaseConnector("campsite", firestore)
     private var campsiteListener: ListenerRegistration? = null
@@ -58,7 +62,6 @@ class CampsiteModel(
      * @param pricePerNight Price per night
      * @param tags Tags for the campsite
      * @param rules Rules & cancellation policy
-     * @param toggle if entrants must accept rules before reserving
      * @param onSuccess Called after the campsite is saved.
      * @param onFailure Called if the campsite cannot be saved.
      */
@@ -72,7 +75,6 @@ class CampsiteModel(
         pricePerNight: Double,
         tags: List<String>,
         rules: String,
-        toggle: Boolean,
         geolocation: GeoPoint,
         startDate: Date,
         endDate: Date,
@@ -80,37 +82,16 @@ class CampsiteModel(
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit
     ) {
-        val nextId = (campsites.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1
-        val newCampsite = Campsite(nextId.toString())
-        newCampsite.ownerID = ownerId
-        newCampsite.name = name
-        newCampsite.location = location
-        newCampsite.description = description
-        newCampsite.maxOccupancy = maxOccupancy
-        newCampsite.pricePerNight = pricePerNight
-        newCampsite.tags = tags
-        newCampsite.rules = rules
-        newCampsite.toggle = toggle
-        newCampsite.geolocation = geolocation
-        newCampsite.bookingPeriodStart = startDate
-        newCampsite.bookingPeriodEnd = endDate
-
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                val compressedImages = mutableListOf<String>()
-
-                for (imageUri in imageUris) {
-                    val compressedImage =
+                val compressedImages = withContext(Dispatchers.IO) {
+                    imageUris.map { imageUri ->
                         ImageCompressionUtil.compressImage(
                             context = context,
                             imageUri = imageUri
                         )
-
-                    compressedImages.add(compressedImage)
+                    }
                 }
-
-                newCampsite.compressedImages =
-                    compressedImages.toList()
 
                 val imageBytes = compressedImages.sumOf {
                     it.toByteArray(Charsets.UTF_8).size
@@ -120,14 +101,51 @@ class CampsiteModel(
                     "Images are too large for this campsite document."
                 }
 
-                connector.add(
-                    newCampsite,
-                    onSuccess = {
-                        notifyObservers(this@CampsiteModel)
-                        onSuccess()
-                    },
-                    onFailure = onFailure
+                val campsiteData = mapOf(
+                    "ownerID" to ownerId,
+                    "name" to name,
+                    "location" to location,
+                    "description" to description,
+                    "maxOccupancy" to maxOccupancy,
+                    "pricePerNight" to pricePerNight,
+                    "tags" to tags,
+                    "rules" to rules,
+                    "toggle" to true,
+                    "geolocation" to geolocation,
+                    "bookingPeriodStart" to startDate,
+                    "bookingPeriodEnd" to endDate,
+                    "imagePath" to "",
+                    "promoImagePaths" to listOf(""),
+                    "rulesPolicies" to listOf(""),
+                    "rating" to emptyList<Int>(),
+                    "averageRating" to null,
+                    "compressedImages" to compressedImages,
+                    "imageUploadDates" to compressedImages.associate {
+                        imageDigest(it) to FieldValue.serverTimestamp()
+                    }
                 )
+
+                // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
+                // Keep issued numbers reserved even after an administrator removes the campsite.
+                firestore.runTransaction { transaction ->
+                    repeat(5) {
+                        val id = kotlin.random.Random.nextInt(1_000_000_000, Int.MAX_VALUE).toString()
+                        val site = connector.db.document(id)
+                        val issued = site.collection("identity").document("registration")
+                        if (!transaction.get(site).exists() && !transaction.get(issued).exists()) {
+                            transaction.set(site, campsiteData + ("id" to id))
+                            transaction.set(issued, mapOf("issued" to true))
+                            return@runTransaction
+                        }
+                    }
+                    error("Unable to allocate a campsite number. Try again.")
+                }
+                    .addOnSuccessListener {
+                        onSuccess()
+                    }
+                    .addOnFailureListener { error ->
+                        onFailure(error.message ?: "Database operation failed.")
+                    }
 
             } catch (e: Exception) {
                 onFailure(
@@ -137,25 +155,8 @@ class CampsiteModel(
         }
     }
 
-    /**
-     * Updates campsite given object of type Campsite.
-     * Changes (given) field to (given) value.
-     * Caller needs to handle IllegalStateException in case of failure to communicate with Firestore.
-     *
-     * @param target Campsite to update
-     * @param field Field of campsite to update
-     * @param value Value to update to
-     */
-    fun updateCampsite(
-        target: Campsite,
-        field: String,
-        value: String
-    ) {
-        connector.update(target, field, value)
-        notifyObservers(this)
-    }
-
-
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Saves edited current and legacy policies as one field.
+    // See the team AI Documentation.
     /**
      * The following function was generated by OpenAI, ChatGPT,
      * "Update campsite details using multiple Firestore fields",
@@ -182,7 +183,8 @@ class CampsiteModel(
                 .map { it.trim() }
                 .filter { it.isNotEmpty() },
             "rules" to input.rules.trim(),
-            "toggle" to input.toggle,
+            "rulesPolicies" to emptyList<String>(),
+            "toggle" to true,
             "geolocation" to geolocation,
             "bookingPeriodStart" to startDate,
             "bookingPeriodEnd" to endDate
@@ -191,20 +193,35 @@ class CampsiteModel(
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 // Declare outside the if block
-                val newCompressedImages = mutableListOf<String>()
-
-                if (imageUris.isNotEmpty()) {
-                    for (imageUri in imageUris) {
-                        val compressedImage =
-                            ImageCompressionUtil.compressImage(
-                                context = context,
-                                imageUri = imageUri
-                            )
-
-                        newCompressedImages.add(compressedImage)
+                val newCompressedImages = withContext(Dispatchers.IO) {
+                    imageUris.map { imageUri ->
+                        ImageCompressionUtil.compressImage(
+                            context = context,
+                            imageUri = imageUri
+                        )
                     }
                 }
 
+                if (input.maxOccupancy.trim().toInt() != campsite.maxOccupancy ||
+                    startDate != campsite.bookingPeriodStart || endDate != campsite.bookingPeriodEnd
+                ) {
+                    // A trusted transaction checks existing stays when the owner changes availability.
+                    val request = mapOf(
+                        "id" to campsite.id, "name" to input.name.trim(), "location" to input.location.trim(),
+                        "description" to input.description.trim(), "rules" to input.rules.trim(),
+                        "tags" to updatedFields.getValue("tags"), "maxOccupancy" to updatedFields.getValue("maxOccupancy"),
+                        "pricePerNight" to updatedFields.getValue("pricePerNight"),
+                        "latitude" to geolocation.latitude, "longitude" to geolocation.longitude,
+                        "start" to startDate.time, "end" to endDate.time, "images" to newCompressedImages
+                    )
+                    FirebaseFunctions.getInstance(firestore.app).getHttpsCallable("saveCampsiteDetails")
+                        .call(request)
+                        .addOnSuccessListener { onSuccess() }
+                        .addOnFailureListener { onFailure(it.message ?: "Failed to update campsite.") }
+                    return@launch
+                }
+                // A concurrent availability edit must survive an unrelated name or photo change.
+                updatedFields.keys.removeAll(setOf("maxOccupancy", "bookingPeriodStart", "bookingPeriodEnd"))
                 val reference = connector.db.document(campsite.id)
 
                 firestore.runTransaction { transaction ->
@@ -219,7 +236,8 @@ class CampsiteModel(
                             ?.filterIsInstance<String>()
                             ?: emptyList()
 
-                    val updatedImages = currentImages + newCompressedImages
+                    val additions = newCompressedImages.distinct().filterNot { it in currentImages }
+                    val updatedImages = currentImages + additions
 
                     val totalImageBytes = updatedImages.sumOf {
                         it.toByteArray(Charsets.UTF_8).size
@@ -231,8 +249,12 @@ class CampsiteModel(
 
                     val fieldsToUpdate = updatedFields.toMutableMap()
 
-                    if (newCompressedImages.isNotEmpty()) {
+                    // [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
+                    if (additions.isNotEmpty()) {
                         fieldsToUpdate["compressedImages"] = updatedImages
+                        additions.forEach { image ->
+                            fieldsToUpdate["imageUploadDates.${imageDigest(image)}"] = FieldValue.serverTimestamp()
+                        }
                     }
 
                     transaction.update(reference, fieldsToUpdate)
@@ -240,7 +262,6 @@ class CampsiteModel(
                     true
                 }
                     .addOnSuccessListener {
-                        notifyObservers(this@CampsiteModel)
                         onSuccess()
                     }
                     .addOnFailureListener { exception ->
@@ -259,8 +280,7 @@ class CampsiteModel(
 
 
     /**
-     * Closes related registrations, removes waiting list entries and lotteries, then deletes the
-     * campsite.
+     * Removes the campsite through the admin callable and updates related lotteries.
      *
      * @param target Campsite to remove.
      * @param onSuccess Called after Firestore confirms deletion.
@@ -271,69 +291,15 @@ class CampsiteModel(
         onSuccess: () -> Unit = {},
         onFailure: (String) -> Unit = {},
     ) {
-        val fail: (Exception) -> Unit = { onFailure(it.message ?: "Failed to remove campsite.") }
-        firestore
-            .collection("lottery")
-            .whereEqualTo("campsiteId", target.id)
-            .get(Source.SERVER)
-            .addOnSuccessListener { lotteries ->
-                if (lotteries.size() > 499) {
-                    onFailure("Too many related lotteries to remove at once.")
-                    return@addOnSuccessListener
-                }
-                val closeBatch = firestore.batch()
-                lotteries.documents.forEach {
-                    closeBatch.update(it.reference, "registrationEnd", System.currentTimeMillis())
-                }
-                closeBatch
-                    .commit()
-                    .addOnSuccessListener {
-                        val queries =
-                            lotteries.documents.map { lottery ->
-                                firestore
-                                    .collection("waitingList")
-                                    .whereEqualTo("lotteryId", lottery.id)
-                                    .get(Source.SERVER)
-                            }
-                        Tasks.whenAllSuccess<QuerySnapshot>(queries)
-                            .addOnSuccessListener { lists ->
-                                val entries = lists.flatMap { it.documents }
-                                if (entries.size + lotteries.size() + 1 > 500) {
-                                    onFailure("Too many related records to remove at once.")
-                                    return@addOnSuccessListener
-                                }
-                                val batch = firestore.batch()
-                                entries.forEach { batch.delete(it.reference) }
-                                lotteries.documents.forEach { batch.delete(it.reference) }
-                                batch.delete(connector.db.document(target.id))
-                                batch
-                                    .commit()
-                                    .addOnSuccessListener {
-                                        notifyObservers(this)
-                                        onSuccess()
-                                    }
-                                    .addOnFailureListener(fail)
-                            }
-                            .addOnFailureListener(fail)
-                    }
-                    .addOnFailureListener(fail)
+        FirebaseFunctions.getInstance(firestore.app)
+            .getHttpsCallable("removeRegisteredCampsite")
+            .call(mapOf("campsiteId" to target.id))
+            .addOnSuccessListener {
+                onSuccess()
             }
-            .addOnFailureListener(fail)
-    }
-
-    /**
-     * Gets a campsite's image.
-     *
-     * @param path String of path of the image
-     */
-    fun getCampsiteImage(
-        path: String
-    ) : String {
-        var result = ""
-        connector.resourceGetter(path = path, result = { uri ->
-            result = uri
-        })
-        return result
+            .addOnFailureListener {
+                onFailure(it.message ?: "Failed to remove campsite.")
+            }
     }
 
     fun removeCompressedImage(
@@ -376,7 +342,6 @@ class CampsiteModel(
             true
         }
             .addOnSuccessListener {
-                notifyObservers(this)
                 onSuccess()
             }
             .addOnFailureListener(onError)
@@ -397,6 +362,35 @@ class CampsiteModel(
         connector.resourceGetter(path = path, result = onResult, onError = onError)
     }
 
+    /** Retrieves only occupied campsite IDs for the requested stay, without exposing reservation details. */
+    internal suspend fun occupiedCampsites(start: Long, end: Long): Set<String> =
+        suspendCancellableCoroutine { continuation ->
+            FirebaseFunctions.getInstance(firestore.app).getHttpsCallable("listOccupiedCampsites")
+                .call(mapOf("start" to start, "end" to end))
+                .addOnSuccessListener { result ->
+                    val ids = result.data as? List<*>
+                    if (ids == null || ids.any { it !is String }) {
+                        continuation.resumeWithException(IllegalStateException("Invalid campsite availability."))
+                    } else {
+                        continuation.resume(ids.filterIsInstance<String>().toSet())
+                    }
+                }
+                .addOnFailureListener { continuation.resumeWithException(it) }
+        }
+
+    // AI Citation [AI-21-Bhav]
+    // OpenAI, Codex, 2026-11-29. Checks scanned campsite IDs against the server.
+    // See Bhav's entry in the team AI Documentation.
+    /** Reads the current owner for a scanned campsite. A missing document returns null. */
+    internal suspend fun scannedCampsiteOwner(id: Int): String? =
+        suspendCancellableCoroutine { continuation ->
+            firestore.collection("campsite").document(id.toString()).get(Source.SERVER)
+                .addOnSuccessListener { snapshot ->
+                    continuation.resume(snapshot.get("ownerID") as? String)
+                }
+                .addOnFailureListener { exception -> continuation.resumeWithException(exception) }
+        }
+
     /**
      * Stops the listener to the Firebase Firestore.
      */
@@ -408,7 +402,7 @@ class CampsiteModel(
     init {
         campsiteListener = connector.initializeListener(
             localList = campsites,
-            type = Campsite::class.java,
+            decode = { doc -> doc.toObject(Campsite::class.java)?.also { it.id = doc.id } },
             onError = { thrownError ->
                 error = thrownError
                 isLoading = false
@@ -473,7 +467,6 @@ class CampsiteModel(
                                 true
                             }
                             .addOnSuccessListener {
-                                notifyObservers(this)
                                 onSuccess()
                             }
                             .addOnFailureListener(onError)

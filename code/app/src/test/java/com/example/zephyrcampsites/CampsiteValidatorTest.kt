@@ -50,6 +50,9 @@ class CampsiteValidatorTest {
 
     @Test
     fun priceError() {
+        for (input in listOf("NaN", "Infinity", "1e999")) {
+            assertNotNull(CampsiteValidator.validate(valid.copy(pricePerNight = input)).pricePerNight)
+        }
         assertNotNull(
             CampsiteValidator.validate(
                 valid.copy(pricePerNight = "-1")
