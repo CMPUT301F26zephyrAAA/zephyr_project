@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import java.text.DateFormat
@@ -184,7 +185,7 @@ fun AdminImageBrowser(
         }
     }
     Column(
-        Modifier.fillMaxSize().padding(8.dp),
+        Modifier.fillMaxSize().navigationBarsPadding().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -248,17 +249,29 @@ fun AdminImageBrowser(
                 onClick = { confirm = true },
                 enabled = !deleting &&
                     (image.isCompressed || loadStorageGeneration == null || generation != null),
-                modifier = Modifier.testTag("RemoveImage"),
+                modifier = Modifier.fillMaxWidth().testTag("RemoveImage"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = lerp(
+                        MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.errorContainer,
+                        0.5f,
+                    ),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
             ) {
                 Text(
                     if (deleting) {
                         "Removing..."
                     } else {
-                        "DELETE IMAGE"
+                        "Remove Image"
                     }
                 )
             }
-            OutlinedButton(onClick = { selected = null }, enabled = !deleting) {
+            OutlinedButton(
+                onClick = { selected = null },
+                enabled = !deleting,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text("BACK TO BROWSE")
             }
         }

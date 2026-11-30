@@ -51,7 +51,7 @@ internal fun MessageLogsScreen(accountId: String, onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        OutlinedButton(onClick = onBack) { Text("Back") }
+        LotteryListAction("Back", onBack)
         Text("Message Logs", style = MaterialTheme.typography.headlineMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showFilters = true }) { Text("Filters") }

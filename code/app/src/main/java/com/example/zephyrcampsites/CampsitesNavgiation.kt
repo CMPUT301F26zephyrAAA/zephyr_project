@@ -191,9 +191,9 @@ internal fun CampsitesNavigation(
     @Composable
     fun AdminContent(content: @Composable () -> Unit) {
         when {
-            isLoading -> FeaturePage("Account loading.", onBack)
+            isLoading -> FeaturePage("Account loading.", onBack, useLotteryBackStyle = true)
             isAdmin -> content()
-            else -> FeaturePage("Admin access required", onBack)
+            else -> FeaturePage("Admin access required", onBack, useLotteryBackStyle = true)
         }
     }
 
