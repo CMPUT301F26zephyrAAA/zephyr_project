@@ -297,6 +297,9 @@ module.exports = (db) => {
       const now = Date.now();
       const recipients = new Set([site.get("ownerID")]);
       // AI Citation [AI-23-Bhav]. See the team AI Documentation.
+      // AI Citation [AI-29-Bhav]. Cancel uncompleted stays and notify holders.
+      // See Bhav's entry in the team AI Documentation.
+      const bookingsToCancel = [];
       for (const booking of bookings.docs) {
         const status = reservationStatus(
             booking.get("status"), booking.get("cancelled"),
@@ -309,9 +312,8 @@ module.exports = (db) => {
               "A reservation has no valid checkout. Review it before removal.");
         }
         if (checkout > now) {
-          throw new HttpsError("failed-precondition",
-              "This campsite has a current or future reservation. " +
-              "Resolve it or wait for checkout before removing the campsite.");
+          bookingsToCancel.push(booking.ref);
+          recipients.add(booking.get("accountId"));
         }
       }
       const operations = await Promise.all([...affected.values()].map(
@@ -356,6 +358,17 @@ module.exports = (db) => {
           profile.exists && profile.get("deletionPending") !== true,
         ) : [];
       const timestamp = FieldValue.serverTimestamp();
+      const adminId = "auth_" + auth.uid;
+      for (const booking of bookingsToCancel) {
+        transaction.update(booking, {
+          status: "cancelled",
+          cancelled: true,
+          cancelledAt: timestamp,
+          cancelledBy: adminId,
+          cancelledByRole: "administrator",
+          cancellationReason: "Campsite removed by an administrator.",
+        });
+      }
       for (const {lottery, remaining, entries, result} of operations) {
         if (remaining.length) {
           transaction.update(lottery.ref, {
@@ -378,9 +391,10 @@ module.exports = (db) => {
           lotteryId: "",
           lotteryName: siteName,
           campsiteId,
-          senderAccountId: "auth_" + auth.uid,
+          senderAccountId: adminId,
           message: siteName + " was removed by an administrator. " +
             "Registration and booking are closed for this campsite. " +
+            "Current and upcoming reservations here have been cancelled. " +
             "Any shared lottery continues for its remaining campsites.",
           allEntrants: false,
           intendedRecipientIds: group.map((profile) => profile.id),

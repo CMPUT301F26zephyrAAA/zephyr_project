@@ -451,9 +451,9 @@ test("campsite date searches and edits respect held reservations", async () => {
   assert.deepEqual((await edit(owner, {maxOccupancy: 2})).result, {});
 });
 
-test("admin removal closes solo registrations and updates shared listings",
+test("admin removal cancels stays, notifies holders and keeps shared listings",
     async (t) => {
-      const {admin, otherBackup, optedOut} = accounts;
+      const {admin, otherBackup, optedOut, reviewer, outsider} = accounts;
       const site = db.doc("campsite/remove-" + suffix);
       const removalNotices = db.collection("lotteryNotifications")
           .where("campsiteId", "==", site.id);
@@ -477,21 +477,29 @@ test("admin removal closes solo registrations and updates shared listings",
       await batch.commit();
       const remove = (user) =>
         call("removeRegisteredCampsite", user, {campsiteId: site.id});
-      const refused = await remove(otherBackup);
-      assert.equal(refused.error.status, "PERMISSION_DENIED");
       const stay = db.doc("reservation/remove-active-" + suffix);
-      t.after(() => stay.delete());
-      await stay.set({campsiteId: site.id, accountId: optedOut.accountId,
-        bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 86400000),
-        status: "confirmed", cancelled: false});
-      assert.equal((await remove(admin)).error.status, "FAILED_PRECONDITION");
+      const upcoming = db.doc("reservation/remove-upcoming-" + suffix);
+      const history = db.doc("reservation/remove-history-" + suffix);
+      t.after(() => Promise.all([stay, upcoming, history]
+          .map((ref) => ref.delete())));
+      const now = Date.now();
+      const booking = {campsiteId: site.id, accountId: reviewer.accountId,
+        bookedPeriodStart: Timestamp.fromMillis(now - 86400000),
+        bookedPeriodEnd: Timestamp.fromMillis(now + 86400000),
+        status: "confirmed", cancelled: false};
+      const futureBooking = {...booking, accountId: optedOut.accountId,
+        bookedPeriodStart: Timestamp.fromMillis(now + 3600000)};
+      const pastBooking = {...booking, accountId: outsider.accountId,
+        bookedPeriodEnd: Timestamp.fromMillis(now - 1)};
+      await Promise.all([stay.set(booking), upcoming.set(futureBooking),
+        history.set(pastBooking)]);
+      assert.equal((await remove(otherBackup)).error.status,
+          "PERMISSION_DENIED");
       assert.equal((await removalNotices.get()).empty, true);
       assert.equal((await site.get()).exists, true);
       assert.equal((await entry.get()).exists, true);
       assert.equal((await stay.get()).get("status"), "confirmed");
-      await stay.update({cancelled: true, cancelledByRole: "entrant"});
       assert.deepEqual((await remove(admin)).result, {});
-      assert.equal((await stay.get()).get("cancelledByRole"), "entrant");
       assert.deepEqual((await remove(admin)).result, {});
       assert.equal((await site.get()).exists, false);
       assert.equal((await solo.get()).exists, false);
@@ -501,10 +509,29 @@ test("admin removal closes solo registrations and updates shared listings",
       assert.deepEqual((await shared.get()).get("campsiteIds"), [campsiteId]);
       const notices = await removalNotices.get();
       assert.equal(notices.size, 1);
-      assert.deepEqual(notices.docs[0].get("deliveredRecipientIds"),
-          [otherBackup.accountId]);
-      const messages = (await inbox(otherBackup)).result;
-      assert.ok(messages.some((message) => message.id === notices.docs[0].id));
+      const notice = notices.docs[0];
+      const sentAt = notice.get("sentAt");
+      assert.ok(sentAt instanceof Timestamp);
+      for (const [ref, original] of [[stay, booking],
+        [upcoming, futureBooking]]) {
+        assert.deepEqual((await ref.get()).data(), {...original,
+          status: "cancelled", cancelled: true, cancelledAt: sentAt,
+          cancelledBy: admin.accountId, cancelledByRole: "administrator",
+          cancellationReason: "Campsite removed by an administrator."});
+      }
+      assert.deepEqual((await history.get()).data(), pastBooking);
+      const intended = [otherBackup, reviewer, optedOut]
+          .map((user) => user.accountId);
+      assert.deepEqual(notice.get("intendedRecipientIds").sort(),
+          intended.sort());
+      assert.deepEqual(notice.get("deliveredRecipientIds").sort(),
+          [otherBackup.accountId, reviewer.accountId].sort());
+      for (const [user, expected] of [[otherBackup, true], [reviewer, true],
+        [optedOut, false], [outsider, false]]) {
+        const messages = (await inbox(user)).result;
+        assert.equal(messages.some((message) => message.id === notice.id),
+            expected);
+      }
       assert.equal((await site.collection("identity").doc("registration")
           .get()).exists, true);
     });
