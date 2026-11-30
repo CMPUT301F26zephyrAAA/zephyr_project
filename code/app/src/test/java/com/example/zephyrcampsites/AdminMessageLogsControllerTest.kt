@@ -31,17 +31,19 @@ class AdminMessageLogsControllerTest {
     private val model = mock(AdminMessageLogsModel::class.java)
     private val controller = AdminMessageLogsController(model)
 
+    // AI Citation [AI-26-Bhav]. Use the recorded Edmonton fall-back in 2021.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun endDateIncludesTheWholeLocalDayAcrossDaylightSavingTime() {
-        val day = Instant.parse("2026-11-01T00:00:00Z").toEpochMilli()
+        val day = Instant.parse("2021-11-07T00:00:00Z").toEpochMilli()
         val zone = TimeZone.getTimeZone("America/Edmonton")
 
         assertEquals(
-            Instant.parse("2026-11-01T06:00:00Z").toEpochMilli(),
+            Instant.parse("2021-11-07T06:00:00Z").toEpochMilli(),
             localDayBoundary(day, zone = zone)
         )
         assertEquals(
-            Instant.parse("2026-11-02T07:00:00Z").toEpochMilli(),
+            Instant.parse("2021-11-08T07:00:00Z").toEpochMilli(),
             localDayBoundary(day, nextDay = true, zone = zone)
         )
     }

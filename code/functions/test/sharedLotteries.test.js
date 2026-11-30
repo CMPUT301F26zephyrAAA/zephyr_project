@@ -26,7 +26,7 @@ class TestHttpsError extends Error {
   }
 }
 
-const day = (dayOfMonth) => Date.UTC(2027, 0, dayOfMonth);
+const day = (dayOfMonth) => Date.UTC(2021, 0, dayOfMonth);
 const timestamp = (ms) => ({toMillis: () => ms});
 
 /** Creates an isolated in-memory booking database.
@@ -377,8 +377,8 @@ test("one reservation per offer and no overlaps on the same site", async () => {
 test("a spring daylight-saving stay is one calendar night", async () => {
   const f = fixture();
   await draw(f);
-  const start = Date.parse("2027-03-14T00:00:00-07:00");
-  const end = Date.parse("2027-03-15T00:00:00-06:00");
+  const start = Date.parse("2021-03-14T00:00:00-07:00");
+  const end = Date.parse("2021-03-15T00:00:00-06:00");
   assert.equal(end - start, 23 * 60 * 60 * 1000);
   Object.assign(f.rows["lottery/shared"], {
     bookingStart: start, bookingEnd: end,
@@ -397,11 +397,13 @@ test("a spring daylight-saving stay is one calendar night", async () => {
 // AI Citation [AI-16-Bhav].
 // Verifies agreement with the Android booking calendar.
 // See Bhav's entry in the team AI Documentation.
+// AI Citation [AI-26-Bhav]. Match the Android fixtures to the 2021 transitions.
+// See Bhav's entry in the team AI Documentation.
 test("Havana uses the first valid time when midnight is skipped", async () => {
   const f = fixture();
   await draw(f);
-  const start = Date.parse("2027-03-14T05:00:00Z");
-  const end = Date.parse("2027-03-15T04:00:00Z");
+  const start = Date.parse("2021-03-14T05:00:00Z");
+  const end = Date.parse("2021-03-15T04:00:00Z");
   Object.assign(f.rows["lottery/shared"], {
     bookingStart: start, bookingEnd: end,
   });
@@ -417,10 +419,10 @@ test("Havana uses the first valid time when midnight is skipped", async () => {
 test("only the first Havana midnight is a booking boundary", async () => {
   const f = fixture();
   await draw(f);
-  const previousDay = Date.parse("2027-11-06T04:00:00Z");
-  const firstMidnight = Date.parse("2027-11-07T04:00:00Z");
-  const secondMidnight = Date.parse("2027-11-07T05:00:00Z");
-  const nextDay = Date.parse("2027-11-08T05:00:00Z");
+  const previousDay = Date.parse("2021-11-06T04:00:00Z");
+  const firstMidnight = Date.parse("2021-11-07T04:00:00Z");
+  const secondMidnight = Date.parse("2021-11-07T05:00:00Z");
+  const nextDay = Date.parse("2021-11-08T05:00:00Z");
   assert.equal(nextDay - firstMidnight, 25 * 60 * 60 * 1000);
   Object.assign(f.rows["lottery/shared"], {
     bookingStart: previousDay, bookingEnd: nextDay,
