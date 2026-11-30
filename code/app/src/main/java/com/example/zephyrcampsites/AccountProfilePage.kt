@@ -48,27 +48,6 @@ internal fun AccountProfilePage(
                 "entrant" in displayedAccount.userType &&
                 currentAccount.value?.id == profileAccount.id
 
-    fun showPhotoState(saved: Account) {
-        currentAccount.value?.takeIf { it.id == saved.id }?.let { current ->
-            currentAccount.value = current.copy(
-                compressedImage = saved.compressedImage, imagePath = saved.imagePath,
-                imageUploadedAt = saved.imageUploadedAt, pendingImageDeletion = saved.pendingImageDeletion
-            )
-        }
-        isImageUpdating = false
-    }
-
-    fun showPhotoError(message: String) {
-        imageError = message
-        accountsModel.getAccount(profileAccount.id, { saved ->
-            if (saved != null) {
-                showPhotoState(saved)
-            } else {
-                isImageUpdating = false
-            }
-        }, { isImageUpdating = false })
-    }
-
     AccountsView().ProfileOverviewView(
         account = displayedAccount,
         onEdit = {
@@ -103,19 +82,25 @@ internal fun AccountProfilePage(
                     context = activityContext,
                     account = displayedAccount,
                     imageUri = imageUri,
-                    onSuccess = ::showPhotoState,
-                    onError = ::showPhotoError
+                    onSuccess = { updatedAccount ->
+                        val latestAccount = currentAccount.value
+
+                        if (latestAccount != null &&
+                            latestAccount.id == updatedAccount.id
+                        ) {
+                            currentAccount.value = latestAccount.copy(
+                                compressedImage = updatedAccount.compressedImage,
+                                imagePath = updatedAccount.imagePath
+                            )
+                        }
+
+                        isImageUpdating = false
+                    },
+                    onError = { message ->
+                        imageError = message
+                        isImageUpdating = false
+                    }
                 )
-            }
-        },
-        onRetryCleanup = {
-            if (canManageImage && !isImageUpdating && !isDeleting) {
-                isImageUpdating = true
-                imageError = ""
-                val updated = displayedAccount.copy()
-                accountsModel.retryProfileImageCleanup(updated, { showPhotoState(updated) }, {
-                    showPhotoError(it.message ?: "Could not finish photo cleanup.")
-                })
             }
         },
         onRemoveImage = {
@@ -126,8 +111,24 @@ internal fun AccountProfilePage(
 
                 accountsController.removeOwnProfileImage(
                     account = displayedAccount,
-                    onSuccess = ::showPhotoState,
-                    onError = ::showPhotoError
+                    onSuccess = { updatedAccount ->
+                        val latestAccount = currentAccount.value
+
+                        if (latestAccount != null &&
+                            latestAccount.id == updatedAccount.id
+                        ) {
+                            currentAccount.value = latestAccount.copy(
+                                compressedImage = updatedAccount.compressedImage,
+                                imagePath = updatedAccount.imagePath
+                            )
+                        }
+
+                        isImageUpdating = false
+                    },
+                    onError = { message ->
+                        imageError = message
+                        isImageUpdating = false
+                    }
                 )
             }
         },

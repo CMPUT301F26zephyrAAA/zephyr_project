@@ -35,11 +35,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import java.net.HttpURLConnection
+import java.net.URI
 import java.time.Instant
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -461,13 +464,44 @@ class LotteryWinChoiceTest {
     private fun seed(path: String, data: Map<String, Any>): String {
         seeded.add(path)
         val fields = JSONObject()
-        data.forEach { (key, value) -> fields.put(key, firestoreFixtureValue(value)) }
+        data.forEach { (key, value) -> fields.put(key, firestoreValue(value)) }
         val body = request("PATCH", path, JSONObject().put("fields", fields))
         return JSONObject(body).getString("updateTime")
     }
 
-    private fun request(method: String, path: String, body: JSONObject? = null): String =
-        localFixtureRequest(projectId, portOffset, method, path, body)
+    private fun firestoreValue(value: Any): JSONObject = when (value) {
+        is String -> JSONObject().put("stringValue", value)
+        is Boolean -> JSONObject().put("booleanValue", value)
+        is Int, is Long -> JSONObject().put("integerValue", value.toString())
+        is Double -> JSONObject().put("doubleValue", value)
+        is Instant -> JSONObject().put("timestampValue", value.toString())
+        is List<*> -> JSONObject().put(
+            "arrayValue",
+            JSONObject().put("values", JSONArray(value.map { firestoreValue(checkNotNull(it)) }))
+        )
+        else -> error("Unsupported fixture value $value")
+    }
+
+    private fun request(method: String, path: String, body: JSONObject? = null): String {
+        val root = "projects/$projectId/databases/(default)/documents"
+        val connection = URI("http://127.0.0.1:${8082 + portOffset}/v1/$root/$path").toURL()
+            .openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            if (body != null) {
+                connection.doOutput = true
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            assertEquals(200, connection.responseCode)
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun <T> await(task: Task<T>): T = Tasks.await(task, 20, TimeUnit.SECONDS)
 }

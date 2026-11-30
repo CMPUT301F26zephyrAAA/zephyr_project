@@ -1,4 +1,3 @@
-// Downsamples selected images to bounded JPEGs for upload.
 package com.example.zephyrcampsites
 
 
@@ -16,10 +15,7 @@ object ImageCompressionUtil {
     suspend fun compressImage(
         context: Context,
         imageUri: Uri
-    ): String = Base64.encodeToString(compressJpeg(context, imageUri), Base64.NO_WRAP)
-
-    /** Encodes a selected image as a JPEG of at most 150 KB. */
-    suspend fun compressJpeg(context: Context, imageUri: Uri): ByteArray = withContext(Dispatchers.IO) {
+    ): String = withContext(Dispatchers.IO) {
 
         val resolver = context.contentResolver
 
@@ -44,6 +40,10 @@ object ImageCompressionUtil {
             "Unable to read image dimensions"
         }
 
+
+        require(options.outWidth > 0 && options.outHeight > 0) {
+            "Invalid image"
+        }
 
         // Downsample large images
         var sampleSize = 1
@@ -93,6 +93,9 @@ object ImageCompressionUtil {
             "Compressed image exceeds 150 KB"
         }
 
-        bytes
+        Base64.encodeToString(
+            bytes,
+            Base64.NO_WRAP
+        )
     }
 }

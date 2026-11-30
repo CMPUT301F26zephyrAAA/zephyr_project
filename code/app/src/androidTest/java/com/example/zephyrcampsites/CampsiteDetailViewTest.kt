@@ -187,7 +187,7 @@ class CampsiteDetailViewTest {
             showOwnerView = true
         )
 
-        composeTestRule.onNodeWithText("Generate/Hide QR").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Generate/Hide QR").assertExists()
         composeTestRule.onNodeWithText("EDIT DETAILS").assertDoesNotExist()
         composeTestRule.onNodeWithText("Manage Lottery").assertDoesNotExist()
     }
@@ -203,7 +203,6 @@ class CampsiteDetailViewTest {
                     onBack = {},
                     showOwnerView = true,
                     account = Account(campsite.ownerID).apply { userType = listOf("owner") },
-                    onEdit = {},
                     onManageLottery = { id -> managedId = id }
                 )
             }
@@ -253,7 +252,7 @@ class CampsiteDetailViewTest {
     }
     // [AI-07] OpenAI, ChatGPT, assistance with developing Compose UI tests and a fake waiting-list implementation for simulating registration and removal operations.
 
-    internal class FakeWaitingListGateway : WaitingListGateway {
+    private class FakeWaitingListGateway : WaitingListGateway {
         var joinCalled = false
         var joined = false
         var failJoin = false
@@ -316,7 +315,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -355,7 +353,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -406,7 +403,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -459,7 +455,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -494,7 +489,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }
@@ -530,7 +524,6 @@ class CampsiteDetailViewTest {
                         userType = listOf("entrant")
                     },
                     lottery = lottery,
-                    showEntrantActions = true,
                     waitingListController = controller
                 )
             }

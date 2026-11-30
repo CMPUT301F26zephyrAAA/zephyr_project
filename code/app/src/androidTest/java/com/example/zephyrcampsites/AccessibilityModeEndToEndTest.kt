@@ -83,10 +83,7 @@ class AccessibilityModeEndToEndTest {
     // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings test. See the AI Documentation.
     @Test
     fun administratorUsesSettingsAndAllRolesShareTheChoice() {
-        startPhase("admin") {
-            grantLocalAdminClaim(checkNotNull(FirebaseAuth.getInstance().currentUser),
-                checkNotNull(FirebaseApp.getInstance().options.projectId))
-        }
+        startPhase("admin") { grantAdminClaim() }
 
         // An administrator reaches Settings from their own profile and can switch it both ways.
         openSettings("Admin")
@@ -159,6 +156,34 @@ class AccessibilityModeEndToEndTest {
                 true,
                 fields.getJSONObject("notificationsEnabled").getBoolean("booleanValue")
             )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Gives this installation's saved sign-in the administrator claim, as an operator does.
+     * The app reads the claim from a fresh ID token when it starts.
+     */
+    private fun grantAdminClaim() {
+        val user = checkNotNull(FirebaseAuth.getInstance().currentUser) {
+            "Run the first phase before the admin phase."
+        }
+        val projectId = checkNotNull(FirebaseApp.getInstance().options.projectId)
+        val connection = URI(
+            "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/$projectId/" +
+                "accounts:update"
+        ).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+            val body = JSONObject()
+                .put("localId", user.uid)
+                .put("customAttributes", JSONObject().put("admin", true).toString())
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            assertEquals(200, connection.responseCode)
         } finally {
             connection.disconnect()
         }

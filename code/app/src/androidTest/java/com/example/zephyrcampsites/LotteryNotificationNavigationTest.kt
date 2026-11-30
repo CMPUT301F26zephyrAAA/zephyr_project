@@ -3,10 +3,6 @@
 // OpenAI, Codex, US 02.10.01 Android test, 2026-11-27. See the team AI Documentation Google Doc.
 package com.example.zephyrcampsites
 
-import android.Manifest
-import android.os.Build
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageException
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,9 +10,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -65,11 +58,6 @@ class LotteryNotificationNavigationTest {
     fun freshProfilesSendReceiveOptOutAndCompleteProfileAndBookingFlows() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(InstrumentationRegistry.getArguments().getString("notificationEmulator") == "true")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            instrumentation.uiAutomation.grantRuntimePermission(
-                instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS
-            )
-        }
         val app = FirebaseApp.getInstance()
         assertEquals("demo-zephyr-notifications", app.options.projectId)
         val firestore = FirebaseFirestore.getInstance(app)
@@ -77,8 +65,6 @@ class LotteryNotificationNavigationTest {
         val auth = FirebaseAuth.getInstance(app)
         auth.useEmulator("127.0.0.1", 9099)
         FirebaseFunctions.getInstance(app).useEmulator("127.0.0.1", 5001)
-        val storage = FirebaseStorage.getInstance(app)
-        storage.useEmulator("127.0.0.1", 9199)
 
         val suffix = UUID.randomUUID().toString().take(8)
         val now = System.currentTimeMillis()
@@ -101,12 +87,7 @@ class LotteryNotificationNavigationTest {
                 ownerID = ownerId
             }
             Tasks.await(firestore.document("campsite/${campsite.id}").set(campsite), 15, TimeUnit.SECONDS)
-            writeApprovedFixture("lottery/${lottery.id}", mapOf(
-                "id" to lottery.id, "lotteryName" to lottery.lotteryName,
-                "campsiteId" to lottery.campsiteId, "registrationStart" to lottery.registrationStart,
-                "registrationEnd" to lottery.registrationEnd, "bookingStart" to lottery.bookingStart,
-                "bookingEnd" to lottery.bookingEnd, "entrantCount" to 0
-            ))
+            Tasks.await(firestore.document("lottery/${lottery.id}").set(lottery), 15, TimeUnit.SECONDS)
         }
         lateinit var entrantAccountId: String
         freshProfile(auth, firestore, entrantEmail) { entrantId ->
@@ -239,30 +220,20 @@ class LotteryNotificationNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForAccount()
             compose.onNodeWithText("Owner").performClick()
-            compose.onNodeWithText("My Campsites").performClick()
-            waitFor("Whispering Pines")
-            compose.onNodeWithText("Whispering Pines").performClick()
-            waitFor("Active 1 · Past 0 · Cancelled 0")
-            pressBack()
-            pressBack()
             compose.onNodeWithText("View Reservations").performClick()
             waitFor("Whispering Pines")
-            compose.onNodeWithText("Whispering Pines").performClick()
             waitFor("Confirmed")
-            compose.onNodeWithText("Reject Reservation").performScrollTo().performClick()
+            compose.onNodeWithText("Reject Reservation").performClick()
             waitFor("Reject Reservation?")
             compose.onNodeWithText("Rejection reason (optional)")
                 .performTextInput("The access road will be closed.")
             compose.onNodeWithTag("confirmReservationRejection").performClick()
             waitFor("Reservation rejected. The entrant has been notified.")
-            val cancelledTab = compose.onNode(
-                hasText("Cancelled") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-            )
-            cancelledTab.assertIsSelected()
+            compose.onNodeWithText("Cancelled").assertIsSelected()
             compose.onNodeWithText("Refresh").performClick()
             waitFor("1 cancelled reservations")
             compose.onNodeWithText("Whispering Pines").assertIsDisplayed()
-            compose.onNodeWithTag("ownerReservationStatus_owner-cancel-$suffix", useUnmergedTree = true)
+            compose.onNodeWithTag("ownerReservationStatus_owner-cancel-$suffix")
                 .assertTextEquals("Cancelled")
             val saved = Tasks.await(firestore.document(reservationPath).get(Source.SERVER), 15, TimeUnit.SECONDS)
             assertEquals(true, saved.getBoolean("cancelled"))
@@ -285,7 +256,7 @@ class LotteryNotificationNavigationTest {
             waitFor("1 cancelled reservations")
             compose.onNodeWithText("Active").performClick()
             compose.onNodeWithText("Whispering Pines").assertDoesNotExist()
-            cancelledTab.performClick()
+            compose.onNodeWithText("Cancelled").performClick()
             waitFor("Whispering Pines")
         }
         signIn(auth, entrantEmail)
@@ -312,45 +283,10 @@ class LotteryNotificationNavigationTest {
                 onSuccess = { updated.setResult(it) },
                 onError = { updated.setException(IllegalStateException(it)) }
             )
-            val uploaded = Tasks.await(updated.task, 15, TimeUnit.SECONDS)
+            assertTrue(Tasks.await(updated.task, 15, TimeUnit.SECONDS).compressedImage.isNotBlank())
             val profile = firestore.document("accounts/" + account.id)
             val saved = Tasks.await(profile.get(Source.SERVER), 15, TimeUnit.SECONDS)
-            assertTrue(uploaded.imagePath.startsWith("profile_images/${account.id}/"))
-            assertEquals(uploaded.imagePath, saved.getString("imagePath"))
-            assertEquals("", saved.getString("compressedImage"))
-            val metadata = Tasks.await(storage.reference.child(uploaded.imagePath).metadata, 15, TimeUnit.SECONDS)
-            assertEquals("image/jpeg", metadata.contentType)
-            assertTrue(metadata.sizeBytes in 1..(150 * 1024))
-            assertEquals(metadata.creationTimeMillis, saved.getTimestamp("imageUploadedAt")?.toDate()?.time)
-
-            ActivityScenario.launch(MainActivity::class.java).use {
-                waitForAccount()
-                compose.onNodeWithText("Entrant").performClick()
-                waitFor("My Profile")
-                compose.onNodeWithText("My Profile").performClick()
-                compose.onNodeWithTag("removeProfileImageButton").performScrollTo().assertIsDisplayed()
-            }
-
-            val replacement = TaskCompletionSource<Account>()
-            controller.updateOwnProfileImage(context, uploaded, Uri.fromFile(photo),
-                onSuccess = { replacement.setResult(it) },
-                onError = { replacement.setException(IllegalStateException(it)) }
-            )
-            val replaced = Tasks.await(replacement.task, 15, TimeUnit.SECONDS)
-            assertTrue(replaced.imagePath != uploaded.imagePath)
-            assertImageRemoved(storage, uploaded.imagePath)
-            assertEquals(replaced.imagePath, Tasks.await(profile.get(Source.SERVER), 15, TimeUnit.SECONDS)
-                .getString("imagePath"))
-            val removal = TaskCompletionSource<Account>()
-            controller.removeOwnProfileImage(replaced,
-                onSuccess = { removal.setResult(it) },
-                onError = { removal.setException(IllegalStateException(it)) }
-            )
-            assertEquals("", Tasks.await(removal.task, 15, TimeUnit.SECONDS).imagePath)
-            assertImageRemoved(storage, replaced.imagePath)
-            val removed = Tasks.await(profile.get(Source.SERVER), 15, TimeUnit.SECONDS)
-            assertEquals("", removed.getString("imagePath"))
-            assertEquals(null, removed.getTimestamp("imageUploadedAt"))
+            assertTrue(saved.getString("compressedImage").orEmpty().isNotBlank())
             assertEquals(false, saved.getBoolean("notificationsEnabled"))
             val deleted = TaskCompletionSource<Unit>()
             controller.deleteOwnProfile(account, { deleted.setResult(Unit) }, { deleted.setException(it) })
@@ -359,14 +295,6 @@ class LotteryNotificationNavigationTest {
         } finally {
             photo.delete()
         }
-    }
-
-    private fun assertImageRemoved(storage: FirebaseStorage, path: String) {
-        val result = runCatching {
-            Tasks.await(storage.reference.child(path).metadata, 15, TimeUnit.SECONDS)
-        }
-        val error = result.exceptionOrNull()?.cause as? StorageException
-        assertEquals(StorageException.ERROR_OBJECT_NOT_FOUND, error?.errorCode)
     }
 
     /** Starts with no Auth session, then adds a demo-only sign-in for switching test roles. */
@@ -441,7 +369,6 @@ class LotteryNotificationNavigationTest {
                     val field = when (value) {
                         is Boolean -> JSONObject().put("booleanValue", value)
                         is Instant -> JSONObject().put("timestampValue", value.toString())
-                        is Int, is Long -> JSONObject().put("integerValue", value.toString())
                         else -> JSONObject().put("stringValue", value.toString())
                     }
                     values.put(key, field)

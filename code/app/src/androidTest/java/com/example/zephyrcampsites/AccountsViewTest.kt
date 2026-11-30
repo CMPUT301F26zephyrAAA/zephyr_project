@@ -97,7 +97,7 @@ class AccountsViewTest {
                                 openDetail = {},
                                 searchHandler = { listOf(campsite) },
                                 filterPage = {},
-                                imageLoader = { _, loaded -> loaded(null) },
+                                imageLoader = { "" },
                                 locationClient = locationClient,
                                 onViewChanged = {}
                             )

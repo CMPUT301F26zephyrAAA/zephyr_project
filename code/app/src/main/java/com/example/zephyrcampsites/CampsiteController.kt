@@ -143,6 +143,26 @@ class CampsiteController(val model: CampsiteModel) {
             return
         }
 
+        // Prevent occupancy reductions until reservation checks exist
+        val newOccupancy = input.maxOccupancy.trim().toIntOrNull()
+
+        if (newOccupancy == null) {
+            onFailure("Invalid maximum occupancy.")
+            return
+        }
+
+        if (newOccupancy < campsite.maxOccupancy) {
+            onFailure(
+                "Cannot reduce maximum occupancy until reservations can be checked."
+            )
+            return
+        }
+
+        if (startDate != campsite.bookingPeriodStart || endDate != campsite.bookingPeriodEnd) {
+            onFailure("Availability dates cannot be changed until reservations can be checked.")
+            return
+        }
+
         // Save validated changes
         model.updateCampsiteDetails(
             context = context,
@@ -222,17 +242,30 @@ class CampsiteController(val model: CampsiteModel) {
                 latitude = campsite.geolocation.latitude
                 longitude = campsite.geolocation.longitude
             }
+            // TODO: WHEN BOOKING MODEL IS DONE: Modify logic to check date first, then query for max amount of occupants within date range and pass that to guestsCheck
             if (
-                (campsite.name.contains(searchString, ignoreCase = true) ||
-                    campsite.location.contains(searchString, ignoreCase = true)) &&
+                regexCheck(searchString, campsite.name, campsite.location) &&
                 locationCheck(campsiteLocConvert, deviceLocation, distanceLimit) &&
                 matchDate &&
-                (guests == null || campsite.maxOccupancy >= guests)
+                guestsCheck(campsite.maxOccupancy, 0, guests) //0 for now, check bookings for total bookers later
             ) {
                 resultList.add(campsite)
             }
         }
         return resultList
+    }
+
+    /**
+     * (Preliminary) Gets the main image for a campsite.
+     * Currently, does not do anything as image storage has not been set up.
+     *
+     * @param id ID of campsite to retrieve image for.
+     */
+    fun imageGetter(id: Int) : String {
+        if (model.error != null) {
+            throw IllegalStateException("Unable to reach database.")
+        }
+        return model.getCampsiteImage("campsite/$id.png")
     }
 
     /**
@@ -248,6 +281,23 @@ class CampsiteController(val model: CampsiteModel) {
         onError: (Exception) -> Unit
     ) {
         model.getCampsiteImage(path = path, onResult = onResult, onError = onError)
+    }
+
+    /**
+     * Private helper function to check for partial, case-insensitive match.
+     * Will return true if search is completely empty.
+     *
+     * @param search String to search for
+     * @param name Name string to search within
+     * @param location Location string to search within
+     * @return Type boolean of if search is a (partial, case-insensitive) match with either name or location.
+     */
+    private fun regexCheck(search : String, name : String, location : String) : Boolean {
+        if (search == "") {
+            return true
+        }
+        val regex = Regex(pattern = search, option = RegexOption.IGNORE_CASE)
+        return (regex.containsMatchIn((name)) || regex.containsMatchIn(location))
     }
 
     /**
@@ -281,6 +331,23 @@ class CampsiteController(val model: CampsiteModel) {
             return true
         }
         return (campsiteDate.first <= startDate && campsiteDate.second >= endDate)
+    }
+
+    /**
+     * Private helper function to check if campsite can hold amount of prospective guests.
+     * Checks for capacity only, not dates.
+     * Will return true if guest amount of null.
+     *
+     * @param max Maximum occupancy of target campsite
+     * @param occupied Amount of guests already booked
+     * @param guests Amount of prospective guests
+     * @return Type boolean of if campsite can hold amount of guests.
+     */
+    private fun guestsCheck( max: Int, occupied: Int, guests: Int?) : Boolean {
+        if (guests == null) {
+            return true
+        }
+        return (max - occupied >= guests)
     }
 
     /**

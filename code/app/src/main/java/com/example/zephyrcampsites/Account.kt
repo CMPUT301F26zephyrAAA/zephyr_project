@@ -22,8 +22,7 @@ data class Account(
     var imagePath: String = "",
     var compressedImage: String = "",
     var imageUploadedAt: java.util.Date? = null,
-    val ownerPrivilegesRevoked: Boolean = false,
-    var pendingImageDeletion: String = ""
+    val ownerPrivilegesRevoked: Boolean = false
 ) : DataHolder(id)
 
 /** Uses the saved profile and any revocations received during this session. */

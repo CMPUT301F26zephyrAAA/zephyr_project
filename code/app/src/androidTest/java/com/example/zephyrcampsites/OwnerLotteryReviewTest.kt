@@ -4,7 +4,6 @@ package com.example.zephyrcampsites
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,38 +69,6 @@ class OwnerLotteryReviewTest {
             compose.onNodeWithTag("lotteryEdit.$field").assertIsNotEnabled()
         }
         compose.onNodeWithText("SAVE").assertIsEnabled()
-    }
-
-    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
-    @Test
-    fun openLotteryWithALimitSubmitsTheIncreaseAndPreservesLockedSettings() {
-        val now = System.currentTimeMillis()
-        val open = lottery("open", now - 60_000, now + 600_000).apply { waitlistCapacity = 8 }
-        var submitted: Lottery? = null
-        compose.setContent {
-            LotteryEditForm(open, listOf(Campsite("1")), {}, {}) { draft, success, _ ->
-                submitted = draft
-                success()
-            }
-        }
-        compose.onNodeWithText("Registration is open.", substring = true).performScrollTo()
-        for (field in listOf("registrationStart", "bookingStart", "numberOfWinners")) {
-            compose.onNodeWithTag("lotteryEdit.$field").assertIsNotEnabled()
-        }
-        compose.onNode(isToggleable()).assertIsNotEnabled()
-        compose.onNodeWithTag("lotteryEdit.waitlistCapacity").assertIsEnabled()
-            .performScrollTo().performTextReplacement("12")
-        compose.onNodeWithText("SAVE").performScrollTo().performClick()
-        compose.runOnIdle {
-            val draft = checkNotNull(submitted)
-            assertEquals(12, draft.waitlistCapacity)
-            assertEquals(open.registrationStart, draft.registrationStart)
-            assertEquals(open.registrationEnd, draft.registrationEnd)
-            assertEquals(open.bookingStart, draft.bookingStart)
-            assertEquals(open.bookingEnd, draft.bookingEnd)
-            assertEquals(open.numberOfWinners, draft.numberOfWinners)
-            assertEquals(listOf("1"), draft.campsiteIds)
-        }
     }
 
     @Test

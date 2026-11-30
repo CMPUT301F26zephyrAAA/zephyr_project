@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -191,9 +192,9 @@ internal fun CampsitesNavigation(
     @Composable
     fun AdminContent(content: @Composable () -> Unit) {
         when {
-            isLoading -> FeaturePage("Account loading.", onBack, useLotteryBackStyle = true)
+            isLoading -> FeaturePage("Account loading.", onBack)
             isAdmin -> content()
-            else -> FeaturePage("Admin access required", onBack, useLotteryBackStyle = true)
+            else -> FeaturePage("Admin access required", onBack)
         }
     }
 
@@ -306,10 +307,7 @@ internal fun CampsitesNavigation(
                         searchHandler = { filters ->
                             campsiteController.search(filters).filter { it.ownerID !in hidden }
                         },
-                        imageLoader = { path, loaded ->
-                            campsiteController.loadCampsiteImage(path, { loaded(it) }, { loaded(null) })
-                        },
-                        loadOccupied = campsiteModel::occupiedCampsites,
+                        imageLoader = { id -> campsiteController.imageGetter(id) },
                         locationClient = locationClient,
                         showOwnerView = isOwnerView,
                         onViewChanged = null,
@@ -570,12 +568,10 @@ internal fun CampsitesNavigation(
                             if (role == ENTRANT) {
                                 EntrantCampsiteContent(showBack = true) { hidden ->
                                     val site = campsiteController.retrieveId(id)
-                                    when {
-                                        campsiteModel.isLoading -> FeaturePage("Checking campsite availability.", onBack)
-                                        campsiteModel.error != null -> FeaturePage("Couldn't load campsite details.", onBack)
-                                        site == null || site.ownerID in hidden ->
-                                            FeaturePage("Campsite no longer available", onBack)
-                                        else -> CampsiteDetails(role, id)
+                                    if (site == null || site.ownerID in hidden) {
+                                        FeaturePage("Campsite unavailable", onBack)
+                                    } else {
+                                        CampsiteDetails(role, id)
                                     }
                                 }
                             } else {
@@ -1069,15 +1065,28 @@ internal fun CampsitesNavigation(
 
                         composable(GeneralScreen.QRScan.route) {
                             AccountContent {
-                                EntrantCampsiteContent(showBack = true) { hidden ->
-                                    CampsiteQrScanner(
-                                        campsiteExists = { id ->
-                                            val owner = campsiteModel.scannedCampsiteOwner(id)
-                                            owner != null && owner !in hidden
-                                        },
-                                        onOpenCampsite = navHostController::openScannedCampsite,
-                                        onBack = onBack
-                                    )
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    TextButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.padding(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
+                                            contentColor = Color.White
+                                        )
+                                    ) {
+                                        Text("Back")
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        qrHandler.QRScan(
+                                            campsiteNav = { id ->
+                                                openCampsite(ENTRANT, id)
+                                            },
+                                            accountNav = {},
+                                            lotteryNav = {}
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1105,25 +1114,198 @@ internal fun CampsitesNavigation(
                 }
             }
 
-            adminNavigation(
-                navHostController = navHostController,
-                account = account,
-                isAdmin = isAdmin,
-                ownerModeAvailable = ownerModeAvailable,
-                accountsModel = accountsModel,
-                accountsController = accountsController,
-                adminProfileView = adminProfileView,
-                campsiteModel = campsiteModel,
-                campsiteController = campsiteController,
-                adminContent = { content -> AdminContent(content) },
-                profileOverview = { ProfileOverview(ADMIN, it) },
-                accountSettings = { AccountSettings(it) },
-                campsiteDetails = { CampsiteDetails(ADMIN, it) },
-                updateCurrentProfile = ::updateCurrentProfile,
-                openCampsite = { openCampsite(ADMIN, it) },
-                openRoleGraph = ::openRoleGraph,
-                onBack = onBack
-            )
+            navigation(
+                route = "mode/$ADMIN",
+                startDestination = GeneralScreen.AdminMenu.route
+            ) {
+                composable(GeneralScreen.AdminMenu.route) {
+                    AdminContent {
+                        RoleHomeMenu(
+                            role = ADMIN,
+                            isAdmin = isAdmin,
+                            onNavigate = { route -> navHostController.navigate(route) },
+                            onBack = onBack,
+                            canSelectOwner = ownerModeAvailable,
+                            onSwitchRole = { targetRole -> openRoleGraph(targetRole) }
+                        )
+                    }
+                }
+
+                composable(GeneralScreen.AdminBrowseCampsite.route) {
+                    AdminContent {
+                        AdminCampsiteListView(
+                            account = account,
+                            campsites = campsiteModel.campsites,
+                            isLoading = campsiteModel.isLoading,
+                            errorMessage = campsiteModel.error?.message,
+                            loadImage = { path, result ->
+                                campsiteController.loadCampsiteImage(
+                                    path,
+                                    { result(it) },
+                                    { result(null) }
+                                )
+                            },
+                            onCampsiteSelected = { campsite ->
+                                openCampsite(ADMIN, campsite.id.toInt())
+                            },
+                            onBack = onBack
+                        )
+                    }
+                }
+
+                composable(
+                    route = roleRoute(ADMIN, CampsiteScreens.DetailView.route),
+                    arguments = listOf(navArgument("id") { type = NavType.IntType })
+                ) { entry ->
+                    val id = entry.arguments?.getInt("id") ?: return@composable
+                    AdminContent { CampsiteDetails(ADMIN, id) }
+                }
+
+                composable(GeneralScreen.AdminBrowseProfile.route) {
+                    AdminContent {
+                        adminProfileView.AdminProfileListView(
+                            account,
+                            accountsModel,
+                            registeredOwnerIds = campsiteModel.campsites
+                                .mapTo(mutableSetOf()) { it.ownerID },
+                            loadingCampsites = campsiteModel.isLoading,
+                            campsiteLoadError = campsiteModel.error?.message,
+                            onProfileSelected = { profile, fromOwners ->
+                                navHostController.navigate(
+                                    GeneralScreen.AdminProfileDetail.createRoute(
+                                        profile.id, fromOwners,
+                                    )
+                                )
+                            },
+                            onBack = onBack,
+                            loadImage = { path, result ->
+                                campsiteController.loadCampsiteImage(
+                                    path,
+                                    { result(it) },
+                                    { result(null) }
+                                )
+                            }
+                        )
+                    }
+                }
+
+                composable(
+                    route = GeneralScreen.AdminProfileDetail.route,
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.StringType },
+                        navArgument("fromOwners") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                    )
+                ) { entry ->
+                    val profileId = entry.arguments?.getString("id")
+                        ?: return@composable
+
+                    AdminContent {
+                        adminProfileView.AdminProfileDetailScreen(
+                            account,
+                            profileId,
+                            accountsController,
+                            onRemoved = onBack,
+                            onBack = onBack,
+                            showOwnerRemoval = entry.arguments?.getBoolean("fromOwners") == true &&
+                                campsiteModel.campsites.any { it.ownerID == profileId },
+                            loadImage = { path, result ->
+                                campsiteController.loadCampsiteImage(
+                                    path,
+                                    { result(it) },
+                                    { result(null) }
+                                )
+                            }
+                        )
+                    }
+                }
+
+                composable(GeneralScreen.AdminBrowseImage.route) {
+                    AdminContent {
+                        AdminBrowseImageView(
+                            account,
+                            accountsModel,
+                            campsiteModel,
+                            onRemove = AdminImageModerationModel::remove,
+                            onBack = onBack,
+                            loadImage = { path, result ->
+                                campsiteController.loadCampsiteImage(
+                                    path,
+                                    { result(it) },
+                                    { result(null) }
+                                )
+                            }
+                        )
+                    }
+                }
+
+                composable(roleRoute(ADMIN, GeneralScreen.Profile.route)) {
+                    AdminContent {
+                        account?.let { ProfileOverview(ADMIN, it) }
+                    }
+                }
+
+                composable(roleRoute(ADMIN, GeneralScreen.PersonalInformation.route)) {
+                    AdminContent {
+                        account?.let { profileAccount ->
+                            AccountsView().ProfileView(
+                                account = profileAccount,
+                                accountsController = accountsController,
+                                onSaved = ::updateCurrentProfile,
+                                onBack = onBack
+                            )
+                        }
+                    }
+                }
+
+                composable(roleRoute(ADMIN, GeneralScreen.Policy.route)) {
+                    AdminContent {
+                        PolicyView().PolicyAndGuidelinesView(onBack = onBack)
+                    }
+                }
+
+                // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings route. See the AI Documentation.
+                // My Profile links here for every role, so administrators need the route too.
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent {
+                        account?.let { AccountSettings(it) }
+                    }
+                }
+
+                composable(GeneralScreen.NotificationLogs.route) {
+                    AdminContent {
+                        account?.let { NotificationLogsScreen(it.id, onBack) }
+                    }
+                }
+
+                composable(GeneralScreen.MessageLogs.route) {
+                    AdminContent {
+                        // AI Citation [AI-52] (Bhav Saluja)
+                        // OpenAI, Codex, November 28, 2026. Connected the verified admin route.
+                        // See Bhav's entry in the team's AI Documentation Google Doc.
+                        account?.let { MessageLogsScreen(it.id, onBack) }
+                    }
+                }
+
+                composable(GeneralScreen.MakeAdmin.route) {
+                    AdminContent {
+                        account?.let { adminAccount ->
+                            MakeAdminScreen(
+                                currentAccountId = adminAccount.id,
+                                accountsModel = accountsModel,
+                                onBack = onBack,
+                                loadImage = { path, result ->
+                                    campsiteController.loadCampsiteImage(
+                                        path, { result(it) }, { result(null) },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

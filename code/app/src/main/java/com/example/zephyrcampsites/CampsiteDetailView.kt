@@ -1,6 +1,5 @@
 // Displays campsite details and role-specific actions.
 package com.example.zephyrcampsites
-
 // AI Citation [AI-26]
 // OpenAI, ChatGPT assisted with reservation offer
 // status display and decline confirmation UI.
@@ -27,10 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
-import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -507,40 +503,15 @@ class CampsiteDetailView {
         }
         Scaffold(
             bottomBar = {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    if (canRemoveCampsite && campsite != null) {
-                        Button(
-                            onClick = { showRemoveConfirmation = true },
-                            enabled = !removing,
-                            modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accessibilityColor(
-                                    lerp(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, 0.5f),
-                                    MaterialTheme.colorScheme.errorContainer,
-                                ),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                        ) {
-                            Text(
-                                if (removing) {
-                                    "Removing..."
-                                } else {
-                                    "Remove Campsite"
-                                }
-                            )
-                        }
-                    }
                     OutlinedButton(
                         onClick = onBack,
                         enabled = !removing,
-                        modifier = Modifier
-                            .then(if (showAdminActions) Modifier.fillMaxWidth() else Modifier)
-                            .testTag("DetailsBack"),
+                        modifier = Modifier.testTag("DetailsBack"),
                     ) {
                         Text("BACK")
                     }
@@ -915,6 +886,19 @@ class CampsiteDetailView {
                                     Text("View Ratings and Reviews")
                                 }
                             }
+                            Button(
+                                onClick = { showRemoveConfirmation = true },
+                                enabled = !removing,
+                                modifier = Modifier.fillMaxWidth().testTag("RemoveCampsite"),
+                            ) {
+                                Text(
+                                    if (removing) {
+                                        "Removing..."
+                                    } else {
+                                        "REMOVE CAMPSITE"
+                                    }
+                                )
+                            }
                         } else if (showOwnerView && account?.id == campsite.ownerID) {
                             ownerControls(
                                 campsite = campsite,
@@ -933,7 +917,6 @@ class CampsiteDetailView {
                                     text = "Booking Management",
                                     style = MaterialTheme.typography.titleMedium
                                 )
-                                OwnerBookingSummary(campsite.id, reservationsModel)
                                 OutlinedButton(
                                     onClick = openBookingCalendar,
                                     modifier = Modifier

@@ -25,8 +25,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -145,18 +143,12 @@ class CampsitePublishTest {
         click("NEXT")
         compose.onNodeWithText("2 photos selected").assertExists()
         publish.performScrollTo().assertIsEnabled().performClick()
-        try {
-            compose.waitUntil(20_000) { published.get() }
-        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-            throw AssertionError(compose.onRoot().printToString(), failure)
-        }
+        compose.waitUntil(15_000) { published.get() }
 
         val document = await(
             firestore.collection("campsite").whereEqualTo("ownerID", ownerId).get(Source.SERVER)
         ).documents.single()
         assertEquals(document.id, document.getString("id"))
-        assertEquals(true, await(document.reference.collection("identity").document("registration")
-            .get(Source.SERVER)).getBoolean("issued"))
         assertEquals("Pine Lake", document.getString("name"))
         assertEquals("Alberta", document.getString("location"))
         assertEquals(4L, document.getLong("maxOccupancy"))
@@ -236,10 +228,8 @@ class CampsitePublishTest {
 
     private fun createOwner(): String {
         val sessionId = UUID.randomUUID().toString()
-        val project = InstrumentationRegistry.getArguments().getString("campsitePublishProjectId") ?: "demo-zephyr"
-        require(project.startsWith("demo-"))
         val options = FirebaseOptions.Builder()
-            .setProjectId(project)
+            .setProjectId("demo-zephyr")
             .setApplicationId("1:123456789:android:0123456789abcdef")
             .setApiKey("AIza" + sessionId.replace("-", "") + "000") // Keep Auth emulator sessions isolated.
             .build()

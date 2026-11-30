@@ -28,7 +28,7 @@ package com.example.zephyrcampsites
  * @property entrantCount Number of entrants on the waitlist.
  */
 data class Lottery(
-    override var id: String = ""
+    override val id: String = ""
 ) : DataHolder(id) {
 
     var lotteryName: String = ""

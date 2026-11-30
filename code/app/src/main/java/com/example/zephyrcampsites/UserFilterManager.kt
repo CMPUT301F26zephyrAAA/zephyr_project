@@ -1,15 +1,9 @@
-// AI Citation [AI-21-Bhav]
-// OpenAI, Codex, 2026-11-29. Keeps filters scrollable on narrow screens.
-// See Bhav's entry in the team AI Documentation Google Doc.
-// Renders and updates the entrant campsite filters.
 package com.example.zephyrcampsites
 
 import android.Manifest
 import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,7 +59,6 @@ class UserFilterManager {
      * @SuppressLint is used for shushing IDE about missing permissions, checks are implemented already
      *
      * @param locationClient Location provider client, used to get device location. Has to be instantiated inside MainActivity's onCreate method, therefore it is passed in.
-     * @param modifier Bounds the scrollable filter panel within the results screen.
      * @param clearFilter Method to respond when filter is cleared
      * @param onError Displays a validation error and its dismissal action.
      * @param currentUserFilters Filter values retained when returning from details.
@@ -77,8 +70,7 @@ class UserFilterManager {
         locationClient: FusedLocationProviderClient,
         clearFilter: () -> Unit,
         onError: @Composable ((String, String, () -> Unit) -> Unit),
-        currentUserFilters: UserFilter,
-        modifier: Modifier = Modifier
+        currentUserFilters: UserFilter
     ) {
         // Helpers for permissions and timezone converts
         val permissionLauncher = PermissionHandlers().locationHandler(locationClient, { location -> currentUserFilters.deviceLocation = location })
@@ -112,19 +104,18 @@ class UserFilterManager {
 
         val userLocale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] // Gets locale in a composable way, allows update if changed while app is open. Ref: https://stackoverflow.com/a/70617283
 
-        Card(modifier = modifier
+        Card(modifier = Modifier
             .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
             .padding(horizontal = 10.dp)) {
             Column(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .verticalScroll(rememberScrollState())
+                    .background(MaterialTheme.colorScheme.tertiary)
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Choose maximum distance for campsite: ",
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -172,7 +163,7 @@ class UserFilterManager {
                     Text(
                         text = "Current selected date: " +
                             "${formatter.format(selectedStart)} to ${formatter.format(selectedEnd)}",
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
 
@@ -199,9 +190,7 @@ class UserFilterManager {
                                             dateSelected = true
                                             datesTriggered = true
                                         }
-                                    },
-                                    enabled = dateRangePickerState.selectedEndDateMillis != null,
-                                    modifier = Modifier.testTag("DateSelectConfirm")
+                                    }, modifier = Modifier.testTag("DateSelectConfirm")
                                 ) { Text("Confirm") }
                             },
                             dismissButton = {

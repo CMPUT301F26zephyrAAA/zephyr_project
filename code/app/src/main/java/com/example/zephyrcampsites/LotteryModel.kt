@@ -28,7 +28,7 @@ import java.util.UUID
 class LotteryModel(
     private val firestore: FirebaseFirestore = Firebase.firestore,
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
-) {
+) : ObservableModel<LotteryModel>() {
 
     val lotteries = mutableStateListOf<Lottery>()
 
@@ -205,7 +205,7 @@ class LotteryModel(
     init {
         lotteryListener = connector.initializeListener(
             localList = lotteries,
-            decode = { doc -> doc.toObject(Lottery::class.java)?.also { it.id = doc.id } },
+            type = Lottery::class.java,
             waitForServerWhenEmpty = true,
             onError = { error ->
                 loadFailed = true

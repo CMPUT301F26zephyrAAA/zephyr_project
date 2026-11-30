@@ -80,7 +80,6 @@ module.exports = (db) => {
     const duplicates = new Set();
     const legacy = page.filter(({doc, source}) => source === 2 &&
       doc.get("status") === "device-unverified" &&
-      doc.get("type") !== "reservation_cancellation" &&
       typeof doc.get("reservationId") === "string" &&
       /^[a-f0-9]{64}$/.test(doc.get("reservationId")));
     if (legacy.length) {

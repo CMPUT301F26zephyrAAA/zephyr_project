@@ -6,9 +6,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -17,9 +15,6 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storage
-import com.google.firebase.storage.StorageMetadata
-import java.util.Date
-import java.util.UUID
 import android.net.Uri
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +100,6 @@ open class AccountsModel(
             notificationsEnabled = document.getBoolean("notificationsEnabled") ?: true
             imagePath = document.getString("imagePath") ?: ""
             compressedImage = document.getString("compressedImage") ?: ""
-            pendingImageDeletion = document.getString("pendingImageDeletion").orEmpty()
             imageUploadedAt = (document.get("imageUploadedAt") as? com.google.firebase.Timestamp)?.toDate()
         }
     }
@@ -183,41 +177,38 @@ open class AccountsModel(
             }
     }
 
-    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
-    /** Deletes one JPEG. A previous successful delete also satisfies a retry. */
-    internal open fun deleteProfileObject(path: String): Task<Void?> {
-        val result = TaskCompletionSource<Void?>()
-        FirebaseConnector("accounts", firestore).removeImage(
-            path, storage ?: Firebase.storage, { result.setResult(null) }, result::setException
-        )
-        return result.task
-    }
-
-    /** Finishes a previously committed change without touching the current photo. */
-    fun retryProfileImageCleanup(account: Account, onSuccess: () -> Unit, onError: (Exception) -> Unit) {
-        val path = account.pendingImageDeletion
-        if (path.isBlank()) {
-            onSuccess()
+    /**
+     * Removes a previous profile image from Firebase Storage.
+     * Skips deletion when no previous Storage image exists.
+     */
+    private fun removeOldProfileImage(
+        oldImagePath: String,
+        onComplete: () -> Unit
+    ) {
+        if (oldImagePath.isBlank()) {
+            onComplete()
             return
         }
-        val ref = accounts.document(account.id)
-        deleteProfileObject(path).onSuccessTask {
-            firestore.runTransaction { transaction ->
-                if (transaction.get(ref).getString("pendingImageDeletion") == path) {
-                    transaction.update(ref, "pendingImageDeletion", FieldValue.delete())
-                }
+
+        FirebaseConnector("accounts", firestore).removeImage(
+            path = oldImagePath,
+            storage = storage ?: Firebase.storage,
+            onSuccess = {
+                onComplete()
+            },
+            onError = { exception ->
+                android.util.Log.w(
+                    "AccountsModel",
+                    "Old profile image cleanup failed.",
+                    exception
+                )
+                onComplete()
             }
-        }.addOnSuccessListener {
-            account.pendingImageDeletion = ""
-            onSuccess()
-        }.addOnFailureListener(onError)
+        )
     }
 
-    // AI Citation [AI-21-Bhav]
-    // OpenAI, Codex, 2026-11-29. Uploads compressed profile photos and replaces saved paths.
-    // See Bhav's entry in the team AI Documentation Google Doc.
     /**
-     * Uploads an entrant's compressed JPEG and saves its Storage path in Firestore.
+     * Compresses and saves an entrant's profile image in Firestore.
      * Supports adding and replacing an existing profile image.
      *
      * @param context Android application context.
@@ -234,65 +225,42 @@ open class AccountsModel(
         onSuccess: () -> Unit,
         onError: (Exception) -> Unit
     ) {
+        val oldImagePath = account.imagePath
+
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                val jpeg = ImageCompressionUtil.compressJpeg(context.applicationContext, imageUri)
-                val path = "profile_images/${account.id}/${UUID.randomUUID()}.jpg"
-                val image = (storage ?: Firebase.storage).reference.child(path)
-                val metadata = StorageMetadata.Builder().setContentType("image/jpeg").build()
-                image.putBytes(jpeg, metadata)
-                    .addOnSuccessListener { result ->
-                        val uploadedAt = result.metadata?.creationTimeMillis
-                            ?.takeIf { it > 0 }?.let(::Date)
-                        saveProfileImageReference(account, path, uploadedAt)
-                            .addOnSuccessListener { oldPath ->
-                                account.compressedImage = ""
-                                account.imagePath = path
-                                account.imageUploadedAt = uploadedAt
-                                account.pendingImageDeletion = oldPath
-                                retryProfileImageCleanup(account, onSuccess, onError)
-                            }
-                            .addOnFailureListener { exception ->
-                                deleteProfileObject(path).addOnCompleteListener { rollback ->
-                                    rollback.exception?.let(exception::addSuppressed)
-                                    onError(exception)
-                                }
-                            }
+                val compressedImage =
+                    ImageCompressionUtil.compressImage(
+                        context = context.applicationContext,
+                        imageUri = imageUri
+                    )
+
+                val updatedData = mapOf(
+                    "compressedImage" to compressedImage,
+                    "imageUploadedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                    "imagePath" to ""
+                )
+
+                accounts.document(account.id)
+                    .update(updatedData)
+                    .addOnSuccessListener {
+                        account.compressedImage = compressedImage
+                        account.imagePath = ""
+
+                        removeOldProfileImage(oldImagePath) {
+                            onSuccess()
+                        }
                     }
-                    .addOnFailureListener(onError)
+                    .addOnFailureListener { exception ->
+                        onError(exception)
+                    }
+
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
                 onError(exception)
             }
         }
-    }
-
-    /** Swaps the saved image and returns the replaced path for Storage cleanup. */
-    private fun saveProfileImageReference(
-        account: Account,
-        path: String,
-        uploadedAt: Date?
-    ): Task<String> = firestore.runTransaction { transaction ->
-        val ref = accounts.document(account.id)
-        val previous = transaction.get(ref)
-        check(previous.getString("pendingImageDeletion").isNullOrBlank()) {
-            "Retry the previous photo cleanup first."
-        }
-        val oldPath = previous.getString("imagePath").orEmpty()
-        check(oldPath == account.imagePath &&
-            previous.getString("compressedImage").orEmpty() == account.compressedImage) {
-            "Your profile photo changed. Reopen the profile and try again."
-        }
-        val fields = mutableMapOf<String, Any>(
-            "compressedImage" to "", "imagePath" to path,
-            "imageUploadedAt" to (uploadedAt ?: FieldValue.delete())
-        )
-        if (oldPath.isNotBlank()) {
-            fields["pendingImageDeletion"] = oldPath
-        }
-        transaction.update(ref, fields)
-        oldPath
     }
 
 
@@ -319,15 +287,26 @@ open class AccountsModel(
             return
         }
 
-        saveProfileImageReference(account, path = "", uploadedAt = null)
-            .addOnSuccessListener { oldPath ->
+        val oldImagePath = account.imagePath
+
+        val updatedData = mapOf(
+            "compressedImage" to "",
+            "imagePath" to ""
+        )
+
+        accounts.document(account.id)
+            .update(updatedData)
+            .addOnSuccessListener {
                 account.compressedImage = ""
                 account.imagePath = ""
-                account.imageUploadedAt = null
-                account.pendingImageDeletion = oldPath
-                retryProfileImageCleanup(account, onSuccess, onError)
+
+                removeOldProfileImage(oldImagePath) {
+                    onSuccess()
+                }
             }
-            .addOnFailureListener(onError)
+            .addOnFailureListener { exception ->
+                onError(exception)
+            }
     }
 
     /**

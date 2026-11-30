@@ -751,14 +751,6 @@ internal fun LotteryEditForm(
     val canEditSettings = !lotteryFinished && !registrationStarted && !lottery.drawCompleted &&
         lottery.drawStatus == "PENDING"
 
-    // AI Citation [AI-21-Bhav]
-    // OpenAI, Codex, 2026-11-29. Keeps capacity increases available during registration.
-    // See Bhav's entry in the team AI Documentation Google Doc.
-    val canEditCapacity = canEditSettings || (
-        registrationStarted && !lotteryFinished && !lottery.drawCompleted &&
-            lottery.drawStatus == "PENDING" && lottery.waitlistCapacity != null
-        )
-
     BackHandler(enabled = saving) {}
 
     fun parseDate(text: String, saved: Long, field: String): Long {
@@ -918,17 +910,12 @@ internal fun LotteryEditForm(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
-                    value = if (canEditCapacity) waitlistCapacity else lottery.waitlistCapacity?.toString().orEmpty(),
+                    value = if (canEditSettings) waitlistCapacity else lottery.waitlistCapacity?.toString().orEmpty(),
                     onValueChange = { waitlistCapacity = it },
                     modifier = Modifier.fillMaxWidth().testTag("lotteryEdit.waitlistCapacity"),
                     singleLine = true,
                     placeholder = { Text("Unlimited") },
-                    supportingText = if (registrationStarted && canEditCapacity) {
-                        { Text("You can only increase the limit after registration opens.") }
-                    } else {
-                        null
-                    },
-                    enabled = canEditCapacity && !saving,
+                    enabled = canEditSettings && !saving,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number
                     )
@@ -959,11 +946,8 @@ internal fun LotteryEditForm(
                 Text(campsite.name.ifBlank { campsite.id })
             }
         }
-        // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
         if (lotteryFinished) {
             Text("Lottery has already finished. Cannot edit details.")
-        } else if (!canEditSettings && canEditCapacity) {
-            Text("Registration is open. Dates, winner count, and participating campsites are locked.")
         } else if (!canEditSettings) {
             Text("Lottery settings are locked. You can still edit the name.")
         }
@@ -1006,7 +990,7 @@ internal fun LotteryEditForm(
                             settings.numberOfWinners
                         }
                         val capacity = when {
-                            !canEditCapacity -> settings.waitlistCapacity
+                            !canEditSettings -> settings.waitlistCapacity
                             waitlistCapacity.isBlank() -> null
                             else -> waitlistCapacity.toIntOrNull()
                                 ?: throw IllegalArgumentException("Invalid waitlist limit.")
