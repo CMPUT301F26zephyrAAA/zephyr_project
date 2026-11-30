@@ -1,10 +1,10 @@
 // Checks the Accessibility Mode setting in each real role's profile route.
 package com.example.zephyrcampsites
 
-import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -59,10 +59,8 @@ class AccessibilityModeNavigationTest {
         val firestore = FirebaseFirestore.getInstance(app).apply { useEmulator("127.0.0.1", 8082) }
         FirebaseFunctions.getInstance(app).useEmulator("127.0.0.1", 5001)
         val context = instrumentation.targetContext
-        val preferences = AccessibilityPreferences(
-            context.getSharedPreferences(MainActivity::class.java.simpleName, Context.MODE_PRIVATE)
-        )
-        val originalMode = preferences.enabled
+        val preferences = SharedPreferencesAccessibilityStore(context)
+        val originalMode = preferences.load()
         val darkTheme = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
         val accessibleBackground = if (darkTheme) {
@@ -73,15 +71,17 @@ class AccessibilityModeNavigationTest {
 
         auth.signOut()
         val user = checkNotNull(await(auth.signInAnonymously()).user)
-        val account = Account("auth_${user.uid}", notificationsEnabled = false).apply {
-            name = "Casey Morgan"
-        }
-        val profile = firestore.document("accounts/${account.id}")
+        val accountId = "auth_${user.uid}"
+        val profile = firestore.document("accounts/$accountId")
         val userId = JSONObject().put("localId", user.uid)
         try {
-            preferences.setAccessibilityMode(false)
+            preferences.save(false)
             updateDemoAuth("update", JSONObject(userId.toString()).put("customAttributes", "{\"admin\":true}"))
-            await(profile.set(account))
+            await(profile.set(mapOf(
+                "id" to accountId,
+                "userType" to listOf(ENTRANT, OWNER),
+                "notificationsEnabled" to false
+            )))
 
             val toggle = compose.onNodeWithTag("AccessibilityModeToggle")
             var defaultBackground: Color? = null
@@ -113,10 +113,12 @@ class AccessibilityModeNavigationTest {
                 toggle.assertIsOff()
                 assertEquals(defaultBackground, settingsBackground())
             }
+            assertEquals(false, await(profile.get()).getBoolean("notificationsEnabled"))
         } finally {
-            preferences.setAccessibilityMode(originalMode)
+            preferences.save(originalMode)
             try {
-                await(profile.delete())
+                val documents = "http://127.0.0.1:8082/v1/projects/$DEMO_PROJECT_ID/databases/(default)/documents"
+                requestDemoEmulator("$documents/accounts/$accountId", "DELETE")
             } finally {
                 auth.signOut()
                 updateDemoAuth("delete", userId)
@@ -131,6 +133,7 @@ class AccessibilityModeNavigationTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("My Profile")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("My Profile").performScrollTo().performClick()
         compose.onNodeWithTag("AccountSettingsEntry").performScrollTo().performClick()
+        compose.onAllNodes(hasTestTag("AccessibilityModeToggle")).assertCountEquals(1)
         compose.onNodeWithTag("AccessibilityModeToggle").assertIsDisplayed()
     }
 
@@ -149,15 +152,21 @@ class AccessibilityModeNavigationTest {
 
     private fun updateDemoAuth(action: String, body: JSONObject) {
         val url = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/$DEMO_PROJECT_ID/accounts:$action"
+        requestDemoEmulator(url, "POST", body)
+    }
+
+    private fun requestDemoEmulator(url: String, method: String, body: JSONObject? = null) {
         val connection = URI(url).toURL().openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 5_000
             connection.readTimeout = 5_000
-            connection.requestMethod = "POST"
-            connection.doOutput = true
+            connection.requestMethod = method
             connection.setRequestProperty("Authorization", "Bearer owner")
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
             assertEquals(200, connection.responseCode)
         } finally {
             connection.disconnect()

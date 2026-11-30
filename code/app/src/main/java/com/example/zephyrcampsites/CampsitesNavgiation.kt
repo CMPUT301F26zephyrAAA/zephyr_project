@@ -64,8 +64,7 @@ internal fun CampsitesNavigation(
     onFinishActivity: () -> Unit,
     lotteryWinDestination: LotteryWinDestination? = null,
     onLotteryWinHandled: () -> Unit = {},
-    onEntrantHome: (Account) -> Unit = {},
-    onAccessibilityModeChanged: (Boolean) -> Unit
+    onEntrantHome: (Account) -> Unit = {}
 ) {
     val navHostController = rememberNavController()
     val onBack: () -> Unit = { navHostController.popBackStack() }
@@ -203,7 +202,6 @@ internal fun CampsitesNavigation(
     fun AccountSettings(settingsAccount: Account) {
         SettingsView().SettingsScreen(
             account = settingsAccount,
-            onAccessibilityModeChanged = onAccessibilityModeChanged,
             accountsController = accountsController,
             onSaved = { updated ->
                 // AI Citation [AI-53]
@@ -1249,13 +1247,6 @@ internal fun CampsitesNavigation(
                     }
                 }
 
-                // AI Citation [AI-58]
-                // OpenAI, Codex, US WF.01.01, 2026-11-29. Connects the admin profile to shared settings.
-                // See Bhav's entry in the team AI Documentation Google Doc.
-                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
-                    AdminContent { account?.let { AccountSettings(it) } }
-                }
-
                 composable(roleRoute(ADMIN, GeneralScreen.PersonalInformation.route)) {
                     AdminContent {
                         account?.let { profileAccount ->
@@ -1272,6 +1263,14 @@ internal fun CampsitesNavigation(
                 composable(roleRoute(ADMIN, GeneralScreen.Policy.route)) {
                     AdminContent {
                         PolicyView().PolicyAndGuidelinesView(onBack = onBack)
+                    }
+                }
+
+                // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings route. See the AI Documentation.
+                // My Profile links here for every role, so administrators need the route too.
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent {
+                        account?.let { AccountSettings(it) }
                     }
                 }
 

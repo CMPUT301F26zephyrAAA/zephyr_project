@@ -60,6 +60,7 @@ class AdminProfileModelTest : AdminEmulatorTest() {
         val active = await(firestore.document("reservation/active-$suffix").get(Source.SERVER))
         assertTrue(active.getBoolean("cancelled") == true)
         assertEquals("admin-$suffix", active.getString("cancelledBy"))
+        assertEquals("administrator", active.getString("cancelledByRole"))
         assertNotNull(active.getTimestamp("cancelledAt"))
         assertFalse(
             await(firestore.document("reservation/past-$suffix").get(Source.SERVER))

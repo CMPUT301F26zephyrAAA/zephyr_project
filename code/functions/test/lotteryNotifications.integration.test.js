@@ -657,6 +657,21 @@ test("owner rejection uses callable; entrants cancel", async () => {
           .error.status,
       "PERMISSION_DENIED",
   );
+  const outsiderProfile = db.doc("accounts/" + outsider.accountId);
+  await outsiderProfile.update({userType: ["entrant"]});
+  assert.equal(
+      (await call("listOwnerReservations", outsider, {})).error.status,
+      "PERMISSION_DENIED",
+  );
+  await outsiderProfile.update({
+    userType: ["entrant", "owner"],
+    deletionPending: true,
+  });
+  assert.equal(
+      (await call("listOwnerReservations", outsider, {})).error.status,
+      "PERMISSION_DENIED",
+  );
+  await outsiderProfile.update({deletionPending: false});
   assert.equal((await read(owner, other.path)).status, 403);
   assert.equal((await read(owner, future.path)).status, 200);
   const cancel = (actor, booking) => {
@@ -664,6 +679,7 @@ test("owner rejection uses callable; entrants cancel", async () => {
       cancelled: true,
       status: "cancelled",
       cancelledBy: actor.accountId,
+      cancelledByRole: "entrant",
     });
     write.updateTransforms = [
       {fieldPath: "cancelledAt", setToServerValue: "REQUEST_TIME"},
@@ -680,6 +696,7 @@ test("owner rejection uses callable; entrants cancel", async () => {
   const saved = (await entrantBooking.get()).data();
   assert.equal(saved.cancelled, true);
   assert.equal(saved.cancelledBy, reviewer.accountId);
+  assert.equal(saved.cancelledByRole, "entrant");
   assert.equal(saved.bookedPeriodStart.isEqual(soon), true);
   assert.equal(saved.cancelledAt.toMillis() < soon.toMillis(), true);
   assert.equal((await cancel(reviewer, entrantBooking)).status, 403);
@@ -701,11 +718,38 @@ test("owner rejection uses callable; entrants cancel", async () => {
   const rejectedSaved = (await rejected.get()).data();
   assert.equal(rejectedSaved.cancelled, true);
   assert.equal(rejectedSaved.cancelledBy, owner.accountId);
+  assert.equal(rejectedSaved.cancelledByRole, "owner");
   assert.equal(rejectedSaved.status, "cancelled");
   assert.equal(rejectedSaved.rejectedByOwner, true);
   assert.equal(rejectedSaved.refundStatus, "not_processed");
   assert.equal(
       rejectedSaved.cancellationReason,
+      "The access road is closed.",
+  );
+  const cancellationRows = (
+    await call("listOwnerReservations", owner, {})
+  ).result.reservations;
+  const entrantCancelled = cancellationRows.find(
+      (row) => row.id === entrantBooking.id,
+  );
+  const ownerCancelled = cancellationRows.find(
+      (row) => row.id === rejected.id,
+  );
+  assert.equal(entrantCancelled.cancelledBy, reviewer.accountId);
+  assert.equal(entrantCancelled.cancelledByRole, "entrant");
+  assert.equal(
+      entrantCancelled.cancelledAtMillis,
+      saved.cancelledAt.toMillis(),
+  );
+  assert.equal(entrantCancelled.cancellationReason, null);
+  assert.equal(ownerCancelled.cancelledBy, owner.accountId);
+  assert.equal(ownerCancelled.cancelledByRole, "owner");
+  assert.equal(
+      ownerCancelled.cancelledAtMillis,
+      rejectedSaved.cancelledAt.toMillis(),
+  );
+  assert.equal(
+      ownerCancelled.cancellationReason,
       "The access road is closed.",
   );
   assert.ok((await legacyLottery.get()).get("availabilityUpdatedAt"));
@@ -818,6 +862,7 @@ test("entrant cancellation releases only its dates and stays in history",
       assert.equal(saved.status, "cancelled");
       assert.equal(saved.cancelled, true);
       assert.equal(saved.cancelledBy, reviewer.accountId);
+      assert.equal(saved.cancelledByRole, "entrant");
       assert.equal(saved.cancelledAt.toMillis(), result.cancelledAtMillis);
       assert.ok(saved.bookedPeriodStart.isEqual(fixture.bookedPeriodStart));
       assert.ok(saved.bookedPeriodEnd.isEqual(fixture.bookedPeriodEnd));
@@ -1720,6 +1765,7 @@ test("owner revocation cancels activity and preserves history",
       assert.equal(cancelled.cancelled, true);
       assert.equal(cancelled.accountId, entrant.accountId);
       assert.equal(cancelled.cancelledBy, admin.accountId);
+      assert.equal(cancelled.cancelledByRole, "administrator");
       assert.ok(cancelled.cancelledAt instanceof Timestamp);
       assert.equal((await completed.get()).get("cancelled"), false);
       assert.equal((await optedOutBooking.get()).get("cancelled"), true);

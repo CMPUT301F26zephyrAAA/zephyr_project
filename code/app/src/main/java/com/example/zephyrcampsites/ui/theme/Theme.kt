@@ -1,8 +1,9 @@
-// Applies the default or accessibility palette to the Compose hierarchy.
+// Applies the app palette, font scale, and touch-target size to the Compose hierarchy.
 package com.example.zephyrcampsites.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -11,6 +12,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 private val DarkColorScheme = darkColorScheme(
     primary = GreenDark,
@@ -40,6 +43,15 @@ private val LightColorScheme = lightColorScheme(
     */
 )
 
+/**
+ * Applies the app theme.
+ *
+ * @param darkTheme Whether to use the dark colours.
+ * @param dynamicColor Whether to use Android 12+ wallpaper colours.
+ * @param accessibilityMode Whether Accessibility Mode is on. It switches to the colour-blind
+ * friendly palette, larger text, and larger touch targets for everything inside [content].
+ * @param content Screens to theme.
+ */
 @Composable
 fun ZephyrCampsitesTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -49,6 +61,10 @@ fun ZephyrCampsitesTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
+        // AI Citation [AI-47] Anthropic, Claude Code, Accessibility Mode theme. See the AI Documentation.
+        // AI Citation [AI-58]
+        // OpenAI, Codex, US WF.01.01, 2026-11-29. Uses the full palettes with the shared mode.
+        // See Bhav's entry in the team AI Documentation Google Doc.
         accessibilityMode && darkTheme -> ACCESSIBLE_DARK_COLORS
         accessibilityMode -> ACCESSIBLE_LIGHT_COLORS
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -60,10 +76,30 @@ fun ZephyrCampsitesTheme(
         else -> LightColorScheme
     }
 
-    CompositionLocalProvider(LocalAccessibilityMode provides accessibilityMode) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
+    val density = LocalDensity.current
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = Typography
+    ) {
+        // Scaling the font through density also enlarges text sizes set directly in screens.
+        CompositionLocalProvider(
+            LocalAccessibilityMode provides accessibilityMode,
+            LocalStatusColors provides
+                if (accessibilityMode) AccessibleStatusColors else DefaultStatusColors,
+            LocalComponentSizes provides
+                if (accessibilityMode) AccessibleComponentSizes else DefaultComponentSizes,
+            LocalMinimumInteractiveComponentSize provides
+                if (accessibilityMode) {
+                    AccessibleComponentSizes.minTouchTarget
+                } else {
+                    DefaultComponentSizes.minTouchTarget
+                },
+            LocalDensity provides
+                if (accessibilityMode) {
+                    Density(density.density, density.fontScale * ACCESSIBLE_FONT_SCALE)
+                } else {
+                    density
+                },
             content = content
         )
     }

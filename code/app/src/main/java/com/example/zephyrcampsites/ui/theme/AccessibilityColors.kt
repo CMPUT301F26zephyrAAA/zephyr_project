@@ -4,10 +4,7 @@ package com.example.zephyrcampsites.ui.theme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-
-internal val LocalAccessibilityMode = compositionLocalOf { false }
 
 // AI Citation [AI-58]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Defines color vision deficiency palettes.

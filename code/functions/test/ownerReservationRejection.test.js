@@ -137,6 +137,7 @@ test(
       assert.equal(update[2].cancelled, true);
       assert.equal(update[2].status, "cancelled");
       assert.equal(update[2].cancelledBy, ownerId);
+      assert.equal(update[2].cancelledByRole, "owner");
       assert.equal(
           update[2].cancellationReason,
           "The access road will be closed.",

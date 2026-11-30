@@ -66,9 +66,7 @@ class ReservationsController(
     ): List<OwnerReservation> {
         return reservations
             .filter { reservation ->
-                !reservation.cancelled &&
-                    reservation.status != "cancelled" &&
-                    reservation.status != "rejected" &&
+                !reservation.isCancelled() &&
                     reservation.startMillis < reservation.endMillis &&
                     reservation.endMillis > currentTimeMillis
             }
@@ -80,7 +78,7 @@ class ReservationsController(
      *
      * @param reservations Reservations already scoped to the signed-in owner's campsites.
      * @param currentTimeMillis Server-aligned current time in milliseconds.
-     * @return Completed, cancelled, and rejected reservations, newest first.
+     * @return Completed, non-cancelled reservations, newest checkout first.
      */
     internal fun filterPastOwnerReservations(
         reservations: List<OwnerReservation>,
@@ -89,10 +87,29 @@ class ReservationsController(
         return reservations
             .filter { reservation ->
                 reservation.startMillis < reservation.endMillis &&
-                    (reservation.cancelled || reservation.status == "cancelled" ||
-                        reservation.status == "rejected" || reservation.endMillis <= currentTimeMillis)
+                    !reservation.isCancelled() &&
+                    reservation.endMillis <= currentTimeMillis
             }
             .sortedByDescending { it.endMillis }
+    }
+
+    /**
+     * Filters the owner-scoped reservations returned by the callable to cancellations.
+     *
+     * @param reservations Reservations already scoped to the signed-in owner's campsites.
+     * @return Cancelled or rejected reservations ordered by their cancellation time, newest first.
+     */
+    internal fun filterCancelledOwnerReservations(
+        reservations: List<OwnerReservation>
+    ): List<OwnerReservation> {
+        return reservations
+            .filter { reservation ->
+                reservation.startMillis < reservation.endMillis && reservation.isCancelled()
+            }
+            .sortedWith(
+                compareByDescending<OwnerReservation> { it.cancelledAtMillis ?: Long.MIN_VALUE }
+                    .thenByDescending { it.endMillis }
+            )
     }
 
     /**

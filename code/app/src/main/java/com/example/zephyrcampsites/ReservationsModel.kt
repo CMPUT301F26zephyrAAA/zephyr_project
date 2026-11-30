@@ -16,6 +16,10 @@ import java.util.Date
 /**
  * A confirmed or cancelled booking returned for a campsite owned by the caller.
  * @property rulesAcknowledged Whether Firebase has an acknowledgment for the booking.
+ * @property cancelledBy Account that cancelled or rejected the booking, if Firebase recorded one.
+ * @property cancelledByRole Role recorded with the cancellation, if Firebase recorded one.
+ * @property cancelledAtMillis Firebase cancellation time in milliseconds, if Firebase recorded one.
+ * @property cancellationReason Optional reason provided when the booking was rejected or cancelled.
  */
 internal data class OwnerReservation(
     val id: String,
@@ -27,7 +31,11 @@ internal data class OwnerReservation(
     val entrantAccountId: String = "",
     val campsiteId: String = "",
     val rulesAcknowledged: Boolean = false,
-    val status: String = "confirmed"
+    val status: String = "confirmed",
+    val cancelledBy: String? = null,
+    val cancelledByRole: String? = null,
+    val cancelledAtMillis: Long? = null,
+    val cancellationReason: String? = null
 ) {
     /**
      * Maps a confirmed owner booking to the shared chat's reservation format.
@@ -49,6 +57,21 @@ internal data class OwnerReservation(
             endMillis <= currentTimeMillis -> "Completed"
             startMillis <= currentTimeMillis -> "In Progress"
             else -> "Confirmed"
+        }
+    }
+
+    /** Returns whether this reservation is closed by a cancellation or rejection. */
+    fun isCancelled(): Boolean {
+        return cancelled || status == "cancelled" || status == "rejected"
+    }
+
+    /** Returns the persisted cancellation role without exposing account identifiers. */
+    fun cancellationActorLabel(): String {
+        return when (cancelledByRole) {
+            "entrant" -> "Entrant"
+            "owner" -> "Owner"
+            "administrator" -> "Administrator"
+            else -> "Unknown"
         }
     }
 
@@ -111,7 +134,11 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
                             row["campsiteId"] as? String ?: campsiteId.orEmpty(),
                             rulesAcknowledged = row["rulesAcknowledged"] == true,
                             status = row["status"] as? String
-                                ?: if (row["cancelled"] == true) "cancelled" else "confirmed"
+                                ?: if (row["cancelled"] == true) "cancelled" else "confirmed",
+                            cancelledBy = row["cancelledBy"] as? String,
+                            cancelledByRole = row["cancelledByRole"] as? String,
+                            cancelledAtMillis = (row["cancelledAtMillis"] as? Number)?.toLong(),
+                            cancellationReason = row["cancellationReason"] as? String
                         )
                     }
                     onSuccess(OwnerReservationList((data["serverMillis"] as Number).toLong(), rows))

@@ -1,4 +1,4 @@
-// Displays notification and accessibility preferences in the shared settings screen.
+// Displays notification and accessibility preferences in the shared Settings screen.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -31,13 +31,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.zephyrcampsites.ui.theme.LocalAccessibilityMode
 import com.example.zephyrcampsites.ui.theme.profileMenuColor
 
 /**
- * Displays account notification settings and device accessibility settings.
+ * Displays account notification settings and the Accessibility Mode toggle, and saves changes.
+ * Outstanding issue: notification senders must honor the saved preference before sending.
  */
 class SettingsView {
     /**
@@ -47,7 +48,7 @@ class SettingsView {
      * @param accountsController Controller used to save changes.
      * @param onSaved Receives the account after a successful save.
      * @param onBack Returns to the previous screen.
-     * @param onAccessibilityModeChanged Applies the chosen device palette.
+     * @param accessibilityModel App-wide Accessibility Mode. Its toggle is hidden when null.
      */
     @Composable
     fun SettingsScreen(
@@ -55,7 +56,7 @@ class SettingsView {
         accountsController: AccountsController,
         onSaved: (Account) -> Unit,
         onBack: () -> Unit,
-        onAccessibilityModeChanged: ((Boolean) -> Unit)? = null
+        accessibilityModel: AccessibilityModel? = LocalAccessibilityModel.current
     ) {
         var saving by remember(account.id) { mutableStateOf(false) }
         var errorMessage by remember(account.id) { mutableStateOf<String?>(null) }
@@ -81,19 +82,21 @@ class SettingsView {
                 )
             },
             onBack = onBack,
-            onAccessibilityModeChanged = onAccessibilityModeChanged
+            accessibilityModeEnabled = accessibilityModel?.enabled,
+            onAccessibilityModeChanged = { enabled -> accessibilityModel?.updateEnabled(enabled) }
         )
     }
 
     /**
-     * Displays both preferences and feedback for notification saves.
+     * Displays the saved notification preference and save feedback.
      *
      * @param notificationsEnabled Current saved preference.
      * @param saving Whether a preference update is pending.
      * @param errorMessage Save failure message, or null if there is no failure.
      * @param onNotificationsChanged Requests a new notification preference.
      * @param onBack Returns to the previous screen.
-     * @param onAccessibilityModeChanged Applies the chosen device palette.
+     * @param accessibilityModeEnabled Whether Accessibility Mode is on, or null to hide its toggle.
+     * @param onAccessibilityModeChanged Turns Accessibility Mode on or off.
      */
     @Composable
     fun SettingsView(
@@ -102,7 +105,8 @@ class SettingsView {
         errorMessage: String? = null,
         onNotificationsChanged: (Boolean) -> Unit,
         onBack: () -> Unit,
-        onAccessibilityModeChanged: ((Boolean) -> Unit)? = null
+        accessibilityModeEnabled: Boolean? = null,
+        onAccessibilityModeChanged: (Boolean) -> Unit = {}
     ) {
         val notificationsTitle = stringResource(R.string.settings_notifications_title)
         Scaffold(
@@ -150,25 +154,32 @@ class SettingsView {
                         )
                     )
                 }
+                if (accessibilityModeEnabled != null) {
+                    AccessibilityModeRow(accessibilityModeEnabled, onAccessibilityModeChanged)
+                }
                 if (saving) {
                     Text(stringResource(R.string.settings_saving), modifier = Modifier.testTag("SettingsSaving"))
                 }
                 if (errorMessage != null) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("SettingsError"))
                 }
-                if (onAccessibilityModeChanged != null) {
-                    AccessibilityModeSetting(onAccessibilityModeChanged)
-                }
             }
         }
     }
 
-    // AI Citation [AI-58]
-    // OpenAI, Codex, US WF.01.01, 2026-11-29. Adds the shared Accessibility Mode control.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-47] Anthropic, Claude Code, Accessibility Mode toggle. See the AI Documentation.
+    /**
+     * Shows the Accessibility Mode switch with its On or Off state in words.
+     *
+     * @param enabled Whether Accessibility Mode is on.
+     * @param onChanged Turns Accessibility Mode on or off.
+     */
     @Composable
-    private fun AccessibilityModeSetting(onChanged: (Boolean) -> Unit) {
+    private fun AccessibilityModeRow(enabled: Boolean, onChanged: (Boolean) -> Unit) {
         val title = stringResource(R.string.settings_accessibility_title)
+        val state = stringResource(
+            if (enabled) R.string.settings_accessibility_on else R.string.settings_accessibility_off
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(title, fontSize = 15.sp, lineHeight = 22.sp)
@@ -178,11 +189,18 @@ class SettingsView {
                     lineHeight = 16.sp
                 )
             }
+            // The state is written out, not only shown by the switch's colour or position.
+            Text(
+                state,
+                modifier = Modifier.padding(end = 8.dp).testTag("AccessibilityModeState"),
+                fontSize = 13.sp
+            )
             Switch(
-                checked = LocalAccessibilityMode.current,
+                checked = enabled,
                 onCheckedChange = onChanged,
                 modifier = Modifier.testTag("AccessibilityModeToggle").semantics {
                     contentDescription = title
+                    stateDescription = state
                 }
             )
         }
