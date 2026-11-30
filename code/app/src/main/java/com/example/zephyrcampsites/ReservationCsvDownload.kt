@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
@@ -113,7 +115,7 @@ internal fun ReservationCsvDownload(
         },
         colors = if (confirmationStyle) {
             ButtonDefaults.outlinedButtonColors(
-                containerColor = ReservationActionGreen,
+                containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN),
                 contentColor = Color.White
             )
         } else {
@@ -125,7 +127,12 @@ internal fun ReservationCsvDownload(
         Text(buttonText)
     }
     message?.let {
-        Text(it, color = if (failed) MaterialTheme.colorScheme.error else if (confirmationStyle) Color.Black else MaterialTheme.colorScheme.onSurface)
+        val color = when {
+            failed -> MaterialTheme.colorScheme.error
+            confirmationStyle -> accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurface)
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+        Text(it, color = color)
     }
 }
 

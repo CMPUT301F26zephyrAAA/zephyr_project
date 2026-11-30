@@ -1,3 +1,4 @@
+// Displays campsite ratings and collects review submissions.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.zephyrcampsites.ui.theme.LocalAccessibilityMode
 import com.example.zephyrcampsites.ui.theme.LocalComponentSizes
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 
 /**
  * Offers and edits ratings only after a completed stay has been verified.
@@ -74,7 +76,7 @@ class RatingView {
         }
         if (rating != null) {
             Button(onClick = { onRate(campsiteId) }, shape = RoundedCornerShape(2.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White),
                 modifier = Modifier.testTag("RateCampsiteEntry")) {
                 Text(stringResource(R.string.rating_title))
             }
@@ -204,7 +206,7 @@ class RatingView {
                                 .height(maxOf(47.dp, componentSizes.buttonMinHeight))
                                 .testTag("SubmitRating"),
                             shape = RoundedCornerShape(2.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White)
                         ) { Text(stringResource(if (saving) R.string.rating_saving else R.string.rating_submit)) }
                     } else {
                         Spacer(modifier = Modifier.weight(1f))
@@ -231,7 +233,7 @@ class RatingView {
                         Text(stringResource(R.string.rating_not_eligible))
                     }
                 } else {
-                    Text(stringResource(R.string.rating_your_rating), color = Color(0xFF237B67), fontSize = 16.sp)
+                    Text(stringResource(R.string.rating_your_rating), color = accessibilityColor(Color(0xFF237B67), MaterialTheme.colorScheme.primary), fontSize = 16.sp)
                     if (rating.score == 0) {
                         Text("N/A", style = MaterialTheme.typography.bodySmall)
                     }
@@ -244,21 +246,32 @@ class RatingView {
                             ) {
                                 Icon(if (value <= score) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                     contentDescription = stringResource(R.string.rating_star_description, value),
-                                    tint = Color(0xFFFF9500),
-                                    modifier = Modifier.size(componentSizes.minTouchTarget - 4.dp))
+                                    tint = accessibilityColor(
+                                        Color(0xFFFF9500),
+                                        MaterialTheme.colorScheme.tertiary
+                                    ),
+                                    modifier = Modifier.size(componentSizes.minTouchTarget - 4.dp)
+                                )
                             }
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
-                    Text(stringResource(R.string.rating_review_label), color = Color(0xFF237B67), fontSize = 16.sp)
+                    val reviewFieldColor = accessibilityColor(
+                        Color(0xFFE8E8E8),
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    Text(stringResource(R.string.rating_review_label), color = accessibilityColor(Color(0xFF237B67), MaterialTheme.colorScheme.primary), fontSize = 16.sp)
                     TextField(
                         value = review, onValueChange = { reviewDraft = it }, enabled = !saving,
                         placeholder = { Text(stringResource(R.string.rating_review_placeholder), fontSize = 14.sp) },
                         modifier = Modifier.fillMaxWidth().height(reviewHeight).testTag("RatingReview"),
                         shape = RoundedCornerShape(4.dp),
-                        colors = TextFieldDefaults.colors(unfocusedContainerColor = Color(0xFFE8E8E8),
-                            focusedContainerColor = Color(0xFFE8E8E8), focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent)
+                        colors = TextFieldDefaults.colors(
+                            unfocusedContainerColor = reviewFieldColor,
+                            focusedContainerColor = reviewFieldColor,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        )
                     )
                 }
                 if (error != null) {

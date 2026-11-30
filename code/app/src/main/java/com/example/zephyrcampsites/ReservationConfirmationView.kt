@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import java.math.BigDecimal
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -123,7 +124,10 @@ internal fun ReservationConfirmationDialog(
                 Button(
                     onClick = onClose,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accessibilityColor(RESERVATION_ACTION_GREEN, MaterialTheme.colorScheme.primary),
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
                     Text("Done")
                 }
@@ -132,7 +136,7 @@ internal fun ReservationConfirmationDialog(
     }
 }
 
-internal val ReservationActionGreen = Color(0xFF193C32)
+internal val RESERVATION_ACTION_GREEN = Color(0xFF193C32)
 private val SecondaryButtonGray = Color(0xFFD9D9D9)
 
 @Composable
@@ -145,13 +149,15 @@ internal fun ReservationRulesDialog(
 ) {
     val rules = campsite.rules.trim()
     val policies = campsite.rulesPolicies.map(String::trim).filter { it.isNotEmpty() && it != rules }
+    val rulesAccent = accessibilityColor(RESERVATION_ACTION_GREEN, MaterialTheme.colorScheme.primary)
+    val colors = MaterialTheme.colorScheme
     var accepted by remember(campsite.id, rules, policies) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
-        containerColor = Color.White,
-        titleContentColor = Color.Black,
-        textContentColor = Color.Black,
+        containerColor = accessibilityColor(Color.White, colors.surfaceContainerHigh),
+        titleContentColor = accessibilityColor(Color.Black, colors.onSurface),
+        textContentColor = accessibilityColor(Color.Black, colors.onSurface),
         shape = RoundedCornerShape(8.dp),
         title = { Text("RULES AND POLICY", fontWeight = FontWeight.Bold) },
         text = {
@@ -160,12 +166,12 @@ internal fun ReservationRulesDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (policies.isEmpty()) {
-                    Text("Campsite Rules and Cancellation Policy:", color = ReservationActionGreen)
+                    Text("Campsite Rules and Cancellation Policy:", color = rulesAccent)
                     Text(rules.ifBlank { "No rules or policies provided." })
                 } else {
-                    Text("Campsite Rules:", color = ReservationActionGreen)
+                    Text("Campsite Rules:", color = rulesAccent)
                     Text(rules.ifBlank { "No separate campsite rules provided." })
-                    Text("Cancellation Policy:", color = ReservationActionGreen)
+                    Text("Cancellation Policy:", color = rulesAccent)
                     Text(policies.joinToString("\n"))
                 }
 
@@ -181,7 +187,7 @@ internal fun ReservationRulesDialog(
                     Checkbox(
                         checked = accepted,
                         onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(checkedColor = ReservationActionGreen)
+                        colors = CheckboxDefaults.colors(checkedColor = rulesAccent)
                     )
                     Text(
                         "I have read and agree to the campsite rules and policies.",
@@ -196,7 +202,10 @@ internal fun ReservationRulesDialog(
                 onClick = { if (accepted && !confirming) onConfirm() },
                 enabled = accepted && !confirming,
                 shape = RoundedCornerShape(5.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ReservationActionGreen)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = rulesAccent,
+                    contentColor = colors.onPrimary
+                )
             ) { Text(if (confirming) "CONFIRMING…" else "CONFIRM") }
         },
         dismissButton = {
@@ -205,8 +214,8 @@ internal fun ReservationRulesDialog(
                 enabled = !confirming,
                 shape = RoundedCornerShape(5.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SecondaryButtonGray,
-                    contentColor = Color.Black
+                    containerColor = accessibilityColor(SecondaryButtonGray, colors.surfaceVariant),
+                    contentColor = accessibilityColor(Color.Black, colors.onSurfaceVariant)
                 )
             ) { Text("CANCEL") }
         }

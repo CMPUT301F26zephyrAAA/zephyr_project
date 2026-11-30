@@ -53,6 +53,8 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.ui.text.font.FontWeight
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
 /**
  * Separate View class exclusively for Admin to browse and manage profiles:
@@ -199,11 +201,32 @@ class AdminBrowseProfileView {
                 }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight()
-                        .background(if (label == selected) Color.White else Color(0xFFDEDEDE))
+                        .background(
+                            if (label == selected) {
+                                accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer)
+                            } else {
+                                accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        )
                         .selectable(label == selected, role = Role.Tab) { onSelected(label) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = Color.Black)
+                    Text(
+                        text = label,
+                        color = accessibilityColor(
+                            Color.Black,
+                            if (label == selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        ),
+                        fontWeight = if (label == selected) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        }
+                    )
                 }
             }
         }

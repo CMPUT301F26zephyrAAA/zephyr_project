@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,12 +19,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
+import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_LIGHT_COLORS
 import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
 
-private val ReservationGreen = Color(0xFF193C32)
-private val ReservationRed = Color(0xFFF44343)
+private val RESERVATION_RED = Color(0xFFF44343)
 private val BackButtonGrey = Color(0xFFD9D9D9)
 
 /**
@@ -88,7 +91,7 @@ fun ReservationDetailsView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(accessibilityColor(Color.White, MaterialTheme.colorScheme.surface))
             .testTag("reservationDetailsScreen")
     ) {
         Column(
@@ -105,7 +108,7 @@ fun ReservationDetailsView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(155.dp)
-                        .background(Color(0xFFE5E9E5)),
+                        .background(accessibilityColor(Color(0xFFE5E9E5), MaterialTheme.colorScheme.surfaceVariant)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("Campsite image unavailable")
@@ -234,7 +237,7 @@ fun ReservationDetailsView(
                             .testTag("viewReservationMapButton"),
                         shape = RoundedCornerShape(5.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ReservationGreen,
+                            containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN),
                             contentColor = Color.White
                         ),
                         contentPadding = PaddingValues(horizontal = 4.dp)
@@ -256,7 +259,7 @@ fun ReservationDetailsView(
                         .testTag("cancelReservationButton"),
                     shape = RoundedCornerShape(5.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ReservationRed,
+                        containerColor = accessibilityColor(RESERVATION_RED, ACCESSIBLE_LIGHT_COLORS.error),
                         contentColor = Color.White
                     )
                 ) {
@@ -275,7 +278,7 @@ fun ReservationDetailsView(
                         .testTag("rateReservationCampsiteButton"),
                     shape = RoundedCornerShape(5.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ReservationGreen,
+                        containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN),
                         contentColor = Color.White
                     )
                 ) {
@@ -313,7 +316,7 @@ private fun MessageOwnerButton(onClick: () -> Unit, modifier: Modifier = Modifie
         onClick = onClick,
         modifier = modifier.height(50.dp).testTag("messageReservationOwnerButton"),
         shape = RoundedCornerShape(5.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ReservationGreen, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = whiteLabelActionColor(RESERVATION_ACTION_GREEN), contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 4.dp)
     ) {
         Text("MESSAGE OWNER", fontSize = 12.sp)

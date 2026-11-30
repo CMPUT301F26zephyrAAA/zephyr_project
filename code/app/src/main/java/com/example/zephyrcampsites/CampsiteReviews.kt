@@ -1,3 +1,4 @@
+// Displays campsite review summaries and review navigation.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import com.example.zephyrcampsites.ui.theme.ProfileMenuGreen
+import com.example.zephyrcampsites.ui.theme.profileMenuColor
 
 /**
  * Shows saved reviews and allows an entrant with a completed stay to write one.
@@ -52,7 +53,7 @@ internal fun CampsiteReviews(
                 saved = false
                 editing = true
             },
-            colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
+            colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White)
         ) { Text(stringResource(R.string.campsite_write_review)) }
     }
 
@@ -83,7 +84,7 @@ internal fun CampsiteReviews(
                     }
                 )
             },
-            colors = ButtonDefaults.buttonColors(containerColor = ProfileMenuGreen, contentColor = Color.White)
+            colors = ButtonDefaults.buttonColors(containerColor = profileMenuColor, contentColor = Color.White)
         ) { Text(stringResource(if (saving) R.string.rating_saving else R.string.campsite_submit_review)) }
     }
 

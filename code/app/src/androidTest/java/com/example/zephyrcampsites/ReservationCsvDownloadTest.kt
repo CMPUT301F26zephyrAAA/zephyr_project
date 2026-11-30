@@ -9,6 +9,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.core.app.ActivityOptionsCompat
@@ -35,6 +36,26 @@ class ReservationCsvDownloadTest {
     private val campsite = Campsite("12").apply {
         name = "Pine Lake"
         location = "Alberta"
+    }
+
+    @Test
+    fun cancelledReservationStatusUsesThePaletteAndRestoresItsOriginalColor() {
+        val cancelled = booking.copy(cancelled = true)
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithTag("reservationStatus_${booking.id}"),
+            defaultColors = { listOf(Color.Gray) },
+            accessibleColors = { listOf(it.onSurfaceVariant) }
+        ) {
+            ReservationsView(
+                activeReservations = emptyList(),
+                pastReservations = listOf(cancelled),
+                selectedTab = 2,
+                campsiteForId = { campsite },
+                onViewDetails = {},
+                lotteriesContent = {}
+            )
+        }
+        compose.onNodeWithTag("reservationStatus_${booking.id}").assertTextEquals("Status: Cancelled")
     }
 
     @Test

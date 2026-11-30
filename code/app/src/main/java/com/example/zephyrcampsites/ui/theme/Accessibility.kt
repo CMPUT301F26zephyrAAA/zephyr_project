@@ -5,8 +5,6 @@
 // (font size), and WF.01.03 (component size) build on these.
 package com.example.zephyrcampsites.ui.theme
 
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -58,7 +56,6 @@ val DefaultStatusColors = StatusColors(
 
 // Okabe–Ito colours, which stay distinct for the common kinds of colour blindness.
 private val OkabeBlue = Color(0xFF0072B2)
-private val OkabeSkyBlue = Color(0xFF56B4E9)
 private val OkabeOrange = Color(0xFFE69F00)
 private val OkabeVermillion = Color(0xFFD55E00)
 private val OkabeReddishPurple = Color(0xFFCC79A7)
@@ -85,25 +82,3 @@ val AccessibleComponentSizes = ComponentSizes(
 val LocalStatusColors = compositionLocalOf { DefaultStatusColors }
 
 val LocalComponentSizes = compositionLocalOf { DefaultComponentSizes }
-
-internal val AccessibleLightColorScheme = lightColorScheme(
-    primary = OkabeBlue,
-    onPrimary = Color.White,
-    secondary = OkabeOrange,
-    onSecondary = Color.Black,
-    tertiary = OkabeSkyBlue,
-    onTertiary = Color.Black,
-    error = OkabeVermillion,
-    onError = Color.Black
-)
-
-internal val AccessibleDarkColorScheme = darkColorScheme(
-    primary = OkabeSkyBlue,
-    onPrimary = Color.Black,
-    secondary = OkabeOrange,
-    onSecondary = Color.Black,
-    tertiary = OkabeBlue,
-    onTertiary = Color.White,
-    error = OkabeVermillion,
-    onError = Color.Black
-)

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Date
@@ -345,7 +346,7 @@ fun MyTripsNavigation(
             modifier = Modifier.padding(8.dp),
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF2E7D32),
+                containerColor = whiteLabelActionColor(Color(0xFF2E7D32)),
                 contentColor = Color.White)
         ) {
             Text("Back")

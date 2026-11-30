@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import kotlinx.coroutines.delay
 
 @Composable
@@ -95,12 +96,11 @@ internal fun OwnerLotteriesView(
                             baseShape = RoundedCornerShape(8.dp)
                         ),
                         colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = Color.White,
-                            activeContentColor = Color.Black,
-                            inactiveContainerColor = Color(0xFFDEDEDE),
-                            inactiveContentColor = Color.Black
-                        ),
-                        icon = {}
+                            activeContainerColor = accessibilityColor(Color.White, MaterialTheme.colorScheme.primaryContainer),
+                            activeContentColor = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onPrimaryContainer),
+                            inactiveContainerColor = accessibilityColor(Color(0xFFDEDEDE), MaterialTheme.colorScheme.surfaceVariant),
+                            inactiveContentColor = accessibilityColor(Color.Black, MaterialTheme.colorScheme.onSurfaceVariant)
+                        )
                     ) {
                         Text(label)
                     }

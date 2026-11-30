@@ -2,6 +2,7 @@
 package com.example.zephyrcampsites
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -90,6 +91,24 @@ class AdminProfileViewTest {
             assertEquals(profile, selected)
             assertEquals(1, model.listens)
         }
+    }
+
+    @Test
+    fun selectedAdminTabUsesThePaletteAndRestoresItsOriginalColors() {
+        val model = FakeAccountsModel(listOf(profile))
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithText("All"),
+            defaultColors = { listOf(Color.White, Color.Black) },
+            accessibleColors = { listOf(it.primaryContainer, it.onPrimaryContainer) }
+        ) {
+            AdminBrowseProfileView().AdminProfileListView(
+                account = admin,
+                accountsModel = model,
+                onProfileSelected = { _, _ -> },
+                onBack = {}
+            )
+        }
+        compose.onNodeWithText("All").assertIsSelected()
     }
 
     @Test
