@@ -88,6 +88,7 @@ internal fun JoinedLotteriesView(
         else -> LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
             items(lotteries, key = { it.id }) { lottery ->
                 val status = when {
+                    lottery.drawStatus == "CANCELLED" -> "Cancelled"
                     lottery.isRegistrationOpen(now) -> "Open"
                     now < lottery.registrationStart && !lottery.drawCompleted &&
                         lottery.drawStatus == "PENDING" -> "Upcoming"
@@ -144,7 +145,7 @@ private fun CenteredLotteriesContent(content: @Composable () -> Unit) {
 
 private fun Lottery.isRegistrationOpen(now: Long): Boolean =
     now >= registrationStart && now < registrationEnd && !drawCompleted &&
-        drawStatus != "PROCESSING" && drawStatus != "COMPLETED"
+        drawStatus == "PENDING"
 
 /** Sorts joined lotteries by registration state, then latest registration start. */
 internal fun joinedLotteriesInDisplayOrder(
