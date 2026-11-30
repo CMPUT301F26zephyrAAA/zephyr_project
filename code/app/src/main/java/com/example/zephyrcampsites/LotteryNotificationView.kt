@@ -1,7 +1,7 @@
 // Renders the owner notification composer and the entrant's in-app inbox.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27. Generated the Compose notification screens.
-// See Bhav Saluja's entry in the team AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team AI Documentation.
 // Hiral - [AI-15] OpenAI ChatGPT Implement cross-owner shared campsite lottery
 package com.example.zephyrcampsites
 
@@ -194,9 +194,9 @@ internal fun NotifyLotteryEntrantsScreen(
                 Text("Reload Waitlist")
             }
         }
-        // AI Citation [AI-40]
+        // AI Citation [AI-02-Bhav]
         // OpenAI, Codex, US 02.10.02, 2026-11-27. Added the post-send history link.
-        // See Bhav's entry in the team's AI Documentation Google Doc.
+        // See Bhav's entry in the team's AI Documentation.
         confirmation?.let { NotificationStatus(it) }
         if (confirmation != null || recordedFailure) {
             TextButton(onClick = onViewSent) { Text("View Sent Notifications") }
@@ -218,9 +218,9 @@ internal fun NotifyLotteryEntrantsScreen(
                     }
                     .addOnFailureListener {
                         sending = false
-                        // AI Citation [AI-41]
+                        // AI Citation [AI-03-Bhav]
                         // OpenAI, Codex, US 02.10.02, 2026-11-27. Retry confirmed failures with a new ID.
-                        // See Bhav's entry in the team's AI Documentation Google Doc.
+                        // See Bhav's entry in the team's AI Documentation.
                         val details = (it as? FirebaseFunctionsException)?.details as? Map<*, *>
                         if (details?.get("recordedFailure") == true) {
                             requestId = UUID.randomUUID().toString()
@@ -237,9 +237,9 @@ internal fun NotifyLotteryEntrantsScreen(
     }
 }
 
-// AI Citation [AI-54]
+// AI Citation [AI-16-Bhav]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Opens the saved confirmation from the entrant inbox.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /** Displays delivered messages and opens the confirmation attached to a reservation notice. */
 @Composable
 internal fun LotteryNotificationsScreen(
@@ -271,8 +271,8 @@ internal fun LotteryNotificationsScreen(
             }
     }
 
-    // AI Citation [AI-54]. Reads the cancellation state when the entrant taps a receipt.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav]. Reads the cancellation state when the entrant taps a receipt.
+    // See Bhav's entry in the team AI Documentation.
     fun openConfirmation(notificationId: String) {
         openingConfirmation = true
         error = null

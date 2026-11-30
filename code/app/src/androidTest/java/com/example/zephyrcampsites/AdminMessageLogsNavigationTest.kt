@@ -38,9 +38,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Exercised the admin route and added fixture cleanup.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Requires adminMessageLogsEmulator=true and local Auth, Firestore, and Functions emulators. */
 @RunWith(AndroidJUnit4::class)
 class AdminMessageLogsNavigationTest {

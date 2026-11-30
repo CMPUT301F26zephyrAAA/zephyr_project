@@ -18,7 +18,7 @@ class QRCodeHandler {
      * @param id The id of the entry to open of set type.
      */
     fun qRGenerate(type: String, id: Int): ImageBitmap {
-        // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+        // AI Citation [AI-22-Bhav]. See the team AI Documentation.
         val moduleSize = 12
         val code = QRCode.ofSquares().withSize(moduleSize).withMargin(4 * moduleSize)
             .withInnerSpacing(0).withColor(Colors.BLACK).withBackgroundColor(Colors.WHITE)

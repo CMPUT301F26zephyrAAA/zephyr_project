@@ -73,9 +73,9 @@ fun ZephyrCampsitesTheme(
 ) {
     val colorScheme = when {
         // AI Citation [AI-47] Anthropic, Claude Code, Accessibility Mode theme. See the AI Documentation.
-        // AI Citation [AI-58]
+        // AI Citation [AI-20-Bhav]
         // OpenAI, Codex, US WF.01.01, 2026-11-29. Uses the full palettes with the shared mode.
-        // See Bhav's entry in the team AI Documentation Google Doc.
+        // See Bhav's entry in the team AI Documentation.
         accessibilityMode && darkTheme -> ACCESSIBLE_DARK_COLORS
         accessibilityMode -> ACCESSIBLE_LIGHT_COLORS
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {

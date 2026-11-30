@@ -66,9 +66,9 @@ internal val CampsiteGeoPointSaver = Saver<GeoPoint?, DoubleArray>(
     restore = { coordinates -> GeoPoint(coordinates[0], coordinates[1]) }
 )
 
-// AI Citation [AI-44]
+// AI Citation [AI-06-Bhav]
 // OpenAI, Codex, November 27, 2026. Generated the picker and its MapLibre lifecycle handling.
-// See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team's AI Documentation.
 /**
  * Lets the owner move a pin on OpenStreetMap data served by OpenFreeMap.
  *

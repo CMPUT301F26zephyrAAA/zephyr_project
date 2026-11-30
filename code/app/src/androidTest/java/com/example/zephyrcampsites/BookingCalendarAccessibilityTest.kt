@@ -25,9 +25,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Verifies readable date states and selection.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 @RunWith(AndroidJUnit4::class)
 class BookingCalendarAccessibilityTest {
     @get:Rule
@@ -49,9 +49,9 @@ class BookingCalendarAccessibilityTest {
         compose.onNodeWithText("Selected").performScrollTo().assertIsDisplayed()
     }
 
-    // AI Citation [AI-58]
+    // AI Citation [AI-20-Bhav]
     // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Verifies checkout cues across a booked period.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun entrantCalendarShowsAvailabilityForTheCurrentStep() {
         showEntrantCalendar()

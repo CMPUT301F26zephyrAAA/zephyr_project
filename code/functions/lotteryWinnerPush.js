@@ -1,8 +1,8 @@
 // Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 // Registers private FCM tokens and sends draw and promotion winner pushes.
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, US 01.03.01, 2026-11-28.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onDocumentCreated, onDocumentUpdated} =
   require("firebase-functions/v2/firestore");
@@ -47,9 +47,9 @@ function lotteryWinnerPushHandlers(db, messaging) {
       throw new HttpsError("invalid-argument", "Invalid notification token.");
     }
 
-    // AI Citation [AI-53]
+    // AI Citation [AI-15-Bhav]
     // OpenAI, Codex, 2026-11-28. Retries pending wins after token registration.
-    // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+    // See the US 01.03.01 entry in the team AI Documentation.
     const tokenRef = tokens.doc(accountId);
     const pendingWins = await db.runTransaction(async (transaction) => {
       const [account, existing] = await transaction.getAll(
@@ -89,9 +89,9 @@ function lotteryWinnerPushHandlers(db, messaging) {
     }, event.data?.get("winnerIds") ?? []);
   }
 
-  // AI Citation [AI-53]
+  // AI Citation [AI-15-Bhav]
   // OpenAI, Codex, 2026-11-28. Sends the winner push on backup promotion.
-  // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+  // See the US 01.03.01 entry in the team AI Documentation.
   /**
    * Finds backups who became winners in this result update.
    * @param {Object} event Firestore event with the before and after snapshots.
@@ -241,9 +241,9 @@ function lotteryWinnerPushHandlers(db, messaging) {
         !result.get("declinedIds")?.includes(accountId) &&
         !receipt.get("sentTo")?.includes(accountId) &&
         expiresAt > Date.now();
-      // AI Citation [AI-53]
+      // AI Citation [AI-15-Bhav]
       // OpenAI, Codex, 2026-11-28. Skips offers consumed before delivery.
-      // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+      // See the US 01.03.01 entry in the team AI Documentation.
       if (offerAvailable && currentToken) {
         const bookings = await transaction.get(
             reservations.where("accountId", "==", accountId),

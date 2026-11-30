@@ -1,5 +1,5 @@
 // Exercises the availability callable boundaries without a network connection.
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const availability = require("../campsiteAvailability");

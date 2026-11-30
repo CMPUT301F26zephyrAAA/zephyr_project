@@ -32,10 +32,10 @@ internal enum class OwnerReservationTab {
     CANCELLED
 }
 
-// AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, generated owner reservation confirmation.
-// AI Citation [AI-49] (Bhav Saluja)
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, generated owner reservation confirmation.
+// AI Citation [AI-11-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 27, 2026. Connected owner reservation details to the shared chat.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 @Composable
 internal fun OwnerReservationsScreen(
     owner: Account,

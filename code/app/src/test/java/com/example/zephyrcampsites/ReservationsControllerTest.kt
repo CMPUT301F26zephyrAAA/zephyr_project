@@ -73,9 +73,9 @@ class ReservationsControllerTest {
         assertEquals(listOf(cancelled, older), results)
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Covers dated and undated reservation history.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     @Test
     fun pastReservationsUseActualEndTimeAndPlaceUndatedFutureCancellationsLast() {
         val completed = reservation("completed", Date(10_000L), Date(80_000L))
@@ -94,9 +94,9 @@ class ReservationsControllerTest {
         assertEquals(listOf(rejected, completed, legacyPast, cancelled, legacyFuture), results)
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Tests cancellation boundaries and saved states.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     @Test
     fun cancellationClosesExactlyAtCheckIn() {
         val start = Date(200_000L)
@@ -134,9 +134,9 @@ class ReservationsControllerTest {
         assertEquals("Cancelled", booking.copy(cancelledBy = "admin-1").displayStatus(currentTime, ownerId))
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks recovery without submitting a second cancellation.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun uncertainCancellationReturnsTheSavedBookingFromASingleServerRead() {
         val model = mock(ReservationsModel::class.java)

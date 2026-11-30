@@ -18,9 +18,9 @@ class LotteryWaitlistViewTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // AI Citation [AI-58] OpenAI, Codex, US WF.01.01, 2026-11-29.
+    // AI Citation [AI-20-Bhav] OpenAI, Codex, US WF.01.01, 2026-11-29.
     // Verifies that lottery result labels remain readable in Accessibility Mode.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun rendersEntrantsTotalsDatesStatusesAndBackNavigation() {
         val source = FakeWaitlistSource()

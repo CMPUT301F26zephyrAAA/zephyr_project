@@ -1,6 +1,6 @@
 // Exercises owner-to-entrant notification navigation on a local Firebase demo project.
-// AI Citation [AI-39]
-// OpenAI, Codex, US 02.10.01 Android test, 2026-11-27. See the team AI Documentation Google Doc.
+// AI Citation [AI-01-Bhav]
+// OpenAI, Codex, US 02.10.01 Android test, 2026-11-27. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import android.Manifest
@@ -141,9 +141,9 @@ class LotteryNotificationNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForAccount()
             compose.onNodeWithText("Owner").performClick()
-            // AI Citation [AI-40]
+            // AI Citation [AI-02-Bhav]
             // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the history navigation assertions.
-            // See Bhav's entry in the team's AI Documentation Google Doc.
+            // See Bhav's entry in the team's AI Documentation.
             compose.onNodeWithText("Sent Notifications").performClick()
             waitFor("You haven’t attempted to send any notifications yet.")
             compose.onNodeWithText("Back").performClick()
@@ -154,9 +154,9 @@ class LotteryNotificationNavigationTest {
             waitFor("Everyone on the waitlist")
             compose.onNodeWithText("Send Notification").assertIsNotEnabled()
 
-            // AI Citation [AI-41]
+            // AI Citation [AI-03-Bhav]
             // OpenAI, Codex, US 02.10.02, 2026-11-27. Added failure history and retry coverage.
-            // See Bhav's entry in the team's AI Documentation Google Doc.
+            // See Bhav's entry in the team's AI Documentation.
             val failedMessage = "Bring a flashlight to check in."
             compose.onNodeWithText("Taylor North").performClick()
             compose.onNodeWithText("Message").performTextInput(failedMessage)

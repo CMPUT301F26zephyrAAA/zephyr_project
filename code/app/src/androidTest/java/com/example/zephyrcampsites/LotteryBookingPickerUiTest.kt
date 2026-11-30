@@ -40,14 +40,14 @@ class LotteryBookingPickerUiTest {
         return LotteryBookingPickerController.dayStartMillis(december, dayOfMonth, utc)
     }
 
-    // AI Citation [AI-54]
+    // AI Citation [AI-16-Bhav]
     // OpenAI, Codex, US 01.05.01, 2026-11-28. Tests valid and over-capacity guest selections.
-    // See Bhav's entry in the team AI Documentation Google Doc.
-    // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
-    // See the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
+    // See the team AI Documentation.
     @Test
-    // AI Citation [AI-55] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies re-acknowledgment after a policy edit.
+    // See the team AI Documentation.
     fun entrantCanSelectCheckoutBoundaryAndConfirmReservation() {
         val availability = mutableStateOf(
             LotteryBookingAvailability(
@@ -160,8 +160,8 @@ class LotteryBookingPickerUiTest {
     }
 
 
-    // AI Citation [AI-55] (Bhav Saluja). Exercises failures in the real booking dialog.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Exercises failures in the real booking dialog.
+    // See the team AI Documentation.
     @Test
     fun acknowledgmentSaveFailureKeepsTheDialogOpenForASuccessfulRetry() {
         val gateway = BookingGateway()

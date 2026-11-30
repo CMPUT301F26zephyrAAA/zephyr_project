@@ -1,7 +1,7 @@
 // Checks the raster tiles that the OpenStreetMap embed can draw in its current viewport.
-// AI Citation [AI-47]
+// AI Citation [AI-09-Bhav]
 // OpenAI, Codex, November 27, 2026. Added viewport-aware tile error detection.
-// See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team's AI Documentation.
 
 (timeoutMs) => {
     if (window !== window.top || location.pathname !== "/export/embed.html") {

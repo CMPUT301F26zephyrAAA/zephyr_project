@@ -33,9 +33,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Date
 
-// AI Citation [AI-44]
+// AI Citation [AI-06-Bhav]
 // OpenAI, Codex, November 27, 2026. Added tests for the form and the live map picker.
-// See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team's AI Documentation.
 @RunWith(AndroidJUnit4::class)
 class CampsiteLocationPickerTest {
     @get:Rule

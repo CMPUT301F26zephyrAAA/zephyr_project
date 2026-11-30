@@ -1,6 +1,6 @@
 // AI Citation [AI-21-Bhav]
 // OpenAI, Codex, 2026-11-29. Keeps filters scrollable on narrow screens.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 // Renders and updates the entrant campsite filters.
 package com.example.zephyrcampsites
 

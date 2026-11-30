@@ -233,9 +233,9 @@ private fun ReservationCard(
     val endDate = reservation.bookedPeriodEnd
         ?.let { dateFormat.format(it) } ?: "N/A"
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Shows owner rejection on reservation cards.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     val status = reservation.displayStatus(currentTime, campsite?.ownerID)
 
     Card(

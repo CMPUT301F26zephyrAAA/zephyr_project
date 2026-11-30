@@ -199,7 +199,7 @@ class RatingModerationModelTest {
         verify(registration).remove()
     }
 
-    // AI Citation [AI-39] (Bhav Saluja). Callable argument forwarding for PR #141.
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Callable argument forwarding for PR #141.
     @Test
     fun sendsTheVersionDisplayedInTheConfirmation() {
         val endpoint = mock(HttpsCallableReference::class.java)

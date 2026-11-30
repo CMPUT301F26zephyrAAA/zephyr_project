@@ -17,8 +17,8 @@ class LotteryBookingPickerControllerTest {
         return LotteryBookingPickerController.dayStartMillis(december, dayOfMonth, utc)
     }
 
-    // AI Citation [AI-54]. Covers daylight-saving changes at local midnight.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav]. Covers daylight-saving changes at local midnight.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun repeatedMidnightUsesTheFirstInstantOfTheDay() {
         val havana = TimeZone.getTimeZone("America/Havana")

@@ -1,6 +1,6 @@
 // Books real stays against the local Firebase emulators and verifies both confirmation entry points.
-// AI Citation [AI-54]
-// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import android.Manifest
@@ -47,8 +47,8 @@ class ReservationConfirmationNavigationTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    // AI Citation [AI-54]. Opens an already loaded notice after a real cancellation.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav]. Opens an already loaded notice after a real cancellation.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun showsSavedConfirmationWithAndWithoutNotifications() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

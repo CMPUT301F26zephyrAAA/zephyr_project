@@ -6,9 +6,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Defines color vision deficiency palettes.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 internal val ACCESSIBLE_LIGHT_COLORS = lightColorScheme(
     primary = Color(0xFF1D4E89),
     onPrimary = Color.White,

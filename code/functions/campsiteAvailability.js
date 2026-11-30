@@ -1,5 +1,5 @@
 // Checks owner edits and entrant date searches against held bookings.
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 const {createHash} = require("node:crypto");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue, GeoPoint, Timestamp} = require("firebase-admin/firestore");

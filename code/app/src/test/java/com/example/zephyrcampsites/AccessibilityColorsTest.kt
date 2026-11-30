@@ -8,9 +8,9 @@ import com.example.zephyrcampsites.ui.theme.ACCESSIBLE_LIGHT_COLORS
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Verifies contrast for text and status colors.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 class AccessibilityColorsTest {
     @Test
     fun lightPaletteTextHasAtLeastFourAndAHalfToOneContrast() {

@@ -45,9 +45,9 @@ internal fun rememberReservationConfirmationNotifier(
     }
 }
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Posts a separate cancellation notification.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Creates the notifier for a server-confirmed entrant cancellation. */
 @Composable
 internal fun rememberCancellationConfirmationNotifier(
@@ -76,9 +76,9 @@ internal fun rememberCancellationConfirmationNotifier(
     }
 }
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Shares permission and delivery handling with cancellation.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Posts a reservation notification when the account and Android both allow delivery. */
 @Composable
 private fun rememberReservationNotifier(

@@ -1,5 +1,5 @@
 // Shares two Firebase Auth sessions across local callable integration tests.
-// AI Citation [AI-39] (Bhav Saluja). See the team AI Documentation Google Doc.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.test.platform.app.InstrumentationRegistry

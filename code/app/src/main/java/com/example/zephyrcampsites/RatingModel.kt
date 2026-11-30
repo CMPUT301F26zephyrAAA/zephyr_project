@@ -182,7 +182,7 @@ class RatingModel(
         saveFeedback(campsiteId, accountId, reservationId, review, null, onSuccess, onError)
     }
 
-    // AI Citation [AI-39] (Bhav Saluja). Verified feedback transactions. See the team AI Documentation Google Doc.
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Verified feedback transactions. See the team AI Documentation.
     private fun saveFeedback(
         campsiteId: String, accountId: String, reservationId: String, review: String, score: Int?,
         onSuccess: () -> Unit, onError: (String) -> Unit
@@ -225,7 +225,7 @@ class RatingModel(
         return { registration.remove() }
     }
 
-    // AI Citation [AI-39] (Bhav Saluja). Connects PR #141 to version-checked server moderation.
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Connects PR #141 to version-checked server moderation.
     /**
      * Removes only the version displayed when the administrator confirmed the selection.
      * @param campsiteId Campsite containing the feedback.

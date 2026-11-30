@@ -1,6 +1,6 @@
 // AI Citation [AI-21-Bhav]
 // OpenAI, Codex, 2026-11-29. Handles camera access, scan validation, and lookup feedback.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 // Scans promotional campsite codes and reports permission and lookup errors.
 package com.example.zephyrcampsites
 

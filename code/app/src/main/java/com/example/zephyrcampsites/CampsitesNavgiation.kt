@@ -203,9 +203,9 @@ internal fun CampsitesNavigation(
             account = settingsAccount,
             accountsController = accountsController,
             onSaved = { updated ->
-                // AI Citation [AI-53]
+                // AI Citation [AI-15-Bhav]
                 // OpenAI, Codex, US 01.03.01, 2026-11-28. Syncs the saved push preference.
-                // See the team AI Documentation Google Doc.
+                // See the team AI Documentation.
                 LotteryWinPush.updatePreference(activityContext, updated)
                 LotteryWinPush.register(activityContext, updated.id)
                 currentAccount.value = currentAccount.value?.copy(
@@ -744,8 +744,8 @@ internal fun CampsitesNavigation(
                             }
                         }
 
-                        // AI Citation [AI-39]
-                        // OpenAI, Codex, US 02.10.01 owner navigation, 2026-11-27. See the team AI Documentation Google Doc.
+                        // AI Citation [AI-01-Bhav]
+                        // OpenAI, Codex, US 02.10.01 owner navigation, 2026-11-27. See the team AI Documentation.
                         composable(
                             route = "$OWNER/notifyEntrants/{lotteryId}",
                             arguments = listOf(navArgument("lotteryId") { type = NavType.StringType })
@@ -787,9 +787,9 @@ internal fun CampsitesNavigation(
                             }
                         }
 
-                        // AI Citation [AI-40]
+                        // AI Citation [AI-02-Bhav]
                         // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the owner history routes.
-                        // See Bhav's entry in the team's AI Documentation Google Doc.
+                        // See Bhav's entry in the team's AI Documentation.
                         composable(GeneralScreen.SentNotifications.route) {
                             AccountContent { owner ->
                                 if (OWNER in owner.userType) {
@@ -994,9 +994,9 @@ internal fun CampsitesNavigation(
                             }
                         }
                     } else {
-                        // AI Citation [AI-53]
+                        // AI Citation [AI-15-Bhav]
                         // OpenAI, Codex, US 01.03.01, 2026-11-28. Opens the tapped lottery's booking flow.
-                        // See the team AI Documentation Google Doc.
+                        // See the team AI Documentation.
                         composable(
                             route = "$ENTRANT/winningReservation/{lotteryId}",
                             arguments = listOf(navArgument("lotteryId") { type = NavType.StringType })
@@ -1025,8 +1025,8 @@ internal fun CampsitesNavigation(
                             }
                         }
 
-                        // AI Citation [AI-39]
-                        // OpenAI, Codex, US 02.10.01 entrant navigation, 2026-11-27. See the team AI Documentation Google Doc.
+                        // AI Citation [AI-01-Bhav]
+                        // OpenAI, Codex, US 02.10.01 entrant navigation, 2026-11-27. See the team AI Documentation.
                         composable(GeneralScreen.LotteryNotifications.route) {
                             AccountContent { entrant ->
                                 LotteryNotificationsScreen(entrant, notificationController, onBack)

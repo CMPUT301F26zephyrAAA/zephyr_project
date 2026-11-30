@@ -27,7 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-// AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
 class ProfileImageStorageTest {
     private fun <T> await(task: Task<T>): T = Tasks.await(task, 20, TimeUnit.SECONDS)
 
@@ -35,7 +35,7 @@ class ProfileImageStorageTest {
         .setApiKey("AIza" + UUID.randomUUID().toString().replace("-", "") + "000")
         .build()
 
-    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation.
     @Test
     fun failedStorageDeletionSurvivesReloadForReplacementAndRemoval() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("notificationEmulator") == "true")

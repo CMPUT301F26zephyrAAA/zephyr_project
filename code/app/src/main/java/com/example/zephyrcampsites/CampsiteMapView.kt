@@ -46,9 +46,9 @@ private const val TILE_LOAD_TIMEOUT_MS = 8_000L
 private const val OSM_EMBED_ORIGIN = "https://www.openstreetmap.org"
 private val tilePath = Regex("""/\d+/\d+/\d+\.png""")
 
-// AI Citation [AI-48]
+// AI Citation [AI-10-Bhav]
 // OpenAI, Codex, November 27, 2026. Added a request fixture hook before the first WebView load.
-// See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team's AI Documentation.
 /**
  * Displays the saved campsite location on an interactive map. Map tiles require a network connection.
  *
@@ -59,9 +59,9 @@ class CampsiteMapView @VisibleForTesting internal constructor(
 ) {
     constructor() : this(null)
 
-    // AI Citation [AI-45]
+    // AI Citation [AI-07-Bhav]
     // OpenAI, Codex, November 27, 2026. Added retry and distinguished embed failures from tile errors.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     /**
      * Displays a map marker, or a message when coordinates are missing or loading fails.
      *
@@ -79,12 +79,12 @@ class CampsiteMapView @VisibleForTesting internal constructor(
         var tileFailureCount by remember(url, attempt) { mutableIntStateOf(0) }
         val description = stringResource(R.string.campsite_map_description, campsiteName)
 
-        // AI Citation [AI-46]
+        // AI Citation [AI-08-Bhav]
         // OpenAI, Codex, November 27, 2026. Added detection of a map with no successful tiles.
-        // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
-        // AI Citation [AI-50]
+        // See Bhav Saluja's entry in the team's AI Documentation.
+        // AI Citation [AI-12-Bhav]
         // OpenAI, Codex, November 27, 2026. Rechecked the fallback after each batch of tile failures.
-        // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+        // See Bhav Saluja's entry in the team's AI Documentation.
         LaunchedEffect(browser, tileFailureCount, failed) {
             val view = browser
             val checkedFailureCount = tileFailureCount
@@ -198,9 +198,9 @@ class CampsiteMapView @VisibleForTesting internal constructor(
         }
     }
 
-    // AI Citation [AI-47]
+    // AI Citation [AI-09-Bhav]
     // OpenAI, Codex, November 27, 2026. Connected viewport checks to the Compose retry state.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     /**
      * Watches the embed's current viewport, including tiles already cached by the renderer.
      * The resource-timing check still covers the initial load on older WebViews.

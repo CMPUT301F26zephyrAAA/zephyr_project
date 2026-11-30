@@ -212,9 +212,9 @@ class CampsiteMapViewTest {
         }
     }
 
-    // AI Citation [AI-46]
+    // AI Citation [AI-08-Bhav]
     // OpenAI, Codex, November 27, 2026. Added tile-failure response fixtures and retry coverage.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     @Test
     @SdkSuppress(minSdkVersion = 26)
     fun successfulPageWithAllTilesFailedShowsRetry() {
@@ -246,9 +246,9 @@ class CampsiteMapViewTest {
         composeTestRule.onNodeWithText("Retry map").assertDoesNotExist()
     }
 
-    // AI Citation [AI-50]
+    // AI Citation [AI-12-Bhav]
     // OpenAI, Codex, November 27, 2026. Added a fallback test with failures on either side of the first check.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     @Test
     fun laterTileFailureShowsRetryAfterTheFirstCheckKeptTheMapVisible() {
         val failedTile = "https://tile.openstreetmap.org/1/0/0.png"
@@ -306,9 +306,9 @@ class CampsiteMapViewTest {
         composeTestRule.onNodeWithText("Retry map").assertIsDisplayed()
     }
 
-    // AI Citation [AI-47]
+    // AI Citation [AI-09-Bhav]
     // OpenAI, Codex, November 27, 2026. Added a regression test using the live embed and controlled tiles.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     @Test
     @SdkSuppress(minSdkVersion = 26)
     fun panAfterConnectionLossShowsRetryOnceCachedTilesLeaveView() {
@@ -408,9 +408,9 @@ class CampsiteMapViewTest {
         }
     }
 
-    // AI Citation [AI-48]
+    // AI Citation [AI-10-Bhav]
     // OpenAI, Codex, November 27, 2026. Installed fixture responses before loading and checked the retried marker.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     /** Installs responses before the original embed starts, using the same client on retry. */
     private fun loadMapFixture(
         intercept: (WebResourceRequest) -> WebResourceResponse?,

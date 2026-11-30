@@ -72,7 +72,7 @@ class OwnerLotteryReviewTest {
         compose.onNodeWithText("SAVE").assertIsEnabled()
     }
 
-    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
     @Test
     fun openLotteryWithALimitSubmitsTheIncreaseAndPreservesLockedSettings() {
         val now = System.currentTimeMillis()

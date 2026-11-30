@@ -70,9 +70,9 @@ class ReservationConfirmationNotificationTest {
         }
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks cancellation delivery and opt-out.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun cancellationPostsOnlyWhenOptedInAndKeepsTheBookingNotification() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

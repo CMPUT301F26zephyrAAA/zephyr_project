@@ -9,9 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Tests the saved dates, UTC time, and CSV escaping.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 class CancellationReceiptTest {
     private val reservation = ReservedUser(
         id = "stay-42",
@@ -77,9 +77,9 @@ class CancellationReceiptTest {
         )
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies historical campsite names and receipt eligibility.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun savedCampsiteNameSurvivesRenameAndRemoval() {
         val cancelled = reservation.copy(

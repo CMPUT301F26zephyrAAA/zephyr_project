@@ -1,7 +1,7 @@
 // Validates owner messages and coordinates notification sends.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27. Generated the controller and validation.
-// See Bhav Saluja's entry in the team AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import com.google.android.gms.tasks.Task
@@ -39,9 +39,9 @@ internal class LotteryNotificationController(
     fun loadReceived(accountId: String, notificationId: String? = null) =
         model.loadReceived(accountId, notificationId)
 
-    // AI Citation [AI-40]
+    // AI Citation [AI-02-Bhav]
     // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the history controller methods.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /** Loads the owner's sent notifications. */
     fun loadSent(accountId: String) = model.loadSent(accountId)
 

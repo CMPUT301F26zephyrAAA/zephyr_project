@@ -1,5 +1,5 @@
 // Displays the selected campsite's reservation totals on the owner's details screen.
-// AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.material3.Text

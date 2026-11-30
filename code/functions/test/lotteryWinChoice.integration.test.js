@@ -137,8 +137,8 @@ async function reservationsFor(user, lotteryId) {
       .filter((reservation) => reservation.lotteryId === lotteryId);
 }
 
-// AI Citation [AI-54] [AI-55]. Uses the rules returned for the selected site.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav] [AI-17-Bhav]. Uses the rules returned for the selected site.
+// See Bhav's entry in the team AI Documentation.
 /**
  * Prepares acknowledgment of the current policy for a booking request.
  * @param {Object} user Auth emulator user.

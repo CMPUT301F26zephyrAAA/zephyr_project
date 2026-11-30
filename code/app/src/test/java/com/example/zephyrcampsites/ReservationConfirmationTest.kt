@@ -1,5 +1,5 @@
 // Verifies receipt decoding for new and historical Firebase callable responses.
-// AI Citation [AI-54]. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]. See Bhav's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import org.junit.Assert.assertEquals

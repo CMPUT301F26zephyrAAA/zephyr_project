@@ -250,8 +250,8 @@ test("an older lottery with only campsiteId blocks an overlap", async () => {
   assert.ok((await create([site], values)).error);
 });
 
-// AI Citation [AI-54]. Verifies a saved receipt at an invited campsite.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]. Verifies a saved receipt at an invited campsite.
+// See Bhav's entry in the team AI Documentation.
 test("a winner can book a campsite accepted by its owner", async () => {
   const {owner, outsider: coOwner, winner} = users;
   const primary = await campsite(owner);
@@ -387,8 +387,8 @@ test("locks dates by server time after registration starts", async () => {
   assert.ok(renamed.result, JSON.stringify(renamed));
 });
 
-// AI Citation [AI-55] (Bhav Saluja). Verifies the booking and owner read path.
-// See the team AI Documentation Google Doc.
+// AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies the booking and owner read path.
+// See the team AI Documentation.
 test("winner booking requires current rules and valid dates", async () => {
   const site = await campsite();
   const bookingStart = nextUtcMidnight() + day;
@@ -502,9 +502,9 @@ test("winner booking requires current rules and valid dates", async () => {
   assert.equal(outsiderList.error.status, "PERMISSION_DENIED");
 });
 
-// AI Citation [AI-54]
+// AI Citation [AI-16-Bhav]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Tests saved receipts and opt-out.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 test("confirms every booking and only notifies opted-in winners", async () => {
   const site = await campsite();
   await db.doc(`campsite/${site}`).update({
@@ -632,8 +632,8 @@ test("confirms every booking and only notifies opted-in winners", async () => {
   }
 });
 
-// AI Citation [AI-54]. Exercises invalid price and date inputs on Firebase.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]. Exercises invalid price and date inputs on Firebase.
+// See Bhav's entry in the team AI Documentation.
 test("rejects invalid prices and dates before committing a new reservation",
     async () => {
       const site = await campsite();
@@ -688,8 +688,8 @@ test("rejects invalid prices and dates before committing a new reservation",
       assert.equal((await bookings.get()).size, 1);
     });
 
-// AI Citation [AI-55] (Bhav Saluja). Verifies the profile deletion follow-up.
-// See the team AI Documentation Google Doc.
+// AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies the profile deletion follow-up.
+// See the team AI Documentation.
 test("owner sees rules acknowledgment after entrant profile deletion",
     async () => {
       const site = await campsite();

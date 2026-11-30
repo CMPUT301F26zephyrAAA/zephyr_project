@@ -1,7 +1,7 @@
 // Projects saved reservation fields for the confirmation screen and inbox.
-// AI Citation [AI-54]
+// AI Citation [AI-16-Bhav]
 // OpenAI, Codex, US 01.05.01, 2026-11-28.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 
 /**
  * Reads the saved receipt and current cancellation state.

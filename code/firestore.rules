@@ -1,5 +1,5 @@
 // Firestore rules for reservation chat, verified accounts, and lottery notifications.
-// AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, write protection, 2026-11-27.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, write protection, 2026-11-27.
 // accounts/{accountId}: auth_<Firebase UID>. Preferences are booleans.
 // lottery/{lotteryId}: campsiteId, registration millis, entrantCount and waitlistChangeAccountId.
 // waitingList/{lotteryId}_{accountId}: paired entry for the lottery's counter transaction.
@@ -234,7 +234,7 @@ service cloud.firestore {
       // Declines, promotions, and queue changes are server-managed.
     }
 
-    // AI Citation [AI-39] (Bhav Saluja). Entrants use the server write time
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Entrants use the server write time
     // for direct cancellations; owner rejections go through the callable.
     match /reservation/{reservationId} {
       function ownsReservedCampsite() {
@@ -272,9 +272,9 @@ service cloud.firestore {
         value.matches('[^/]+') && !(value in ['.', '..']);
     }
 
-    // AI Citation [AI-43] (Bhav Saluja)
+    // AI Citation [AI-05-Bhav] (Bhav Saluja)
     // OpenAI, Codex, November 27, 2026. Derives chat access from the saved booking and campsite.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     function chatBooking(reservationId) {
       let reservation = get(/databases/$(database)/documents/reservation/$(reservationId));
       return reservation == null ? {} : reservation.data;
@@ -308,9 +308,9 @@ service cloud.firestore {
         sameBooking(data, booking, ownerId);
     }
 
-    // AI Citation [AI-49] (Bhav Saluja)
+    // AI Citation [AI-11-Bhav] (Bhav Saluja)
     // OpenAI, Codex, November 28, 2026. Required and validated routing IDs on message creation.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     function isValidMessage(data, booking, ownerId, reservationId) {
       let recipientId = data.senderAccountId == ownerId ? booking.accountId : ownerId;
       return data.keys().hasOnly([

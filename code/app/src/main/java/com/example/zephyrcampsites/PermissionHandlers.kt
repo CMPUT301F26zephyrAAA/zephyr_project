@@ -90,7 +90,7 @@ class PermissionHandlers {
     }
 }
 
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 /** Closes the chosen document on success and failure, including a rejected or unavailable provider. */
 internal fun writeQrExport(open: () -> OutputStream?, encode: (OutputStream) -> Boolean): Boolean {
     return try {

@@ -1,7 +1,7 @@
 // Reads reservation messages sent by owners for verified administrators.
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Implemented the admin log query.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {hasAdminAccess} = require("./adminAccess");
 const {FieldPath, Timestamp} = require("firebase-admin/firestore");

@@ -47,9 +47,9 @@ import java.util.Locale
  * @param ownerReply Opens the conversation as the campsite owner.
  * @param entrantName The entrant's display name from the verified owner reservation list.
  */
-// AI Citation [AI-49] (Bhav Saluja)
+// AI Citation [AI-11-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 27, 2026. Enabled owner initiation and added message attribution.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 @Composable
 internal fun ReservationChatScreen(
     reservation: ReservedUser,

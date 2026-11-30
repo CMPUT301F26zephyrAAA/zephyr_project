@@ -7,9 +7,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Formats the cancellation receipt from committed data.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /**
  * Receipt for an entrant's completed cancellation.
  *

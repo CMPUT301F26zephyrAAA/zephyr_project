@@ -77,18 +77,18 @@ fun CampsiteFormView(
     var feedback by remember { mutableStateOf<String?>(null) }
     var registered by remember { mutableStateOf(false) }
     var step by remember { mutableStateOf(1) } //Step 1 (Owner Based on UI)
-    // AI Citation [AI-51]
+    // AI Citation [AI-13-Bhav]
     // OpenAI, Codex, November 27, 2026. Preserved the location step when revisiting details.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     val locationStepState = rememberSaveableStateHolder()
     BackHandler(enabled = step == 2) {
         if (!registered) {
             step = 1
         }
     }
-    // AI Citation [AI-44]
+    // AI Citation [AI-06-Bhav]
     // OpenAI, Codex, November 27, 2026. Preserved the selected map location across form steps.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     var mapLocation by rememberSaveable(campsite?.id, stateSaver = CampsiteGeoPointSaver) {
         mutableStateOf(campsite?.geolocation?.takeUnless { it == GeoPoint(0.0, 0.0) })
     }
@@ -156,8 +156,8 @@ fun CampsiteFormView(
                     { rules = it },
                     singleLine = false
                 )
-                // AI Citation [AI-55] (Bhav Saluja). Acknowledgment is required for every new booking.
-                // See the team AI Documentation Google Doc.
+                // AI Citation [AI-17-Bhav] (Bhav Saluja). Acknowledgment is required for every new booking.
+                // See the team AI Documentation.
                 Text(
                     "Entrants must accept the rules before reserving.",
                     style = MaterialTheme.typography.bodySmall

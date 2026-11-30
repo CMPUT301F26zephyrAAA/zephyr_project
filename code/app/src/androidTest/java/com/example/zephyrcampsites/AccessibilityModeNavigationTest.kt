@@ -39,9 +39,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Tests applying and restoring the palette across roles.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /** Uses the demo Firebase project with the local Auth and Firestore emulator ports reversed. */
 @RunWith(AndroidJUnit4::class)
 class AccessibilityModeNavigationTest {

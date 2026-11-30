@@ -1,7 +1,7 @@
 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 // Shows the saved booking details after confirmation and from the entrant inbox.
-// AI Citation [AI-54]
-// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement

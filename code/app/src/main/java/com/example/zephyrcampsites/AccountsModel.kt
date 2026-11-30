@@ -110,8 +110,8 @@ open class AccountsModel(
         }
     }
 
-    // AI Citation [AI-39] (Bhav Saluja)
-    // OpenAI, Codex, Firebase Auth startup follow-up, 2026-11-27. See the team AI Documentation Google Doc.
+    // AI Citation [AI-01-Bhav] (Bhav Saluja)
+    // OpenAI, Codex, Firebase Auth startup follow-up, 2026-11-27. See the team AI Documentation.
     /**
      * Creates or loads the authenticated user's own profile.
      * @param onResult Called with the profile at auth_<uid>.
@@ -183,7 +183,7 @@ open class AccountsModel(
             }
     }
 
-    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation.
     /** Deletes one JPEG. A previous successful delete also satisfies a retry. */
     internal open fun deleteProfileObject(path: String): Task<Void?> {
         val result = TaskCompletionSource<Void?>()
@@ -215,7 +215,7 @@ open class AccountsModel(
 
     // AI Citation [AI-21-Bhav]
     // OpenAI, Codex, 2026-11-29. Uploads compressed profile photos and replaces saved paths.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     /**
      * Uploads an entrant's compressed JPEG and saves its Storage path in Firestore.
      * Supports adding and replacing an existing profile image.
@@ -471,7 +471,7 @@ open class AccountsModel(
     }
 
     // AI Citation [AI-12]. OpenAI, ChatGPT, Firestore cleanup and reservation handling.
-    // AI Citation [AI-39] (Bhav Saluja). Verified profile deletion. See the team AI documentation.
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). Verified profile deletion. See the team AI documentation.
     /**
      * Deletes the verified entrant profile and releases its dependent records.
      * @param accountId Original account ID, matching the Firebase UID.
