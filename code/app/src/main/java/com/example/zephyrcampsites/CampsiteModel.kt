@@ -12,9 +12,8 @@ import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
-import com.google.android.gms.tasks.Tasks
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storage
 import com.google.firebase.firestore.FieldValue
@@ -260,8 +259,7 @@ class CampsiteModel(
 
 
     /**
-     * Closes related registrations, removes waiting list entries and lotteries, then deletes the
-     * campsite.
+     * Removes the campsite through the admin callable and updates related lotteries.
      *
      * @param target Campsite to remove.
      * @param onSuccess Called after Firestore confirms deletion.
@@ -272,53 +270,15 @@ class CampsiteModel(
         onSuccess: () -> Unit = {},
         onFailure: (String) -> Unit = {},
     ) {
-        val fail: (Exception) -> Unit = { onFailure(it.message ?: "Failed to remove campsite.") }
-        firestore
-            .collection("lottery")
-            .whereEqualTo("campsiteId", target.id)
-            .get(Source.SERVER)
-            .addOnSuccessListener { lotteries ->
-                if (lotteries.size() > 499) {
-                    onFailure("Too many related lotteries to remove at once.")
-                    return@addOnSuccessListener
-                }
-                val closeBatch = firestore.batch()
-                lotteries.documents.forEach {
-                    closeBatch.update(it.reference, "registrationEnd", System.currentTimeMillis())
-                }
-                closeBatch
-                    .commit()
-                    .addOnSuccessListener {
-                        val queries =
-                            lotteries.documents.map { lottery ->
-                                firestore
-                                    .collection("waitingList")
-                                    .whereEqualTo("lotteryId", lottery.id)
-                                    .get(Source.SERVER)
-                            }
-                        Tasks.whenAllSuccess<QuerySnapshot>(queries)
-                            .addOnSuccessListener { lists ->
-                                val entries = lists.flatMap { it.documents }
-                                if (entries.size + lotteries.size() + 1 > 500) {
-                                    onFailure("Too many related records to remove at once.")
-                                    return@addOnSuccessListener
-                                }
-                                val batch = firestore.batch()
-                                entries.forEach { batch.delete(it.reference) }
-                                lotteries.documents.forEach { batch.delete(it.reference) }
-                                batch.delete(connector.db.document(target.id))
-                                batch
-                                    .commit()
-                                    .addOnSuccessListener {
-                                        onSuccess()
-                                    }
-                                    .addOnFailureListener(fail)
-                            }
-                            .addOnFailureListener(fail)
-                    }
-                    .addOnFailureListener(fail)
+        FirebaseFunctions.getInstance(firestore.app)
+            .getHttpsCallable("removeRegisteredCampsite")
+            .call(mapOf("campsiteId" to target.id))
+            .addOnSuccessListener {
+                onSuccess()
             }
-            .addOnFailureListener(fail)
+            .addOnFailureListener {
+                onFailure(it.message ?: "Failed to remove campsite.")
+            }
     }
 
     /**

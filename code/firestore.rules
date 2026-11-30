@@ -89,7 +89,7 @@ service cloud.firestore {
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));
-      allow delete: if notificationAdmin();
+      // The removeRegisteredCampsite callable updates lotteries and inboxes atomically.
 
       // Issued numbers survive deletion of their parent so an old QR cannot open a new site.
       match /identity/registration {
@@ -177,9 +177,7 @@ service cloud.firestore {
       // The winner count changes only through saveLotterySettings, which locks it
       // with server time once registration starts.
       allow update: if request.resource.data.campsiteId == resource.data.campsiteId &&
-        (validCountUpdate(lotteryId) ||
-          (notificationAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationEnd'])));
+        validCountUpdate(lotteryId);
       allow delete: if notificationAdmin();
     }
 

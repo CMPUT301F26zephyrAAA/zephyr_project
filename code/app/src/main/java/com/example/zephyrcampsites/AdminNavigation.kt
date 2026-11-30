@@ -5,6 +5,11 @@
 package com.example.zephyrcampsites
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -50,7 +55,16 @@ internal fun NavGraphBuilder.adminNavigation(
 
         composable(GeneralScreen.AdminBrowseCampsite.route) {
             adminContent {
+                var ownerNames by remember { mutableStateOf(emptyMap<String, String>()) }
+                DisposableEffect(accountsModel) {
+                    val listener = accountsModel.observeAccounts(
+                        onSuccess = { profiles -> ownerNames = profiles.associate { it.id to it.name } },
+                        onError = { ownerNames = emptyMap() }
+                    )
+                    onDispose { listener.remove() }
+                }
                 AdminCampsiteListView(
+                    ownerNames = ownerNames,
                     account = account,
                     campsites = campsiteModel.campsites,
                     isLoading = campsiteModel.isLoading,

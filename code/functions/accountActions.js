@@ -271,6 +271,122 @@ module.exports = (db) => {
     return {};
   });
 
+  // OpenAI Codex, US 03.01.01 campsite removal, 2026-11-29.
+  /** Removes a campsite, updates its lotteries, and sends notices. */
+  const removeRegisteredCampsite = authenticated(async (data, auth) => {
+    if (auth.token.admin !== true) {
+      throw new HttpsError(
+          "permission-denied", "Administrator access required.",
+      );
+    }
+    const campsiteId = id(data.campsiteId);
+    await db.runTransaction(async (transaction) => {
+      const site = await transaction.get(campsites.doc(campsiteId));
+      if (!site.exists) return;
+
+      const [primary, linked, bookings] = await Promise.all([
+        transaction.get(lotteries.where("campsiteId", "==", campsiteId)),
+        transaction.get(lotteries.where(
+            "campsiteIds", "array-contains", campsiteId,
+        )),
+        transaction.get(reservations.where("campsiteId", "==", campsiteId)),
+      ]);
+      const affected = new Map([...primary.docs, ...linked.docs]
+          .map((lottery) => [lottery.id, lottery]));
+      const now = Date.now();
+      const recipients = new Set([site.get("ownerID")]);
+      for (const booking of bookings.docs) {
+        if (booking.get("cancelled") !== true &&
+            !["cancelled", "rejected"].includes(booking.get("status")) &&
+            booking.get("bookedPeriodEnd")?.toMillis?.() > now) {
+          recipients.add(booking.get("accountId"));
+        }
+      }
+      const operations = await Promise.all([...affected.values()].map(
+          async (lottery) => {
+            const ids = lottery.get("campsiteIds");
+            const remaining = Array.isArray(ids) ?
+              ids.filter((siteId) => siteId !== campsiteId) : [];
+            const active = lottery.get("drawStatus") !== "CANCELLED" &&
+              (lottery.get("bookingEnd") ??
+                lottery.get("registrationEnd") ?? Infinity) > now;
+            const [entries, result] = active || !remaining.length ?
+              await Promise.all([
+                transaction.get(waitlist.where("lotteryId", "==", lottery.id)),
+                transaction.get(results.doc(lottery.id)),
+              ]) : [{docs: []}, null];
+            if (active) {
+              const declined = new Set(result?.get("declinedIds") ?? []);
+              const entrants = [
+                ...entries.docs.filter((entry) =>
+                  entry.get("drawStatus") !== "DECLINED",
+                ).map((entry) => entry.get("accountId")),
+                ...(result?.get("winnerIds") ?? []),
+                ...(result?.get("backupIds") ?? []),
+              ];
+              for (const entrant of entrants) {
+                if (!declined.has(entrant)) recipients.add(entrant);
+              }
+            }
+            return {lottery, remaining, entries: entries.docs, result};
+          },
+      ));
+      const refs = [...recipients].filter((recipient) =>
+        typeof recipient === "string" && /^[^/]{1,128}$/.test(recipient) &&
+        !/^(__.*__|\.{1,2})$/.test(recipient),
+      ).map((recipient) => accounts.doc(recipient));
+      const profiles = refs.length ?
+        (await transaction.getAll(...refs)).filter((profile) =>
+          profile.exists && profile.get("deletionPending") !== true,
+        ) : [];
+      const writeCount = 1 + Math.ceil(profiles.length / 100) +
+        operations.reduce((total, {remaining, entries, result}) =>
+          total + 1 + (remaining.length ? 0 :
+            entries.length + Number(result?.exists === true)), 0);
+      if (writeCount > 500) {
+        throw new HttpsError("failed-precondition",
+            "Too many related records to remove in one transaction.");
+      }
+
+      const timestamp = FieldValue.serverTimestamp();
+      for (const {lottery, remaining, entries, result} of operations) {
+        if (remaining.length) {
+          transaction.update(lottery.ref, {
+            campsiteId: remaining[0],
+            campsiteIds: remaining,
+            availabilityUpdatedAt: timestamp,
+          });
+        } else {
+          for (const entry of entries) transaction.delete(entry.ref);
+          if (result?.exists) transaction.delete(result.ref);
+          transaction.delete(lottery.ref);
+        }
+      }
+      const name = site.get("name");
+      const siteName = typeof name === "string" && name.trim() ?
+        name.trim().slice(0, 100) : "Campsite";
+      for (let offset = 0; offset < profiles.length; offset += 100) {
+        const group = profiles.slice(offset, offset + 100);
+        transaction.create(notifications.doc(), {
+          lotteryId: "",
+          lotteryName: siteName,
+          campsiteId,
+          senderAccountId: "auth_" + auth.uid,
+          message: siteName + " was removed by an administrator. " +
+            "Registration and booking are closed for this campsite. " +
+            "Any shared lottery continues for its remaining campsites.",
+          allEntrants: false,
+          intendedRecipientIds: group.map((profile) => profile.id),
+          deliveredRecipientIds: group.filter(notificationsEnabled)
+              .map((profile) => profile.id),
+          sentAt: timestamp,
+        });
+      }
+      transaction.delete(site.ref);
+    });
+    return {};
+  });
+
   /** Returns the public label used on campsite detail screens. */
   const getAccountDisplayName = authenticated(async (data) => {
     const site = await campsites.doc(id(data.campsiteId)).get();
@@ -1142,6 +1258,7 @@ module.exports = (db) => {
     removeCampsiteFeedback,
     removeCampsiteReview,
     removeOwnerPrivileges,
+    removeRegisteredCampsite,
     deleteProfile,
   };
 };
