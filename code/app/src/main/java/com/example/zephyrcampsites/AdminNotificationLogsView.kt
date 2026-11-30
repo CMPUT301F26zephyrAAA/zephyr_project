@@ -16,10 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -188,7 +186,7 @@ private fun NotificationLogFiltersDialog(
         return
     }
     val error = draft.dateError
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Filter notifications") },
         text = {
@@ -221,7 +219,7 @@ private fun NotificationLogFiltersDialog(
                     OutlinedButton(onClick = { chooseStatus = true }) {
                         Text(draft.delivery?.label ?: "Any delivery status")
                     }
-                    DropdownMenu(expanded = chooseStatus, onDismissRequest = { chooseStatus = false }) {
+                    AppDropdownMenu(expanded = chooseStatus, onDismissRequest = { chooseStatus = false }) {
                         (listOf(null) + NotificationDelivery.entries).forEach { status ->
                             DropdownMenuItem(
                                 text = { Text(status?.label ?: "Any delivery status") },
@@ -278,7 +276,7 @@ private fun NotificationLogAccountPicker(
         else profiles
         candidates.filter { it.name.contains(query.trim(), ignoreCase = true) }
     }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onBack,
         title = { Text(if (sender) "Choose sender" else "Choose recipient") },
         text = {
@@ -305,7 +303,7 @@ private fun NotificationLogAccountPicker(
 
 @Composable
 private fun NotificationLogDetails(log: AdminNotificationLog, onDismiss: () -> Unit) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Notification details") },
         text = {

@@ -95,7 +95,7 @@ import java.util.TimeZone
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
-                .height(52.dp)
+                .heightIn(min = 52.dp).height(IntrinsicSize.Min)
         ) {
             listOf(
                 "Lotteries",
@@ -145,8 +145,7 @@ import java.util.TimeZone
                             FontWeight.SemiBold
                         } else {
                             FontWeight.Normal
-                        },
-                        maxLines = 2
+                        }
                     )
                 }
             }
@@ -351,7 +350,7 @@ private fun ReservationCard(
                     onClick = onViewDetails,
                     modifier = Modifier
                         .fillMaxWidth(0.75f)
-                        .height(54.dp)
+                        .heightIn(min = 54.dp)
                         .testTag(
                             "viewReservationDetails_${reservation.id}"
                         ),

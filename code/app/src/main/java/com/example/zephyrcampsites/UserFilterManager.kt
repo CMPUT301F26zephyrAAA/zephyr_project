@@ -16,12 +16,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuBoxScope
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,7 +82,6 @@ class UserFilterManager {
         val guests: TextFieldState = rememberTextFieldState(initialText = currentUserFilters.guests?.toString().orEmpty())
 
         // Configurations for filter options
-        val distanceOptions = listOf(15, 30, 50, 100) // List of selectable distances (in km)
         var distanceDropdownMenuText by remember { mutableStateOf("Select distance (default: unlimited)") }
         if (currentUserFilters.distanceLimit != Int.MAX_VALUE) { // For setting what is displayed as text when dropdown is closed
             distanceDropdownMenuText = "${currentUserFilters.distanceLimit}km"
@@ -143,22 +142,15 @@ class UserFilterManager {
                             colors = ExposedDropdownMenuDefaults.textFieldColors(),
                         )
 
-                        ExposedDropdownMenu(
+                        DistanceOptionsMenu(
                             expanded = distanceSelect,
-                            onDismissRequest = { distanceSelect = false }
-                        ) {
-                            distanceOptions.forEach { selection ->
-                                DropdownMenuItem(
-                                    onClick = { // Records the chosen limit, changes the dropdown menu text (when closed), and closes menu
-                                        currentUserFilters.distanceLimit = selection
-                                        distanceDropdownMenuText = "${selection}km"
-                                        distanceSelect = false
-                                    },
-                                    text = { Text(text = "${selection}km") },
-                                    modifier = Modifier.testTag("DistanceOption${selection}")
-                                )
+                            onDismissRequest = { distanceSelect = false },
+                            onSelected = { selection ->
+                                currentUserFilters.distanceLimit = selection
+                                distanceDropdownMenuText = "${selection}km"
+                                distanceSelect = false
                             }
-                        }
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.size(20.dp))
@@ -180,7 +172,7 @@ class UserFilterManager {
                         Text(text = "Click to select dates you want to stay...")
                     }
                     if (dateSelect) {
-                        DatePickerDialog(
+                        AppDatePickerDialog(
                             onDismissRequest = { dateSelect = false },
                             confirmButton = {
                                 TextButton(
@@ -274,6 +266,25 @@ class UserFilterManager {
                     alertTriggered = false
                     guests.edit { replace(0, length, "10") }
                 })
+        }
+    }
+}
+
+/** Shows the available distance limits under the filter field. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ExposedDropdownMenuBoxScope.DistanceOptionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    onSelected: (Int) -> Unit
+) {
+    AppExposedDropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
+        for (distance in listOf(15, 30, 50, 100)) {
+            DropdownMenuItem(
+                text = { Text("${distance}km") },
+                onClick = { onSelected(distance) },
+                modifier = Modifier.testTag("DistanceOption$distance")
+            )
         }
     }
 }

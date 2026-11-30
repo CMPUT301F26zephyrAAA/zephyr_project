@@ -11,9 +11,20 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+
+//Hiral - [AI-18] OpenAI ChatGPT Implementing WF.01.02
+private val LocalAppTextDensity = staticCompositionLocalOf<Density?> { null }
+
+/** Restores the app text scale for dialogs and popups hosted in separate windows. */
+@Composable
+internal fun AppTextDensity(content: @Composable () -> Unit) {
+    val density = LocalAppTextDensity.current ?: LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides density, content = content)
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = GreenDark,
@@ -76,7 +87,13 @@ fun ZephyrCampsitesTheme(
         else -> LightColorScheme
     }
 
-    val density = LocalDensity.current
+    //Hiral - [AI-18] OpenAI ChatGPT Implementing WF.01.02
+    val systemDensity = LocalDensity.current
+    val textDensity = if (accessibilityMode) {
+        Density(systemDensity.density, systemDensity.fontScale * ACCESSIBLE_FONT_SCALE)
+    } else {
+        systemDensity
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography
@@ -94,12 +111,8 @@ fun ZephyrCampsitesTheme(
                 } else {
                     DefaultComponentSizes.minTouchTarget
                 },
-            LocalDensity provides
-                if (accessibilityMode) {
-                    Density(density.density, density.fontScale * ACCESSIBLE_FONT_SCALE)
-                } else {
-                    density
-                },
+            LocalDensity provides textDensity,
+            LocalAppTextDensity provides textDensity,
             content = content
         )
     }

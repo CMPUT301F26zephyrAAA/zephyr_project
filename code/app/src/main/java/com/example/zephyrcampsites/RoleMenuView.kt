@@ -9,12 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -108,10 +109,9 @@ internal fun RolePage(
                         Button(
                             onClick = action.onClick,
                             enabled = actionsEnabled,
-                            modifier = Modifier.size(
-                                width = if (isLandingPage) 200.dp else 240.dp,
-                                height = 60.dp
-                            ),
+                            modifier = Modifier
+                                .width(if (isLandingPage) 200.dp else 240.dp)
+                                .heightIn(min = 60.dp),
                             shape = shape,
                             colors = menuButtonColors
                         ) {
@@ -197,7 +197,7 @@ internal fun RoleMenuWithSwitcher(role: String,
             if (isAdmin) add(ADMIN to "Admin")
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showRoleSwitcher = false },
             title = { Text("Switch role") },
             text = {

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -35,7 +34,7 @@ fun CampsiteAvailabilityView(
     var selectingStart by remember { mutableStateOf(true) }
     val dateState = rememberDatePickerState(initialSelectedDateMillis = initialStartDate?.time)
 
-    DatePickerDialog(
+    AppDatePickerDialog(
         onDismissRequest = onBack,
         confirmButton = {
             TextButton(

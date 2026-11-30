@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
@@ -47,7 +46,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -355,7 +353,7 @@ class CampsiteDetailView {
         BackHandler(enabled = removing) {}
 
         if (showRemoveConfirmation && canRemoveCampsite && campsite != null) {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showRemoveConfirmation = false },
                 title = { Text("Remove campsite?") },
                 text = {
@@ -740,7 +738,7 @@ class CampsiteDetailView {
                                         Text("Decline Reservation")
                                     }
                                     if (showDeclineConfirmation) {
-                                        AlertDialog(
+                                        AppAlertDialog(
                                             onDismissRequest = {
                                                 if (!declining) showDeclineConfirmation = false
                                             },
@@ -809,7 +807,7 @@ class CampsiteDetailView {
                                 }
                             }
                             if (showLeaveConfirmation) {
-                                Dialog( //https://developer.android.com/develop/ui/compose/components/dialog
+                                AppDialog( //https://developer.android.com/develop/ui/compose/components/dialog
                                     onDismissRequest = {
                                         if (!leaving) showLeaveConfirmation = false
                                     }

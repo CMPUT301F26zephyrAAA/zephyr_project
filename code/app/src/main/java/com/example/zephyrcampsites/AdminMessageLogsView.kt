@@ -11,11 +11,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -127,7 +125,7 @@ internal fun MessageLogsScreen(accountId: String, onBack: () -> Unit) {
 
 @Composable
 private fun MessageLogDetails(log: AdminMessageLog, onDismiss: () -> Unit) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Message details") },
         text = {
@@ -158,7 +156,7 @@ private fun MessageLogFiltersDialog(
     var editingDate by remember { mutableStateOf<String?>(null) }
     val fromLabel = "From date"
     val throughLabel = "Through date"
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Filter messages") },
         text = {
@@ -196,7 +194,7 @@ private fun MessageLogFiltersDialog(
             editingDate = null
         }
 
-        DatePickerDialog(
+        AppDatePickerDialog(
             onDismissRequest = { editingDate = null },
             confirmButton = {
                 TextButton(

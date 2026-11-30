@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonDefaults.buttonColors
@@ -329,7 +328,7 @@ class CampsiteSummaryView : ViewObserver<CampsiteModel> {
      */
     @Composable
     private fun ErrorDialog(title : String, text: String, dismiss: () -> Unit) {
-        AlertDialog(
+        AppAlertDialog(
             icon = { Icon(Icons.Default.Error, contentDescription = "Error Icon") },
             title = { Text(text = title) },
             text = { Text(text = text) },

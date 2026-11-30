@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -109,7 +108,7 @@ internal fun JoinedLotteriesView(
         val campsites = lottery.participatingCampsiteIds().distinct().mapNotNull(campsiteForId)
             .filter { it.id.toIntOrNull() != null }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { selectedLotteryId = null },
             title = { Text("Select a campsite") },
             text = {

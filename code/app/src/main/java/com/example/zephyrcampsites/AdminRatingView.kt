@@ -145,7 +145,7 @@ internal fun AdminRatingsScreen(
     }
 
     selected?.let { rating ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { selected = null },
             title = { Text(if (removingReview) "Remove Review?" else "Remove Rating?") },
             text = {
