@@ -240,7 +240,7 @@ class RatingViewTest {
                             openDetail = { nav.navigate(CampsiteScreens.DetailView.createRoute(it)) },
                             searchHandler = { campsites.filter { item -> item.name.contains(it.searchString, ignoreCase = true) } },
                             filterPage = {},
-                            imageLoader = { "" },
+                            imageLoader = { _, loaded -> loaded(null) },
                             locationClient = locationClient,
                             onViewChanged = null
                         )

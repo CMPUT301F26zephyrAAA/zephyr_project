@@ -306,7 +306,10 @@ internal fun CampsitesNavigation(
                         searchHandler = { filters ->
                             campsiteController.search(filters).filter { it.ownerID !in hidden }
                         },
-                        imageLoader = { id -> campsiteController.imageGetter(id) },
+                        imageLoader = { path, loaded ->
+                            campsiteController.loadCampsiteImage(path, { loaded(it) }, { loaded(null) })
+                        },
+                        loadOccupied = campsiteModel::occupiedCampsites,
                         locationClient = locationClient,
                         showOwnerView = isOwnerView,
                         onViewChanged = null,

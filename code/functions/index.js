@@ -20,6 +20,7 @@ setGlobalOptions({maxInstances: 1});
 
 Object.assign(exports, require("./lotteryNotifications")(db));
 Object.assign(exports, require("./accountActions")(db));
+Object.assign(exports, require("./campsiteAvailability")(db));
 exports.manageAdminRoles = require("./adminRoles")(db);
 Object.assign(exports, require("./imageModeration")(db));
 Object.assign(exports, require("./adminMessageLogs")(db));

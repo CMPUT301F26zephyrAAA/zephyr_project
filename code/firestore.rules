@@ -85,7 +85,9 @@ service cloud.firestore {
       allow update: if request.resource.data.get('ownerID', '') == resource.data.get('ownerID', '') &&
         ((verifiedAccount(resource.data.get('ownerID', '')) &&
           ownerNotRevoked(resource.data.ownerID) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rating', 'averageRating'])) ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'rating', 'averageRating', 'maxOccupancy', 'bookingPeriodStart', 'bookingPeriodEnd'
+          ])) ||
           (notificationAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['imagePath', 'promoImagePaths', 'compressedImages'])));

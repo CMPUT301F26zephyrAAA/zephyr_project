@@ -4,6 +4,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.google.firebase.storage.storage
@@ -24,14 +25,14 @@ class FirebaseConnector(target: String, firestore: FirebaseFirestore = Firebase.
      * Initializes the snapshot listener required to update a local copy of the list/collection.
      *
      * @param localList List stored locally, ex. _campsites
-     * @param type Type of item stored in localList, passed in as class ex. Campsite::class.java
+     * @param decode Reads the document using its canonical Firestore ID.
      * @param waitForServerWhenEmpty Whether an empty cache must be confirmed by the server.
      * @param onError Method to respond when listener fails
      * @param onSuccess Method to respond when listener succeeds
      */
     fun <T> initializeListener(
         localList: MutableList<T>,
-        type: Class<T>,
+        decode: (DocumentSnapshot) -> T?,
         onError: (FirebaseFirestoreException?) -> Unit,
         onSuccess: () -> Unit,
         waitForServerWhenEmpty: Boolean = false
@@ -52,7 +53,12 @@ class FirebaseConnector(target: String, firestore: FirebaseFirestore = Firebase.
             localList.clear()
 
             snapshot?.documents?.forEach { document ->
-                val item = document.toObject(type)
+                val item = try {
+                    decode(document)
+                } catch (exception: RuntimeException) {
+                    android.util.Log.w("FirebaseConnector", "Skipping an unreadable record in ${db.id}.")
+                    null
+                }
                 if (item != null) {
                     localList.add(item)
                 }

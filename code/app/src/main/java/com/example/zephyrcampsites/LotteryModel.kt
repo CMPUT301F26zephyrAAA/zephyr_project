@@ -205,7 +205,7 @@ class LotteryModel(
     init {
         lotteryListener = connector.initializeListener(
             localList = lotteries,
-            type = Lottery::class.java,
+            decode = { doc -> doc.toObject(Lottery::class.java)?.also { it.id = doc.id } },
             waitForServerWhenEmpty = true,
             onError = { error ->
                 loadFailed = true

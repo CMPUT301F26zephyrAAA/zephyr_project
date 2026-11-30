@@ -11,7 +11,7 @@ import java.util.Date
  * @property pricePerNight Nightly price in Canadian dollars, or null if not supplied.
  * @property averageRating Stored average updated when an entrant submits or replaces a rating.
  */
-data class Campsite (override val id: String = "0") : DataHolder(id) {
+data class Campsite (override var id: String = "0") : DataHolder(id) {
     override var name: String = ""
     var location: String = ""
     var description: String = ""

@@ -44,17 +44,30 @@ class CampsiteSummaryViewTest {
                 summary.SummaryView(
                     onClick = null,
                     openDetail = { opened.add(it) },
-                    searchHandler = { listOf(
+                    searchHandler = { filter -> listOf(
                         Campsite("1").apply { name = "Pine Lake" },
                         Campsite("2").apply { name = "Willow Creek" }
-                    ) },
+                    ).filter { it.name.contains(filter.searchString, ignoreCase = true) } },
                     filterPage = {},
-                    imageLoader = { "" },
+                    imageLoader = { _, loaded -> loaded(null) },
                     locationClient = locationClient,
                     onViewChanged = null
                 )
             }
         }
+    }
+
+    @Test
+    fun searchUpdatesCountAndExplainsEmptyResults() {
+        composeTestRule.onNodeWithText("2 campsites found").assertExists()
+        val search = composeTestRule.onNodeWithTag("CampsiteSearch")
+        search.performTextInput("Pine")
+        composeTestRule.onNodeWithText("1 campsite found").assertExists()
+        composeTestRule.onNodeWithText("No ratings yet").assertExists()
+        search.performTextInput(" missing")
+        composeTestRule.onNodeWithText("0 campsites found.", substring = true).assertExists()
+        search.performTextClearance()
+        composeTestRule.onNodeWithText("2 campsites found").assertExists()
     }
 
     @Test

@@ -194,7 +194,7 @@ class CampsiteDetailsNavigationTest {
                             },
                             searchHandler = { listOf(campsite) },
                             filterPage = {},
-                            imageLoader = { "" },
+                            imageLoader = { _, loaded -> loaded(null) },
                             locationClient = locationClient,
                             onViewChanged = {},
                         )

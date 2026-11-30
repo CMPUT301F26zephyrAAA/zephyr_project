@@ -202,6 +202,26 @@ class CampsiteModel(
                     }
                 }
 
+                if (input.maxOccupancy.trim().toInt() != campsite.maxOccupancy ||
+                    startDate != campsite.bookingPeriodStart || endDate != campsite.bookingPeriodEnd
+                ) {
+                    // A trusted transaction checks existing stays when the owner changes availability.
+                    val request = mapOf(
+                        "id" to campsite.id, "name" to input.name.trim(), "location" to input.location.trim(),
+                        "description" to input.description.trim(), "rules" to input.rules.trim(),
+                        "tags" to updatedFields.getValue("tags"), "maxOccupancy" to updatedFields.getValue("maxOccupancy"),
+                        "pricePerNight" to updatedFields.getValue("pricePerNight"),
+                        "latitude" to geolocation.latitude, "longitude" to geolocation.longitude,
+                        "start" to startDate.time, "end" to endDate.time, "images" to newCompressedImages
+                    )
+                    FirebaseFunctions.getInstance(firestore.app).getHttpsCallable("saveCampsiteDetails")
+                        .call(request)
+                        .addOnSuccessListener { onSuccess() }
+                        .addOnFailureListener { onFailure(it.message ?: "Failed to update campsite.") }
+                    return@launch
+                }
+                // A concurrent availability edit must survive an unrelated name or photo change.
+                updatedFields.keys.removeAll(setOf("maxOccupancy", "bookingPeriodStart", "bookingPeriodEnd"))
                 val reference = connector.db.document(campsite.id)
 
                 firestore.runTransaction { transaction ->
@@ -216,7 +236,8 @@ class CampsiteModel(
                             ?.filterIsInstance<String>()
                             ?: emptyList()
 
-                    val updatedImages = currentImages + newCompressedImages
+                    val additions = newCompressedImages.distinct().filterNot { it in currentImages }
+                    val updatedImages = currentImages + additions
 
                     val totalImageBytes = updatedImages.sumOf {
                         it.toByteArray(Charsets.UTF_8).size
@@ -229,9 +250,9 @@ class CampsiteModel(
                     val fieldsToUpdate = updatedFields.toMutableMap()
 
                     // [AI-12] OpenAI, ChatGPT, Implement Uploaded Images Gallery
-                    if (newCompressedImages.isNotEmpty()) {
+                    if (additions.isNotEmpty()) {
                         fieldsToUpdate["compressedImages"] = updatedImages
-                        newCompressedImages.forEach { image ->
+                        additions.forEach { image ->
                             fieldsToUpdate["imageUploadDates.${imageDigest(image)}"] = FieldValue.serverTimestamp()
                         }
                     }
@@ -279,21 +300,6 @@ class CampsiteModel(
             .addOnFailureListener {
                 onFailure(it.message ?: "Failed to remove campsite.")
             }
-    }
-
-    /**
-     * Gets a campsite's image.
-     *
-     * @param path String of path of the image
-     */
-    fun getCampsiteImage(
-        path: String
-    ) : String {
-        var result = ""
-        connector.resourceGetter(path = path, result = { uri ->
-            result = uri
-        })
-        return result
     }
 
     fun removeCompressedImage(
@@ -356,6 +362,22 @@ class CampsiteModel(
         connector.resourceGetter(path = path, result = onResult, onError = onError)
     }
 
+    /** Retrieves only occupied campsite IDs for the requested stay, without exposing reservation details. */
+    internal suspend fun occupiedCampsites(start: Long, end: Long): Set<String> =
+        suspendCancellableCoroutine { continuation ->
+            FirebaseFunctions.getInstance(firestore.app).getHttpsCallable("listOccupiedCampsites")
+                .call(mapOf("start" to start, "end" to end))
+                .addOnSuccessListener { result ->
+                    val ids = result.data as? List<*>
+                    if (ids == null || ids.any { it !is String }) {
+                        continuation.resumeWithException(IllegalStateException("Invalid campsite availability."))
+                    } else {
+                        continuation.resume(ids.filterIsInstance<String>().toSet())
+                    }
+                }
+                .addOnFailureListener { continuation.resumeWithException(it) }
+        }
+
     // AI Citation [AI-21-Bhav]
     // OpenAI, Codex, 2026-11-29. Checks scanned campsite IDs against the server.
     // See Bhav's entry in the team AI Documentation Google Doc.
@@ -380,7 +402,7 @@ class CampsiteModel(
     init {
         campsiteListener = connector.initializeListener(
             localList = campsites,
-            type = Campsite::class.java,
+            decode = { doc -> doc.toObject(Campsite::class.java)?.also { it.id = doc.id } },
             onError = { thrownError ->
                 error = thrownError
                 isLoading = false
