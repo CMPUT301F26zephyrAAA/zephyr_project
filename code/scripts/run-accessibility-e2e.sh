@@ -22,6 +22,9 @@ sh ./gradlew -q :app:installDebug :app:installDebugAndroidTest
 for port in 8082 9099 5001 9199; do
   "$ADB" reverse "tcp:$port" "tcp:$port" > /dev/null
 done
+# The app must be in front for the UI test, so wake the screen and dismiss the lock screen.
+"$ADB" shell input keyevent KEYCODE_WAKEUP
+"$ADB" shell wm dismiss-keyguard
 
 # Runs one phase as a separate `am instrument` process and stops unless it passed.
 run_phase() {
@@ -39,4 +42,7 @@ run_phase first firstLaunchIsOffAndAnEntrantTurnsItOn
 # Closes the app, then reopens it in a new process with the same app data.
 "$ADB" shell am force-stop "$APP"
 run_phase later laterLaunchKeepsItOnForAnOwnerWhoTurnsItOff
+# The same installation, now given the administrator claim, in another new process.
+"$ADB" shell am force-stop "$APP"
+run_phase admin administratorUsesSettingsAndKeepsTheChoiceAcrossRoles
 echo "All accessibility phases passed."

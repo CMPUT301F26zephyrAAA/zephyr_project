@@ -19,11 +19,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
+import java.net.HttpURLConnection
+import java.net.URI
+import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,18 +77,95 @@ class AccessibilityModeEndToEndTest {
         state().assertTextEquals("Off")
     }
 
+    // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings test. See the AI Documentation.
+    @Test
+    fun administratorUsesSettingsAndKeepsTheChoiceAcrossRoles() {
+        startPhase("admin") { grantAdminClaim() }
+
+        // An administrator reaches Settings from their own profile.
+        openSettings("Admin")
+        toggle().assertIsOff()
+        toggle().performClick()
+        state().assertTextEquals("On")
+        toggle().performClick()
+        state().assertTextEquals("Off")
+        toggle().performClick()
+        state().assertTextEquals("On")
+
+        // Switching to Entrant keeps the administrator's choice.
+        switchRoleFromSettings("Entrant")
+        openSettingsFromMenu()
+        toggle().assertIsOn()
+        state().assertTextEquals("On")
+
+        // A change made as Entrant is what the administrator sees after switching back.
+        toggle().performClick()
+        state().assertTextEquals("Off")
+        switchRoleFromSettings("Admin")
+        openSettingsFromMenu()
+        toggle().assertIsOff()
+        state().assertTextEquals("Off")
+    }
+
+    /**
+     * Gives this installation's saved sign-in the administrator claim, as an operator does.
+     * The app reads the claim from a fresh ID token when it starts.
+     */
+    private fun grantAdminClaim() {
+        val user = checkNotNull(FirebaseAuth.getInstance().currentUser) {
+            "Run the first phase before the admin phase."
+        }
+        val projectId = checkNotNull(FirebaseApp.getInstance().options.projectId)
+        val connection = URI(
+            "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/$projectId/" +
+                "accounts:update"
+        ).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+            val body = JSONObject()
+                .put("localId", user.uid)
+                .put("customAttributes", JSONObject().put("admin", true).toString())
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            assertEquals(200, connection.responseCode)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Leaves Settings and Profile, then switches to another role from the role menu.
+     *
+     * @param role Role to switch to.
+     */
+    private fun switchRoleFromSettings(role: String) {
+        // Uses the screens' own BACK buttons, as a user would.
+        composeTestRule.onNodeWithText("BACK").performClick()
+        waitForText("Account and App Settings")
+        composeTestRule.onNodeWithText("BACK").performClick()
+        waitForText("Switch Role")
+        // With larger text the administrator menu scrolls, so bring the button into view.
+        composeTestRule.onNodeWithText("Switch Role").performScrollTo().performClick()
+        waitForText("Switch role")
+        composeTestRule.onNodeWithText(role).performClick()
+        waitForText("My Profile")
+    }
+
     /**
      * Runs only the requested phase, after pointing every Firebase service at the emulators.
      *
      * @param phase Phase the script asked this process to run.
      */
-    private fun startPhase(phase: String) {
+    private fun startPhase(phase: String, beforeLaunch: () -> Unit = {}) {
         assumeTrue(InstrumentationRegistry.getArguments().getString(PHASE_ARGUMENT) == phase)
         // useEmulator fails if a service was already used, so the live project is never reached.
         FirebaseAuth.getInstance().useEmulator("127.0.0.1", 9099)
         FirebaseFirestore.getInstance().useEmulator("127.0.0.1", 8082)
         FirebaseFunctions.getInstance().useEmulator("127.0.0.1", 5001)
         FirebaseStorage.getInstance().useEmulator("127.0.0.1", 9199)
+        beforeLaunch()
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
@@ -93,10 +175,16 @@ class AccessibilityModeEndToEndTest {
      * @param role Role to choose on the first screen.
      */
     private fun openSettings(role: String) {
-        // Owner appears once the profile has loaded, so both choices are ready to tap.
+        // Owner appears once the profile has loaded, and Admin once the admin claim is read.
         waitForText("Entrant")
         waitForText("Owner")
+        waitForText(role)
         composeTestRule.onNodeWithText(role).performClick()
+        openSettingsFromMenu()
+    }
+
+    /** Opens Settings from the current role's menu. */
+    private fun openSettingsFromMenu() {
         waitForText("My Profile")
         composeTestRule.onNodeWithText("My Profile").performClick()
         waitForText("Account and App Settings")
