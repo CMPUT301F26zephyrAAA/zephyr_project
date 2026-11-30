@@ -15,11 +15,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,32 +36,53 @@ import kotlinx.coroutines.withContext
  */
 class PermissionHandlers {
     /**
-     * Handler/launcher to handle asking for location permission.
+     * Requests a current fix after precise or approximate location access is granted.
      *
      * @param locationClient Location Provider Client to utilize to ask for location
-     * @param locationSet Lambda to call when a location is determined (Done this way as Kotlin is pass by value)
-     * @return Type ManagedActivityResultLauncher, not meant to be used directly but instead to call .launch on, which then would check for location permission and call locationSet.
+     * @param filters Active browse filters, also checked when permission or location returns.
+     * @param onDenied Called when the user declines both permissions.
+     * @param locationSet Receives the fix, or null if the provider cannot supply one.
      */
     @SuppressLint("MissingPermission")
     @Composable
-    fun locationHandler (
+    fun locationHandler(
         locationClient: FusedLocationProviderClient,
+        filters: UserFilter,
+        onDenied: () -> Unit,
         locationSet: (Location?) -> Unit
     ) : ManagedActivityResultLauncher<Array<String>, Map<String, @JvmSuppressWildcards Boolean>> {
-        return rememberLauncherForActivityResult( // Launcher to request location permissions
+        // AI Citation [AI-27-Bhav]. Cancel outdated fixes on reset, retry or navigation.
+        // See Bhav's entry in the team AI Documentation.
+        var request by remember { mutableStateOf<CancellationTokenSource?>(null) }
+        if (filters.hasDistanceLimit) {
+            DisposableEffect(filters) {
+                onDispose { request?.cancel() }
+            }
+        }
+        return rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) { isGranted ->
             val fineLocationCheck = isGranted[Manifest.permission.ACCESS_FINE_LOCATION]
             val coarseLocationCheck = isGranted[Manifest.permission.ACCESS_COARSE_LOCATION]
-            if (fineLocationCheck == true || coarseLocationCheck == true) {
-                locationClient.lastLocation.addOnSuccessListener { location ->
-                    if (location != null) {
-                        locationSet(location)
-                    } else {
-                        locationClient.lastLocation.addOnSuccessListener { location -> locationSet(location) }
+            if (filters.hasDistanceLimit) {
+                request?.cancel()
+                if (fineLocationCheck == true || coarseLocationCheck == true) {
+                    val current = CancellationTokenSource()
+                    request = current
+                    try {
+                        locationClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, current.token)
+                            .addOnCompleteListener { task ->
+                                if (!current.token.isCancellationRequested && filters.hasDistanceLimit) {
+                                    locationSet(if (task.isSuccessful) task.result else null)
+                                }
+                            }
+                    } catch (_: SecurityException) {
+                        onDenied()
                     }
+                } else {
+                    onDenied()
                 }
-            } // If no permission, location stays null
+            }
         }
     }
 

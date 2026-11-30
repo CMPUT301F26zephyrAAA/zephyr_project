@@ -4,8 +4,6 @@
 // Renders and updates the entrant campsite filters.
 package com.example.zephyrcampsites
 
-import android.Manifest
-import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
-import com.google.android.gms.location.FusedLocationProviderClient
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -62,43 +59,38 @@ class UserFilterManager {
     /**
      * Displays the settings page for filters to search campsites.
      * @OptIn is used for the dropdown menu for location (as it seems to be a new thing?)
-     * @SuppressLint is used for shushing IDE about missing permissions, checks are implemented already
      *
-     * @param locationClient Location provider client, used to get device location. Has to be instantiated inside MainActivity's onCreate method, therefore it is passed in.
+     * @param onDistanceSelected Requests location when the user chooses a radius.
      * @param modifier Bounds the scrollable filter panel within the results screen.
      * @param clearFilter Method to respond when filter is cleared
      * @param onError Displays a validation error and its dismissal action.
      * @param currentUserFilters Filter values retained when returning from details.
      */
     @OptIn(ExperimentalMaterial3Api::class)
-    @SuppressLint("MissingPermission")
     @Composable
     fun FilterSetter(
-        locationClient: FusedLocationProviderClient,
+        onDistanceSelected: (Int) -> Unit,
         clearFilter: () -> Unit,
         onError: @Composable ((String, String, () -> Unit) -> Unit),
         currentUserFilters: UserFilter,
         modifier: Modifier = Modifier
     ) {
-        // Helpers for permissions and timezone converts
-        val permissionLauncher = PermissionHandlers().locationHandler(locationClient, { location -> currentUserFilters.deviceLocation = location })
         val helpers = LocalConverter()
 
         // Acquires current filters from currentUserFilters
         val guests: TextFieldState = rememberTextFieldState(initialText = currentUserFilters.guests?.toString().orEmpty())
 
         // Configurations for filter options
-        var distanceDropdownMenuText by remember { mutableStateOf("Select distance (default: unlimited)") }
-        if (currentUserFilters.distanceLimit != Int.MAX_VALUE) { // For setting what is displayed as text when dropdown is closed
-            distanceDropdownMenuText = "${currentUserFilters.distanceLimit}km"
+        // AI Citation [AI-27-Bhav]. Show the saved radius when the filter panel reopens. See the team AI Documentation.
+        val distanceDropdownMenuText = if (currentUserFilters.hasDistanceLimit) {
+            "${currentUserFilters.distanceLimit}km"
+        } else {
+            "Select distance (default: unlimited)"
         }
 
         // Flags to track current states
         var dateSelect by remember { mutableStateOf(false) } // Flag to track if user is selecting date
         var distanceSelect by remember { mutableStateOf(false) } // Flag to track if user is selecting distance
-        if (distanceSelect) { // If user is selecting distance, check for permission and request if needed
-            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-        }
         var datesTriggered by remember { mutableStateOf(false) } // Flag to track if user has selected date at least once during this time opening the filters page
         var alertTriggered by remember { mutableStateOf(false) } // Flag to track if an alert is being triggered (for invalid input)
 
@@ -149,8 +141,7 @@ class UserFilterManager {
                             expanded = distanceSelect,
                             onDismissRequest = { distanceSelect = false },
                             onSelected = { selection ->
-                                currentUserFilters.distanceLimit = selection
-                                distanceDropdownMenuText = "${selection}km"
+                                onDistanceSelected(selection)
                                 distanceSelect = false
                             }
                         )
@@ -256,7 +247,6 @@ class UserFilterManager {
                             currentUserFilters.endDate = null
                             guests.edit { replace(0, length, "1") }
                             datesTriggered = false
-                            distanceDropdownMenuText = "Select distance (default: unlimited)"
                             currentUserFilters.reset()
                             dateSelected = false
                             clearFilter()

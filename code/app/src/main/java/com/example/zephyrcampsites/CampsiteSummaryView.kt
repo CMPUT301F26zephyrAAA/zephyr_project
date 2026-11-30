@@ -1,6 +1,7 @@
 // Displays the entrant campsite list and its filters.
 package com.example.zephyrcampsites
 
+import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -94,6 +95,23 @@ class CampsiteSummaryView {
 
 
     ) {
+        // AI Citation [AI-27-Bhav]. Keep the result handler alive when the filter panel closes.
+        // See Bhav's entry in the team AI Documentation.
+        var locationMessage by remember {
+            mutableStateOf("Select a distance again to get your location.")
+        }
+        val permissionLauncher = PermissionHandlers().locationHandler(
+            locationClient, currentUserFilters,
+            onDenied = {
+                locationMessage = "Location permission is needed. Allow it in Settings and select a distance again."
+            },
+            locationSet = { location ->
+                currentUserFilters.deviceLocation = location
+                if (location == null) {
+                    locationMessage = "Location unavailable. Turn on device location and select a distance again."
+                }
+            }
+        )
         val searchString : TextFieldState = rememberTextFieldState(initialText = currentUserFilters.searchString) // Creates text field state based on existing search query
 
         var filterOpen by remember {mutableStateOf(false)} // For tracking if the filter dialog is open
@@ -142,7 +160,15 @@ class CampsiteSummaryView {
             }
             if (filterOpen) {
                 userFilterManager.FilterSetter(
-                    locationClient = locationClient,
+                    onDistanceSelected = { radiusKm ->
+                        currentUserFilters.distanceLimit = radiusKm
+                        currentUserFilters.deviceLocation = null
+                        locationMessage = "Getting your location…"
+                        permissionLauncher.launch(arrayOf(
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ))
+                    },
                     modifier = Modifier.weight(1f, fill = false),
                     clearFilter = {
                         searchString.clearText()
@@ -190,6 +216,7 @@ class CampsiteSummaryView {
             Text(
                 text = when {
                     results == null -> "Unable to load campsites."
+                    currentUserFilters.hasDistanceLimit && currentUserFilters.deviceLocation == null -> locationMessage
                     lookupFailed -> "Unable to check availability."
                     checkBookings && occupied == null -> "Checking availability…"
                     displayList.isEmpty() -> "0 campsites found. Try adjusting your search or filters."

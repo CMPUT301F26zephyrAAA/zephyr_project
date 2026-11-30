@@ -218,14 +218,10 @@ class CampsiteController(val model: CampsiteModel) {
                 } else {
                     bookDateCheck(startDate, endDate, campsiteDate)
                 }
-            val campsiteLocConvert = Location("manual").apply {
-                latitude = campsite.geolocation.latitude
-                longitude = campsite.geolocation.longitude
-            }
             if (
                 (campsite.name.contains(searchString, ignoreCase = true) ||
                     campsite.location.contains(searchString, ignoreCase = true)) &&
-                locationCheck(campsiteLocConvert, deviceLocation, distanceLimit) &&
+                locationCheck(campsite.geolocation, deviceLocation, distanceLimit) &&
                 matchDate &&
                 (guests == null || campsite.maxOccupancy >= guests)
             ) {
@@ -251,19 +247,27 @@ class CampsiteController(val model: CampsiteModel) {
     }
 
     /**
-     * Private helper function to check if campsite location is within limit radius of user location.
-     * Will return true if either user location or limit is null.
+     * Includes sites at or inside the selected radius. A finite radius requires both locations.
      *
      * @param campsite Location of target campsite
      * @param user Location of user searching
-     * @param limit Limit distance radius
+     * @param limitKm Radius in kilometres, or null or Int.MAX_VALUE for unlimited.
      * @return Type boolean of if campsite is within limit radius
      */
-    private fun locationCheck( campsite: Location, user: Location?, limit: Int?) : Boolean {
-        if (user == null || limit == null) {
+    private fun locationCheck(campsite: GeoPoint, user: Location?, limitKm: Int?): Boolean {
+        if (limitKm == null || limitKm == Int.MAX_VALUE) {
             return true
         }
-        return (campsite.distanceTo(user) < limit)
+        if (user == null || (campsite.latitude == 0.0 && campsite.longitude == 0.0)) {
+            return false
+        }
+        val site = Location("campsite").apply {
+            latitude = campsite.latitude
+            longitude = campsite.longitude
+        }
+        // AI Citation [AI-27-Bhav]. Android reports metres and the picker uses kilometres.
+        // See Bhav's entry in the team AI Documentation.
+        return user.distanceTo(site) <= limitKm * 1000.0
     }
 
     /**
