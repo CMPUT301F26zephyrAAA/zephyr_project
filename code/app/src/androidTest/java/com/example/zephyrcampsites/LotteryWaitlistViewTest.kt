@@ -1,6 +1,7 @@
 // Exercises the owner waitlist UI with a controllable live-data source.
 package com.example.zephyrcampsites
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -58,6 +59,22 @@ class LotteryWaitlistViewTest {
     }
 
     @Test
+    fun winnerBadgeUsesThePaletteAndRestoresItsOriginalColors() {
+        val source = FakeWaitlistSource(listOf(entrant("Alex Winner", "WINNER", 0)))
+        compose.assertRenderedAccessibilityColors(
+            component = compose.onNodeWithText("Winner"),
+            defaultColors = { listOf(Color(0xFFDDEEE0), Color.Black) },
+            accessibleColors = { listOf(it.primaryContainer, it.onPrimaryContainer) }
+        ) {
+            OwnerLotteryWaitlistScreen(
+                lottery = lottery(drawCompleted = true),
+                onBack = {},
+                model = source
+            )
+        }
+    }
+
+    @Test
     fun showsEmptyStateAndRetriesAfterCallableFailure() {
         val source = FakeWaitlistSource()
         compose.setContent {
@@ -111,7 +128,9 @@ class LotteryWaitlistViewTest {
         this.backupPosition = backupPosition
     }
 
-    private inner class FakeWaitlistSource : LotteryWaitlistSource {
+    private inner class FakeWaitlistSource(
+        private val initialEntrants: List<WaitingUser>? = null
+    ) : LotteryWaitlistSource {
         private var onSuccess: ((List<WaitingUser>) -> Unit)? = null
         private var onError: ((String) -> Unit)? = null
         var observationCount = 0
@@ -125,6 +144,7 @@ class LotteryWaitlistViewTest {
             observationCount++
             this.onSuccess = onSuccess
             this.onError = onError
+            initialEntrants?.let(onSuccess)
             return object : ListenerRegistration {
                 override fun remove() = Unit
             }

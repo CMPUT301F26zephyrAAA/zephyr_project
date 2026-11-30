@@ -347,7 +347,7 @@ class MyCampsitesView {
      * @param campsite The campsite whose booking period is evaluated.
      */
     @Composable
-    private fun AvailabilityStatus(campsite: Campsite) {
+    internal fun AvailabilityStatus(campsite: Campsite) {
         val currentDate = Date()
 
         val isAvailable =
