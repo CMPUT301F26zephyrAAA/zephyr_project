@@ -46,7 +46,7 @@ class ReservationOfferDeclineUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+    // AI Citation [AI-22-Bhav]. See the team AI Documentation.
     private val projectId = "demo-zephyr-booking"
     private val fixtures = mutableListOf<String>()
     private var session: FirebaseApp? = null

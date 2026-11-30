@@ -57,9 +57,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// AI Citation [AI-49] (Bhav Saluja)
+// AI Citation [AI-11-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 27, 2026. Verified both app entry points against one confirmed booking.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Requires ownerChatEmulator=true and adb reverse for ports 8082, 9099, and 5001. */
 @RunWith(AndroidJUnit4::class)
 class OwnerReservationChatNavigationTest {
@@ -181,8 +181,8 @@ class OwnerReservationChatNavigationTest {
         }
     }
 
-    // AI Citation [AI-55] (Bhav Saluja). Verifies both statuses through owner navigation.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies both statuses through owner navigation.
+    // See the team AI Documentation.
     @Test
     fun ownerCanViewAcknowledgedAndLegacyReservationStatuses() {
         val app = emulatorApp()
@@ -218,25 +218,25 @@ class OwnerReservationChatNavigationTest {
         }
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Exercises the My Trips cancellation route.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     @Test
     fun entrantCancelsThroughMyTripsAndReturnsToPastReservations() {
         cancelThroughMyTrips(notificationsEnabled = true, bookingTimeZone = "America/Edmonton")
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies opt-out and legacy stay dates.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun entrantCancelsLegacyBookingWithNotificationsDisabled() {
         cancelThroughMyTrips(notificationsEnabled = false, bookingTimeZone = null)
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Exercises a cancellation with Android permission denied.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun deniedAndroidPermissionStillAllowsCancellationAndCsvExport() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cancellationPermissionDenied") == "true")
@@ -248,9 +248,9 @@ class OwnerReservationChatNavigationTest {
         )
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Verifies a lost response and failed read followed by reconnect.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /** Run with the cancellation response proxy in code/scripts and cancellationReconnect=true. */
     @Test
     fun reconnectShowsOneReceiptAfterTheCancellationResponseAndReadFail() {
@@ -262,9 +262,9 @@ class OwnerReservationChatNavigationTest {
         )
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Covers manual retry and an original request that finishes late.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /** Run with the cancellation response proxy in drop-first mode and cancellationRetry=true. */
     @Test
     fun reconnectAllowsManualRetryWhenTheOriginalCancellationNeverCommits() {
@@ -544,7 +544,7 @@ class OwnerReservationChatNavigationTest {
     }
 
     // AI Citation [AI-23-Bhav]. Wait for the signed-in conversation before typing.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     private fun sendMessage(message: String) {
         val composer = hasText("Type a message") and isEnabled()
         compose.waitUntil(conditionDescription = "signed-in chat ready for input", timeoutMillis = 30_000) {

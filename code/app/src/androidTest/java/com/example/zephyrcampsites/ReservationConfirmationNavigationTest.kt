@@ -1,6 +1,6 @@
 // Books real stays against the local Firebase emulators and verifies both confirmation entry points.
-// AI Citation [AI-54]
-// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]
+// OpenAI, Codex, US 01.05.01, 2026-11-28. See Bhav's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import android.Manifest
@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -47,8 +48,8 @@ class ReservationConfirmationNavigationTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    // AI Citation [AI-54]. Opens an already loaded notice after a real cancellation.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav]. Opens an already loaded notice after a real cancellation.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun showsSavedConfirmationWithAndWithoutNotifications() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -77,7 +78,7 @@ class ReservationConfirmationNavigationTest {
             val user = checkNotNull(await(auth.signInAnonymously()).user)
             val entrant = Account("auth_${user.uid}", notificationsEnabled = enabled)
             val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
-                name = if (enabled) { "Whispering Pines" } else { "Spruce Point" }
+                name = if (enabled) { "Whispering Pines $id" } else { "Spruce Point $id" }
                 location = "Jasper, Alberta"
                 ownerID = entrant.id
                 maxOccupancy = 4
@@ -130,10 +131,17 @@ class ReservationConfirmationNavigationTest {
                 }
                 scenario.use {
                     if (!enabled) {
-                        waitForText("Entrant")
-                        compose.onNodeWithText("Entrant").performClick()
+                        // AI Citation [AI-25-Bhav]. Wait for the signed-in entrant role to be ready.
+                        // See Bhav's entry in the team AI Documentation.
+                        val entrantRole = hasText("Entrant") and isEnabled()
+                        compose.waitUntil(conditionDescription = "entrant role enabled", timeoutMillis = 20_000) {
+                            compose.onAllNodes(entrantRole).fetchSemanticsNodes().isNotEmpty()
+                        }
+                        compose.onNode(entrantRole).performClick()
                         waitForText("Browse Campsites")
                         compose.onNodeWithText("Browse Campsites").performClick()
+                        waitForTag("CampsiteSearch")
+                        compose.onNodeWithTag("CampsiteSearch").performTextReplacement(campsite.name)
                         val row = "CampsiteRow${campsite.id}"
                         waitForTag(row)
                         compose.onNodeWithTag(row).performClick()

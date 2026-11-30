@@ -1,5 +1,5 @@
 // Covers blank, oversized, and recipient-free messages in the owner notification composer.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 validation tests, 2026-11-27. See the Bhav Saluja entry in README.md.
 package com.example.zephyrcampsites
 

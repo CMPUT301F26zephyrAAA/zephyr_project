@@ -1,5 +1,5 @@
 // Exercises entrant search against the production controller and a local campsite list.
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.runtime.mutableStateListOf

@@ -1,6 +1,6 @@
 // Checks the Android push tap and reservation calendar against local Firebase.
-// AI Citation [AI-53]
-// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation Google Doc.
+// AI Citation [AI-15-Bhav]
+// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import android.Manifest
@@ -168,8 +168,8 @@ class LotteryWinPushNavigationTest {
                 compose.waitUntil(5_000) { manager.activeNotifications.any { it.tag == secondPushTag } }
                 assertTrue(manager.activeNotifications.none { it.tag == pushTag })
 
-                // AI Citation [AI-55] (Bhav Saluja). Books through campsite details.
-                // See the team AI Documentation Google Doc.
+                // AI Citation [AI-17-Bhav] (Bhav Saluja). Books through campsite details.
+                // See the team AI Documentation.
                 compose.onNodeWithText("View Available Dates").performScrollTo().performClick()
                 assertCalendar()
                 compose.onNodeWithTag("ReservationDate_${checkIn.timeInMillis}").performScrollTo().performClick()

@@ -1,7 +1,7 @@
 // Renders the owner's sent notification history and per-recipient delivery status.
-// AI Citation [AI-40]
+// AI Citation [AI-02-Bhav]
 // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the Compose history and detail screens.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -95,9 +95,9 @@ internal fun SentLotteryNotificationDetailsScreen(
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         SentNotificationMessage(details.notification)
                     }
-                    // AI Citation [AI-41]
+                    // AI Citation [AI-03-Bhav]
                     // OpenAI, Codex, US 02.10.02, 2026-11-27. Added failure and preference statuses.
-                    // See Bhav's entry in the team's AI Documentation Google Doc.
+                    // See Bhav's entry in the team's AI Documentation.
                     details.notification.failureReason?.let { NotificationStatus(it, isError = true) }
                     Text(
                         "Recipients",

@@ -16,9 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01, 2026-11-29. Gives both booking calendars visible status cues.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /**
  * Identifies a date by a visible symbol and a readable label.
  *

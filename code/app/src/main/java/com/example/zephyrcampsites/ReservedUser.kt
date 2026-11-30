@@ -50,9 +50,9 @@ data class ReservedUser(
     val bookedCampsiteName: String? = null
 ) : DataHolder(id)
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Identifies saved entrant cancellations.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Returns the saved cancellation time when this entrant cancelled their own reservation. */
 internal fun ReservedUser.entrantCancellationTime(entrantId: String): Date? {
     return cancelledAt?.takeIf {
@@ -61,9 +61,9 @@ internal fun ReservedUser.entrantCancellationTime(entrantId: String): Date? {
     }
 }
 
-// AI Citation [AI-56] (Bhav Saluja).
+// AI Citation [AI-18-Bhav] (Bhav Saluja).
 // OpenAI, Codex, US 01.07.01, 2026-11-29. Maps entrant cancellation and rejection states.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 /** Returns whether the record represents a cancelled or rejected stay. */
 internal fun ReservedUser.isClosed(): Boolean {
     return cancelled || rejectedByOwner || status == "cancelled" || status == "rejected"

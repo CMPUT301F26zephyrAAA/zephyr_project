@@ -153,9 +153,9 @@ fun MyTripsNavigation(
         notifyCancellation(receipt)
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Resolves pending cancellations and enables safe retries.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     LaunchedEffect(
         serverSnapshotVersion, pendingCancellationVersions, cancellationReceipt,
         cancellationInProgress, showCancelDialog, selectedReservationId
@@ -287,9 +287,9 @@ fun MyTripsNavigation(
         )
 
         if (showCancelDialog) {
-            // AI Citation [AI-56] (Bhav Saluja).
+            // AI Citation [AI-18-Bhav] (Bhav Saluja).
             // OpenAI, Codex, US 01.07.01, 2026-11-29. Wires the confirmation to Firebase.
-            // See the team AI Documentation Google Doc.
+            // See the team AI Documentation.
             CancelReservationDialog(
                 policy = selected.cancellationPolicyText(campsite),
                 canCancel = canCancel,

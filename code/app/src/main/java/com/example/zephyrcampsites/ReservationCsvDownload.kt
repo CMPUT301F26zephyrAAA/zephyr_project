@@ -46,9 +46,9 @@ internal fun ReservationCsvDownload(
     )
 }
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Reuses the document picker for cancellation receipts.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Saves a receipt as a CSV at the location chosen in Android's document picker. */
 @Composable
 internal fun ReservationCsvDownload(

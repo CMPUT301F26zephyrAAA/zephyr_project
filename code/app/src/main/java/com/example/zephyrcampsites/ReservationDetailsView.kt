@@ -68,9 +68,9 @@ fun ReservationDetailsView(
     currentTime: Date = Date(),
     cancellationPending: Boolean = false
 ) {
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps saved dates and prices in My Trips.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     val receipt = ReservationReceipt(reservation, campsite)
     val startDate = receipt.confirmationCheckIn.ifEmpty { "N/A" }
     val endDate = receipt.confirmationCheckout.ifEmpty { "N/A" }
@@ -173,9 +173,9 @@ fun ReservationDetailsView(
                     )
                 )
 
-                // AI Citation [AI-56] (Bhav Saluja).
+                // AI Citation [AI-18-Bhav] (Bhav Saluja).
                 // OpenAI, Codex, US 01.07.01, 2026-11-29. Shows the booked policy and refund state.
-                // See the team AI Documentation Google Doc.
+                // See the team AI Documentation.
                 if (reservation.isOwnerRejected(campsite?.ownerID)) {
                     Text("Refund status: ${reservation.displayRefundStatus()}", fontSize = 15.sp)
                 }
@@ -190,9 +190,9 @@ fun ReservationDetailsView(
                 if (reservation.canDownloadReceipt()) {
                     ReservationCsvDownload(receipt)
                 }
-                // AI Citation [AI-57]
+                // AI Citation [AI-19-Bhav]
                 // OpenAI, Codex, US 01.07.02, 2026-11-29. Reopens a saved cancellation export.
-                // See Bhav's entry in the team's AI Documentation Google Doc.
+                // See Bhav's entry in the team's AI Documentation.
                 if (isPast) {
                     CancellationReceipt.fromSavedCancellation(reservation, campsite)?.let { cancellation ->
                         ReservationCsvDownload(

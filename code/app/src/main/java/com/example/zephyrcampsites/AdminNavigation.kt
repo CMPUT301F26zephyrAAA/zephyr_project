@@ -1,6 +1,6 @@
 // AI Citation [AI-21-Bhav]
 // OpenAI, Codex, 2026-11-29. Extracts the admin graph while reusing the role guard.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 // Registers administrator routes and screens with the shared role guard.
 package com.example.zephyrcampsites
 
@@ -218,9 +218,9 @@ internal fun NavGraphBuilder.adminNavigation(
 
         composable(GeneralScreen.MessageLogs.route) {
             adminContent {
-                // AI Citation [AI-52] (Bhav Saluja)
+                // AI Citation [AI-14-Bhav] (Bhav Saluja)
                 // OpenAI, Codex, November 28, 2026. Connected the verified admin route.
-                // See Bhav's entry in the team's AI Documentation Google Doc.
+                // See Bhav's entry in the team's AI Documentation.
                 account?.let { MessageLogsScreen(it.id, onBack) }
             }
         }

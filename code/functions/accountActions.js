@@ -1,6 +1,6 @@
 // Verified profile access, lottery declines, and campsite feedback.
-// AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, 2026-11-27.
-// See the team AI Documentation Google Doc.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, 2026-11-27.
+// See the team AI Documentation.
 // Hiral - [AI-11] OpenAI, ChatGPT, Add admin review removal.
 // Hiral - [AI-10] OpenAI ChatGPT Add admin owner removal flow
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
@@ -277,7 +277,7 @@ module.exports = (db) => {
   const removeRegisteredCampsite = authenticated(async (data, auth) => {
     const campsiteId = id(data.campsiteId);
     await db.runTransaction(async (transaction) => {
-      // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+      // AI Citation [AI-22-Bhav]. See the team AI Documentation.
       if (!await hasAdminAccess(db, auth, transaction)) {
         throw new HttpsError("permission-denied",
             "Administrator access required.");
@@ -296,7 +296,7 @@ module.exports = (db) => {
           .map((lottery) => [lottery.id, lottery]));
       const now = Date.now();
       const recipients = new Set([site.get("ownerID")]);
-      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation.
       for (const booking of bookings.docs) {
         const status = reservationStatus(
             booking.get("status"), booking.get("cancelled"),
@@ -409,12 +409,12 @@ module.exports = (db) => {
     };
   });
 
-  // AI Citation [AI-43] (Bhav Saluja)
+  // AI Citation [AI-05-Bhav] (Bhav Saluja)
   // OpenAI, Codex, November 27, 2026. Added a campsite scope for owner chat.
-  // See the team AI Documentation Google Doc.
-  // AI Citation [AI-49] (Bhav Saluja)
+  // See the team AI Documentation.
+  // AI Citation [AI-11-Bhav] (Bhav Saluja)
   // OpenAI, Codex, November 27, 2026. Included chat IDs in the owner list.
-  // See Bhav's entry in the team's AI Documentation Google Doc.
+  // See Bhav's entry in the team's AI Documentation.
   /** Lists only bookings for campsites currently owned by the caller. */
   const listOwnerReservations = authenticated(async (data, auth) => {
     const accountId = "auth_" + auth.uid;
@@ -489,8 +489,9 @@ module.exports = (db) => {
                   ) {
                     return [];
                   }
-                  // AI Citation [AI-55] (Bhav Saluja). Covers profile deletion.
-                  // See the team AI Documentation Google Doc.
+                  // AI Citation [AI-17-Bhav] (Bhav Saluja).
+                  // Covers profile deletion.
+                  // See the team AI Documentation.
                   // Deleting a profile removes accountId and keeps the receipt.
                   const entrantId = booking.get("accountId");
                   const acknowledgment = booking.get("rulesAcknowledgment");
@@ -553,9 +554,9 @@ module.exports = (db) => {
     );
   });
 
-  // AI Citation [AI-56] (Bhav Saluja).
+  // AI Citation [AI-18-Bhav] (Bhav Saluja).
   // OpenAI, Codex, US 01.07.01, 2026-11-29. Shares the availability refresh.
-  // See the team AI Documentation Google Doc.
+  // See the team AI Documentation.
   /**
    * Finds the legacy and shared lotteries that display this campsite's dates.
    * @param {Object} transaction Active Firestore transaction.
@@ -576,9 +577,9 @@ module.exports = (db) => {
     return [...refs.values()];
   }
 
-  // AI Citation [AI-56] (Bhav Saluja).
+  // AI Citation [AI-18-Bhav] (Bhav Saluja).
   // OpenAI, Codex, US 01.07.01, 2026-11-29. Verifies and saves cancellation.
-  // See the team AI Documentation Google Doc.
+  // See the team AI Documentation.
   /**
    * Cancels the caller's upcoming reservation and refreshes availability in
    * the same transaction. A repeat returns the timestamp of the first save.
@@ -648,7 +649,7 @@ module.exports = (db) => {
       }
       // AI Citation [AI-21-Bhav]
       // OpenAI, Codex, 2026-11-29. Logs each entrant cancellation once.
-      // See Bhav's entry in the team AI Documentation Google Doc.
+      // See Bhav's entry in the team AI Documentation.
       const enabled = notificationsEnabled(account);
       const log = db.collection("reservationNotificationLogs")
           .doc("reservation-cancelled-" + reservationId);
@@ -753,9 +754,9 @@ module.exports = (db) => {
           transaction, campsiteId,
       );
       const writeTime = FieldValue.serverTimestamp();
-      // AI Citation [AI-56] (Bhav Saluja).
+      // AI Citation [AI-18-Bhav] (Bhav Saluja).
       // OpenAI, Codex, 2026-11-29. Records owner rejection and refund status.
-      // See the team AI Documentation Google Doc.
+      // See the team AI Documentation.
       transaction.update(booking.ref, {
         cancelled: true,
         status: newStatus,
@@ -1157,7 +1158,7 @@ module.exports = (db) => {
       }
       const profile = await transaction.get(accounts.doc(accountId));
       if (!profile.exists) return null;
-      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation.
       // Keep the cleanup path until Storage has removed the retired JPEG.
       const pending = profile.get("pendingImageDeletion");
       if (pending) {
@@ -1242,9 +1243,9 @@ module.exports = (db) => {
         transaction.update(booking.ref, fields);
       }
       const imagePath = profile.get("imagePath");
-      // AI Citation [AI-53]
+      // AI Citation [AI-15-Bhav]
       // OpenAI, Codex, US 01.03.01, 2026-11-28. Removes the push token.
-      // See the team AI Documentation Google Doc.
+      // See the team AI Documentation.
       transaction.delete(db.collection("lotteryPushTokens").doc(accountId));
       transaction.delete(profile.ref);
       return typeof imagePath === "string" ? imagePath : null;

@@ -33,12 +33,12 @@ import org.junit.runner.RunWith
  * Tests two-way chat and participant isolation with the chat rules in a local emulator.
  * Requires chatFirestoreEmulator=true and adb reverse for Firestore (8082) and Auth (9099).
  */
-// AI Citation [AI-43] (Bhav Saluja)
+// AI Citation [AI-05-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 27, 2026. Verified chat with Auth profiles and canonical bookings.
-// See the team AI Documentation Google Doc.
-// AI Citation [AI-49] (Bhav Saluja)
+// See the team AI Documentation.
+// AI Citation [AI-11-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Tested message routing requirements and older history reads.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 @RunWith(AndroidJUnit4::class)
 class ReservationChatModelTest {
     private val apps = mutableListOf<FirebaseApp>()

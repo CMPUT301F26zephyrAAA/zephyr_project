@@ -1,5 +1,5 @@
 // Access for the profile and campsite image paths used by the Android app.
-// AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, 2026-11-27. See the team AI Documentation Google Doc.
+// AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, 2026-11-27. See the team AI Documentation.
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
@@ -23,7 +23,7 @@ service firebase.storage {
       allow write: if admin() || activeOwner();
     }
 
-    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
     match /profile_images/{accountId}/{file} {
       allow get, delete: if owns(accountId) || admin();
       allow create, update: if (owns(accountId) || admin()) &&

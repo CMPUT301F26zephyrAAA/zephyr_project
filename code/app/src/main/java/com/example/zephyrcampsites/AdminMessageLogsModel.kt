@@ -43,9 +43,9 @@ internal data class AdminMessageLogPage(
     val nextCursor: Map<*, *>?
 )
 
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Implemented the admin log data model and callable client.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /**
  * Loads verified owner messages from Firebase without caching them on the device.
  *

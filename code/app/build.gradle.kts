@@ -37,6 +37,13 @@ android {
 }
 
 dependencies {
+    // AI Citation [AI-25-Bhav]. OpenAI Codex helped trace the release lint failure
+    // and select this Fragment constraint. See Bhav's entry in the team AI Documentation.
+    constraints {
+        implementation("androidx.fragment:fragment:1.8.9") {
+            because("The app's Activity Result APIs require Fragment 1.3.0 or newer")
+        }
+    }
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.foundation.layout)

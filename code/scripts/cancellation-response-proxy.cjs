@@ -1,7 +1,7 @@
 // Simulates a lost cancellation response or request against the local Firebase emulator.
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Simulates the lost response in the Android reconnect test.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 //
 // Usage: node code/scripts/cancellation-response-proxy.cjs [listen port] [Functions port] [drop-first]
 // Point the device's Functions reverse mapping at the proxy: adb reverse tcp:5001 tcp:5002

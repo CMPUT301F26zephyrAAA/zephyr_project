@@ -588,8 +588,8 @@ class LotteryView (
                         Text("VIEW WAITLIST")
                     }
 
-                    // AI Citation [AI-39]
-                    // OpenAI, Codex, US 02.10.01 notify action, 2026-11-27. See the team AI Documentation Google Doc.
+                    // AI Citation [AI-01-Bhav]
+                    // OpenAI, Codex, US 02.10.01 notify action, 2026-11-27. See the team AI Documentation.
                     Button(
                         onClick = { onNotifyClick?.invoke() },
                         enabled = onNotifyClick != null,
@@ -753,7 +753,7 @@ internal fun LotteryEditForm(
 
     // AI Citation [AI-21-Bhav]
     // OpenAI, Codex, 2026-11-29. Keeps capacity increases available during registration.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     val canEditCapacity = canEditSettings || (
         registrationStarted && !lotteryFinished && !lottery.drawCompleted &&
             lottery.drawStatus == "PENDING" && lottery.waitlistCapacity != null
@@ -959,7 +959,7 @@ internal fun LotteryEditForm(
                 Text(campsite.name.ifBlank { campsite.id })
             }
         }
-        // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+        // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
         if (lotteryFinished) {
             Text("Lottery has already finished. Cannot edit details.")
         } else if (!canEditSettings && canEditCapacity) {

@@ -22,7 +22,7 @@ class CampsiteQrScannerTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation.
     @Test
     fun generatedPromotionalCodeDecodesToTheOriginalCampsiteId() {
         val id = 123456

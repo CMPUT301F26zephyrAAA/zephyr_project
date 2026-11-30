@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.example.zephyrcampsites.ui.theme.accessibilityColor
 import com.example.zephyrcampsites.ui.theme.whiteLabelActionColor
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Implements the entrant's cancellation confirmation page.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Shows the saved cancellation details with actions from the entrant storyboard. */
 @Composable
 internal fun CancellationConfirmationView(

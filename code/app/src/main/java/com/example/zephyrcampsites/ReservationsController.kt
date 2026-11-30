@@ -136,9 +136,9 @@ class ReservationsController(
         onError: (Exception) -> Unit
     ): ListenerRegistration? = model.observeEntrantReservations(accountId, onSuccess, onError)
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Validates cancellation and returns the saved booking.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     /** Requests cancellation of the entrant's upcoming reservation. */
     internal fun cancelEntrantReservation(
         reservation: ReservedUser,
@@ -171,9 +171,9 @@ class ReservationsController(
         )
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Recovers a committed cancellation with a lost response.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /** Verifies transport and response failures without repeating the cancellation write. */
     private fun reconcileCancellation(
         reservationId: String,
@@ -380,9 +380,9 @@ class ReservationsController(
         )
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Sorts reservation history by the actual end time.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     /**
      * Filters completed, cancelled, and rejected reservations for Past Reservations.
      * @param reservations Reservations to filter.
@@ -415,9 +415,9 @@ class ReservationsController(
     }
 }
 
-// AI Citation [AI-56] (Bhav Saluja).
+// AI Citation [AI-18-Bhav] (Bhav Saluja).
 // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps the action within the check-in cutoff.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 /** Checks whether a valid, upcoming reservation can offer entrant cancellation. */
 internal fun canCancelReservation(reservation: ReservedUser, currentTime: Date): Boolean {
     val start = reservation.bookedPeriodStart ?: return false

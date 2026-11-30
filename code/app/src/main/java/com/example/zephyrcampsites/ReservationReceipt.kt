@@ -93,8 +93,8 @@ internal class ReservationReceipt(
             ?.let { String.format(Locale.ROOT, "%.2f", it) }.orEmpty()
 }
 
-// AI Citation [AI-54]. Uses the saved details for export and device notifications.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]. Uses the saved details for export and device notifications.
+// See Bhav's entry in the team AI Documentation.
 /** Builds the export and device notification from the saved confirmation. */
 internal fun ReservationConfirmation.toReceipt(campsite: Campsite?): ReservationReceipt {
     return ReservationReceipt(
@@ -121,9 +121,9 @@ internal fun ReservedUser.canDownloadReceipt(): Boolean {
         bookedPeriodStart.before(bookedPeriodEnd)
 }
 
-// AI Citation [AI-57]
+// AI Citation [AI-19-Bhav]
 // OpenAI, Codex, US 01.07.02, 2026-11-29. Shares CSV filename and field handling between receipts.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /** Builds a filename from the receipt type and a sanitized reservation ID. */
 internal fun reservationCsvFilename(prefix: String, id: String): String {
     return "$prefix-${id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)}.csv"

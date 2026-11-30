@@ -98,9 +98,9 @@ class AccessibilityModeTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "On"))
     }
 
-    // AI Citation [AI-58]
+    // AI Citation [AI-20-Bhav]
     // OpenAI, Codex, 2026-11-29. Checks the actual palette and Back button bounds in both system themes.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     @Test
     fun turningItOnRestylesImmediatelyAndTurningItOffRestoresTheDefaults() {
         val seen = mutableListOf<ThemeSeen>()

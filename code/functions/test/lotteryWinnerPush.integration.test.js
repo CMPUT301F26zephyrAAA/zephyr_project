@@ -1,7 +1,7 @@
 // Tests token registration and winner delivery against local Firestore.
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, US 01.03.01, 2026-11-28.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 // Hiral - [AI-14] OpenAI ChatGPT Implementing Notification Logs
 const {test, after} = require("node:test");
 const assert = require("node:assert/strict");
@@ -171,9 +171,9 @@ test("sends only to opted-in winners and retries only unfinished deliveries",
       assert.equal((await result.get()).get("pushSentTo"), undefined);
     });
 
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, 2026-11-28. Tests late tokens and failed receipt commits.
-// See the US 01.03.01 entry in the team AI Documentation Google Doc.
+// See the US 01.03.01 entry in the team AI Documentation.
 /**
  * Saves the draw and one opted-in winner without a registered device.
  * @param {Object} doc Fixture document factory.
@@ -237,9 +237,9 @@ test("token registration delivers only still-valid pending wins", async (t) => {
   assert.deepEqual((await tokenRef.get()).get("pendingWins"), []);
 });
 
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, 2026-11-28. Covers booking before token registration.
-// See the US 01.03.01 entry in the team AI Documentation Google Doc.
+// See the US 01.03.01 entry in the team AI Documentation.
 test("late registration skips offers already used by the winner", async (t) => {
   const doc = fixtureDocs(t);
   const profile = doc("accounts", "auth_booked");
@@ -279,8 +279,9 @@ test("late registration skips offers already used by the winner", async (t) => {
   });
   const {confirmLotteryBooking, listLotteryBookingAvailability} =
     sharedLotteryHandlers(db);
-  // AI Citation [AI-55] (Bhav Saluja). Accepts the site policy before booking.
-  // See the team AI Documentation Google Doc.
+  // AI Citation [AI-17-Bhav] (Bhav Saluja).
+  // Accepts the site policy before booking.
+  // See the team AI Documentation.
   const booking = {lotteryId: booked.lottery.id, campsiteId: booked.site.id};
   const {rules} = await listLotteryBookingAvailability({auth, data: booking});
   const {reservationId} = await confirmLotteryBooking({
@@ -354,9 +355,9 @@ test("FCM retry after a failed receipt commit keeps its delivery identity",
       assert.deepEqual((await token.get()).get("pendingWins"), []);
     });
 
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, 2026-11-28. Tests both promotion paths and trigger replays.
-// See the US 01.03.01 entry in the team AI Documentation Google Doc.
+// See the US 01.03.01 entry in the team AI Documentation.
 for (const [action, lateToken, expiryHours] of [
   ["declineLotteryOffer", false, 72],
   ["deleteProfile", true, 1],

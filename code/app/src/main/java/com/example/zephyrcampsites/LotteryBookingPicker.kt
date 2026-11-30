@@ -63,7 +63,6 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val AVAILABILITY_REFRESH_INTERVAL_MS = 10_000L
-private const val MILLIS_PER_DAY = 86_400_000L
 private val BOOKED_DATE_COLOR = Color(0xFFEA4040)
 private val SELECTED_DATE_COLOR = Color(0xFFF18A00)
 
@@ -109,32 +108,17 @@ internal object LotteryBookingPickerController {
         }.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
     }
 
-    // AI Citation [AI-54]. Uses the same local day boundary as Firebase.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav]. Uses the same local day boundary as Firebase.
+    // See Bhav's entry in the team AI Documentation.
     fun dayStartMillis(month: ReservationBookingMonth, dayOfMonth: Int, timeZone: TimeZone): Long {
         val wallMidnight = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(month.year, month.monthIndex, dayOfMonth, 0, 0, 0)
         }.timeInMillis
 
-        // Offsets on either side of the date bracket a midnight transition.
-        val before = wallMidnight - timeZone.getOffset(wallMidnight - MILLIS_PER_DAY)
-        val after = wallMidnight - timeZone.getOffset(wallMidnight + MILLIS_PER_DAY)
-        var first = minOf(before, after)
-        var last = maxOf(before, after)
-        if (first + timeZone.getOffset(first) >= wallMidnight) {
-            return first // Prefer the earlier instant when midnight repeats.
-        }
-        // When midnight is skipped, find the instant the local date begins.
-        while (first < last) {
-            val middle = first + (last - first) / 2
-            if (middle + timeZone.getOffset(middle) >= wallMidnight) {
-                last = middle
-            } else {
-                first = middle + 1
-            }
-        }
-        return first
+        // AI Citation [AI-24-Bhav]. Shared date conversion with campsite filters.
+        // See Bhav's entry in the team AI Documentation.
+        return localTimeForUtcFields(wallMidnight, timeZone)
     }
 
     fun dayStartMillis(timeMillis: Long, timeZone: TimeZone): Long =
@@ -264,9 +248,9 @@ internal object LotteryBookingPickerController {
     }
 }
 
-// AI Citation [AI-54]
+// AI Citation [AI-16-Bhav]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Passes the saved confirmation from the picker.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /** Opens the full-screen reservation-date flow from a winning entrant's campsite. */
 @Composable
 internal fun LotteryBookingPicker(
@@ -318,9 +302,9 @@ internal fun LotteryBookingPicker(
     }
 }
 
-// AI Citation [AI-53]
+// AI Citation [AI-15-Bhav]
 // OpenAI, Codex, US 01.03.01, 2026-11-28. Reuses the calendar from a push tap.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 /** Renders the winner's calendar and refreshes date availability from Firebase. */
 @Composable
 internal fun ReservationDateSelectionDialog(
@@ -344,8 +328,8 @@ internal fun ReservationDateSelectionDialog(
     var confirmationError by remember(lottery.id, campsite.id) { mutableStateOf<String?>(null) }
     var availabilityRequest by remember(lottery.id, campsite.id) { mutableIntStateOf(0) }
 
-    // AI Citation [AI-55] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Blocks confirmation until a refresh succeeds.
+    // See the team AI Documentation.
     fun refreshAvailability() {
         val request = ++availabilityRequest
         loading = true
@@ -502,9 +486,9 @@ internal fun ReservationDateSelectionDialog(
     }
 }
 
-// AI Citation [AI-54] [AI-55] (Bhav Saluja).
+// AI Citation [AI-16-Bhav] [AI-17-Bhav] (Bhav Saluja).
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Requires the current policy and a valid guest count.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /** Renders the calendar, guest count, and policy to acknowledge. */
 @Composable
 internal fun ReservationDateSelectionContent(
@@ -754,9 +738,9 @@ private fun ReservationCalendar(
                             dayStart > checkInMillis && dayStart < checkoutMillis)
                     val status = when {
                         isSelected -> CalendarDateStatus.SELECTED
-                        // AI Citation [AI-58]
+                        // AI Citation [AI-20-Bhav]
                         // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Uses current-step availability.
-                        // See Bhav's entry in the team AI Documentation Google Doc.
+                        // See Bhav's entry in the team AI Documentation.
                         isSelectable -> CalendarDateStatus.AVAILABLE
                         isBooked -> CalendarDateStatus.BOOKED
                         else -> CalendarDateStatus.UNAVAILABLE

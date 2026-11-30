@@ -21,9 +21,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Tested date filters, load failures, retry, and response ordering.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @LooperMode(LooperMode.Mode.PAUSED)

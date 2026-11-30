@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.zephyrcampsites.ui.theme.accessibilityColor
 
-// AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation.
 /** Keeps each filter label intact at large font scales and scrolls when their combined widths overflow. */
 @Composable
 internal fun AdminFilterTabs(

@@ -1,6 +1,6 @@
 // AI Citation [AI-21-Bhav]
 // OpenAI, Codex, 2026-11-29. Shares capacity checks across lottery saves.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 // Validates capacity for the current lottery writer and legacy callables.
 const {HttpsError} = require("firebase-functions/v2/https");
 

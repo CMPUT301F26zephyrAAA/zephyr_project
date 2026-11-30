@@ -186,8 +186,8 @@ class LotteryWinChoiceTest {
         val checkout = bookingStart + DAY
         selectDay(checkIn)
         selectDay(checkout)
-        // AI Citation [AI-54] [AI-55]. Confirms the rules for the selected campsite.
-        // See Bhav's entry in the team AI Documentation Google Doc.
+        // AI Citation [AI-16-Bhav] [AI-17-Bhav]. Confirms the rules for the selected campsite.
+        // See Bhav's entry in the team AI Documentation.
         val confirm = composeTestRule.onNodeWithTag("ConfirmReservation")
         confirm.assertIsNotEnabled()
         composeTestRule.onNodeWithText(policies[1]).performScrollTo().assertIsDisplayed()

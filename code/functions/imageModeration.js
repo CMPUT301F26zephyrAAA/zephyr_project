@@ -60,7 +60,7 @@ function selection(record, {type, digest, compressed}) {
     if (matches(record[field])) {
       value = record[field];
       fields[field] = "";
-      // AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+      // AI Citation [AI-22-Bhav]. See the team AI Documentation.
       if (compressed || !record.compressedImage) {
         fields.imageUploadedAt = FieldValue.delete();
       }

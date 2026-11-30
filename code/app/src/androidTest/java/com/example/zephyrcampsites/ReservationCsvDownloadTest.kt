@@ -84,9 +84,9 @@ class ReservationCsvDownloadTest {
         compose.onNodeWithTag("downloadReservationCsv").assertIsEnabled()
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks the receipt screen and its CSV action.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     @Test
     fun cancellationConfirmationOffersTheCancellationCsvAndReturnsWithDone() {
         val receipt = requireNotNull(

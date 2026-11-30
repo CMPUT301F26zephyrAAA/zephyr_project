@@ -1,9 +1,9 @@
 package com.example.zephyrcampsites
 
 // Exercises the owner form and checks the published pin and compressed photos in local Firestore.
-// AI Citation [AI-51]
+// AI Citation [AI-13-Bhav]
 // OpenAI, Codex, November 27, 2026. Generated the registration regression test.
-// See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team's AI Documentation.
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -115,8 +115,8 @@ class CampsitePublishTest {
         enter("Max Occupancy:", "4")
         enter("Price / Night:", "25")
         enter("Tags:", "Lakeside, Shaded")
-        // AI Citation [AI-55] (Bhav Saluja). Verifies rules survive the publish flow.
-        // See the team AI Documentation Google Doc.
+        // AI Citation [AI-17-Bhav] (Bhav Saluja). Verifies rules survive the publish flow.
+        // See the team AI Documentation.
         enter(RULES_FIELD, "Quiet hours start at 10 pm.")
         click("NEXT")
 
@@ -181,8 +181,8 @@ class CampsitePublishTest {
         }
     }
 
-    // AI Citation [AI-55] (Bhav Saluja). Exercises an owner editing legacy policy text.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Exercises an owner editing legacy policy text.
+    // See the team AI Documentation.
     @Test
     fun ownerCanReplacePublishedRulesInTheEditForm() {
         assumeTrue(

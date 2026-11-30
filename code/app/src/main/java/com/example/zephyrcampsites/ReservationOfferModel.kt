@@ -14,9 +14,9 @@ import java.util.TimeZone
 private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 private const val MAX_FIRESTORE_MILLIS = 253_402_300_799_999L
 
-// AI Citation [AI-54]
+// AI Citation [AI-16-Bhav]
 // OpenAI, Codex, US 01.05.01, 2026-11-28. Decodes the saved confirmation.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /**
  * Details returned by Firebase after a reservation is saved.
  *
@@ -94,8 +94,8 @@ data class BookedReservationPeriod(
     val endMillis: Long
 )
 
-// AI Citation [AI-55] (Bhav Saluja). Binds the displayed rules to the booking request.
-// See the team AI Documentation Google Doc.
+// AI Citation [AI-17-Bhav] (Bhav Saluja). Binds the displayed rules to the booking request.
+// See the team AI Documentation.
 // Hiral - [AI-013] OpenAI ChatGPT Implementing Entrant lottery list viewing, Available dates, Reserve notifications and Reservations CSV Downloadable
 /**
  * Policy returned for the selected campsite.
@@ -231,9 +231,9 @@ class ReservationOfferModel(
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-    // AI Citation [AI-54] [AI-55] (Bhav Saluja).
+    // AI Citation [AI-16-Bhav] [AI-17-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.05.01, 2026-11-28. Returns the saved reservation details.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     /**
      * Confirms the winner's chosen stay and saves the acknowledgment with it.
      *

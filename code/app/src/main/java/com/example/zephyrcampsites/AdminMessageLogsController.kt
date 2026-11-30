@@ -53,9 +53,9 @@ internal fun localDayBoundary(
     }.timeInMillis
 }
 
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Coordinated combined filters, pagination, and read failures.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /**
  * Applies filters and manages the loaded pages for one visit to Message Logs.
  *

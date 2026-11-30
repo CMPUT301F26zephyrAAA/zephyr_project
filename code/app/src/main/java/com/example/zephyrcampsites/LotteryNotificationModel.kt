@@ -1,7 +1,7 @@
 // Connects lottery notification screens to Firebase Auth and the notification callables.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27. Generated the Firebase client model.
-// See Bhav Saluja's entry in the team AI Documentation Google Doc.
+// See Bhav Saluja's entry in the team AI Documentation.
 package com.example.zephyrcampsites
 
 import com.google.android.gms.tasks.Task
@@ -26,9 +26,9 @@ internal data class ReceivedLotteryNotification(
     val confirmation: ReservationConfirmation? = null
 )
 
-// AI Citation [AI-40]
+// AI Citation [AI-02-Bhav]
 // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated the sent-history data types and callable mapping.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 /**
  * A message saved in the owner's notification history.
  * @property id Firestore notification ID.
@@ -186,9 +186,9 @@ internal class LotteryNotificationModel(
     }
 
     /** Decodes the common fields from the history and detail endpoints. */
-    // AI Citation [AI-41]
+    // AI Citation [AI-03-Bhav]
     // OpenAI, Codex, US 02.10.02, 2026-11-27. Added failure decoding for the history screen.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     private fun decodeSent(entry: Map<*, *>): SentLotteryNotification {
         return SentLotteryNotification(
             id = entry["id"] as String,

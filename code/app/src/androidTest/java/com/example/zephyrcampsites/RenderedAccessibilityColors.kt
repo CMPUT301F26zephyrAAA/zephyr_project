@@ -19,9 +19,9 @@ import com.example.zephyrcampsites.ui.theme.ZephyrCampsitesTheme
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
 
-// AI Citation [AI-58]
+// AI Citation [AI-20-Bhav]
 // OpenAI, Codex, US WF.01.01 follow-up, 2026-11-29. Checks pixels from real Compose controls.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// See Bhav's entry in the team AI Documentation.
 /**
  * Verifies each expected colour in the component's captured pixels before, during, and after
  * Accessibility Mode. Both system palettes are selected explicitly in the fixture.

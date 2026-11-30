@@ -1,7 +1,7 @@
 // Verifies the admin message log against local Auth, Firestore, and Functions.
-// AI Citation [AI-52] (Bhav Saluja)
+// AI Citation [AI-14-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 28, 2026. Tested access and historical logs.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {after, before, test} = require("node:test");

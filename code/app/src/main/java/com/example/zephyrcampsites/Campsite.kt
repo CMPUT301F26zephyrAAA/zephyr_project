@@ -32,8 +32,8 @@ data class Campsite (override var id: String = "0") : DataHolder(id) {
     var rules: String = "" //holds up the Rules & Cancellation policy for registering a campsite
     var toggle: Boolean = true // Legacy field kept for older clients.
 
-    // AI Citation [AI-55] (Bhav Saluja). Includes older policies when displaying or editing rules.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Includes older policies when displaying or editing rules.
+    // See the team AI Documentation.
     /**
      * Combines current and legacy policy text in display order.
      * @return The owner's published rules and policies, or an empty string.

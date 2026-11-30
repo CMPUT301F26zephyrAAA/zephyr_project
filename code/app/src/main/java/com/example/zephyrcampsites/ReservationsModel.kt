@@ -100,11 +100,11 @@ internal data class OwnerReservationRejectionResult(
 class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.firestore) {
     private val reservations = firestore.collection("reservation")
 
-    // AI Citation [AI-39] (Bhav Saluja). OpenAI, Codex, owner reservations and server-time cancellation.
-    // AI Citation [AI-43] (Bhav Saluja)
+    // AI Citation [AI-01-Bhav] (Bhav Saluja). OpenAI, Codex, owner reservations and server-time cancellation.
+    // AI Citation [AI-05-Bhav] (Bhav Saluja)
     // OpenAI, Codex, November 27, 2026. Added owner-scoped reservation loading for chat.
-    // AI Citation [AI-55] (Bhav Saluja). Reads the acknowledgment status for owners.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-17-Bhav] (Bhav Saluja). Reads the acknowledgment status for owners.
+    // See the team AI Documentation.
     /**
      * Loads owned bookings and the server time used by the owner screen.
      * @param onSuccess Receives the bookings and current server time.
@@ -177,9 +177,9 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener(onError)
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Submits cancellations and reads the saved time.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     /**
      * Cancels the signed-in entrant's reservation through Firebase.
      * @param reservationId Reservation document ID.
@@ -205,9 +205,9 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             .addOnFailureListener(onError)
     }
 
-    // AI Citation [AI-57]
+    // AI Citation [AI-19-Bhav]
     // OpenAI, Codex, US 01.07.02, 2026-11-29. Checks the server after an uncertain response.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /**
      * Reads the specific reservation and confirms a committed cancellation by the entrant.
      * @param reservationId Reservation document ID that was submitted for cancellation.
@@ -332,9 +332,9 @@ class ReservationsModel(private val firestore: FirebaseFirestore = Firebase.fire
             }
     }
 
-    // AI Citation [AI-56] (Bhav Saluja).
+    // AI Citation [AI-18-Bhav] (Bhav Saluja).
     // OpenAI, Codex, US 01.07.01, 2026-11-29. Keeps My Trips current after owner rejection.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     /**
      * Observes the entrant's reservations using server-confirmed snapshots.
      * @param accountId Current entrant's Firebase Auth profile ID.

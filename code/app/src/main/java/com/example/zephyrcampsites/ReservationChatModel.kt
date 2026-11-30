@@ -40,9 +40,9 @@ internal data class ReservationChatSession(
     val recipientAccountId: String
 )
 
-// AI Citation [AI-43] (Bhav Saluja)
+// AI Citation [AI-05-Bhav] (Bhav Saluja)
 // OpenAI, Codex, November 27, 2026. Reused the app's Firebase Auth identity for chat.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 /**
  * Reads and writes messages scoped to a saved reservation and its verified participants.
  * @param firestore Database that holds the conversations.
@@ -226,9 +226,9 @@ internal class ReservationChatModel(
     private fun receipt(session: ReservationChatSession): DocumentReference =
         session.document.collection("readReceipts").document(session.userAccountId)
 
-    // AI Citation [AI-49] (Bhav Saluja)
+    // AI Citation [AI-11-Bhav] (Bhav Saluja)
     // OpenAI, Codex, November 27, 2026. Saved explicit recipient and reservation IDs.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     /**
      * Saves a message with both participant IDs, the reservation ID, and a server timestamp.
      * @param session Open reservation conversation.

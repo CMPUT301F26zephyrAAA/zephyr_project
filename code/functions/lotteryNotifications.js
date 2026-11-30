@@ -1,5 +1,5 @@
 // Lottery notification callables for verified accounts and campsite owners.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 waitlist notifications, 2026-11-27.
 // Generated the delivery and authorization code.
 // See the team's AI documentation.
@@ -246,9 +246,9 @@ function lotteryNotifications(db) {
       );
     }
 
-    // AI Citation [AI-41]
+    // AI Citation [AI-03-Bhav]
     // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated failed-send history.
-    // See Bhav's entry in the team's AI Documentation Google Doc.
+    // See Bhav's entry in the team's AI Documentation.
     const selectedIds = new Set(selected);
     const selectionKey = createHash("sha256")
         .update(JSON.stringify([...selectedIds].sort())).digest("hex");
@@ -308,9 +308,9 @@ function lotteryNotifications(db) {
         message,
         allEntrants: data.allEntrants,
         intendedRecipientIds: intended.map((profile) => profile.id),
-        // AI Citation [AI-42]
+        // AI Citation [AI-04-Bhav]
         // OpenAI, Codex, US 02.10.02, 2026-11-27. Saved names at send time.
-        // See Bhav's entry in the team's AI Documentation Google Doc.
+        // See Bhav's entry in the team's AI Documentation.
         recipientNames: Object.fromEntries(intended.map((profile) => [
           profile.id, recipientDisplayName(profile) || "Unnamed entrant",
         ])),
@@ -352,9 +352,9 @@ function lotteryNotifications(db) {
           if (!notificationsEnabled(account)) {
             return [];
           }
-          // AI Citation [AI-54]
+          // AI Citation [AI-16-Bhav]
           // OpenAI, Codex, US 01.05.01, 2026-11-28. Refreshes a tapped receipt.
-          // See Bhav's entry in the team AI Documentation Google Doc.
+          // See Bhav's entry in the team AI Documentation.
           const notificationId = request.data.notificationId;
           let received;
           if (notificationId === undefined) {
@@ -408,9 +408,9 @@ function lotteryNotifications(db) {
     ),
   );
 
-  // AI Citation [AI-40]
+  // AI Citation [AI-02-Bhav]
   // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated history reads.
-  // See Bhav's entry in the team's AI Documentation Google Doc.
+  // See Bhav's entry in the team's AI Documentation.
   const listSentLotteryNotifications = onCall((request) =>
     db.runTransaction(async (transaction) => {
       const owner = await verifyHistoryOwner(request, transaction);
@@ -442,9 +442,9 @@ function lotteryNotifications(db) {
 
       const intended = notification.get("intendedRecipientIds");
       const delivered = new Set(notification.get("deliveredRecipientIds"));
-      // AI Citation [AI-42]
+      // AI Citation [AI-04-Bhav]
       // OpenAI, Codex, US 02.10.02, 2026-11-27. Kept legacy name lookup.
-      // See Bhav's entry in the team's AI Documentation Google Doc.
+      // See Bhav's entry in the team's AI Documentation.
       const names = new Map(
           Object.entries(notification.get("recipientNames") || {}).filter(
               ([, value]) => typeof value === "string" && value.trim(),

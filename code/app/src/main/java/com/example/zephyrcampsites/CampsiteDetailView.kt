@@ -392,9 +392,9 @@ class CampsiteDetailView {
         var drawStatusError by remember(lottery?.id, accountId) { mutableStateOf("") }
         var checkingReservations by remember(lottery?.id, accountId) { mutableStateOf(true) }
         var hasExistingReservation by remember(lottery?.id, accountId) { mutableStateOf(false) }
-        // AI Citation [AI-54]
+        // AI Citation [AI-16-Bhav]
         // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from campsite details.
-        // See Bhav's entry in the team AI Documentation Google Doc.
+        // See Bhav's entry in the team AI Documentation.
         var justConfirmed by rememberSaveable(lottery?.id, accountId) { mutableStateOf(false) }
         var confirmation by rememberSaveable(campsite?.id, accountId) {
             mutableStateOf<ReservationConfirmation?>(null)

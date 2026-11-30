@@ -1,7 +1,7 @@
 // Verifies notification callables and client access on local Firebase.
-// AI Citation [AI-39]
+// AI Citation [AI-01-Bhav]
 // OpenAI, Codex, US 02.10.01 integration tests, 2026-11-27.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 const assert = require("node:assert/strict");
 const {createHash, randomUUID} = require("node:crypto");
 const {before, test} = require("node:test");
@@ -765,9 +765,9 @@ test("owner rejection uses callable; entrants cancel", async () => {
       ).result.reservations.map((row) => row.id),
       [other.id],
   );
-  // AI Citation [AI-43] (Bhav Saluja)
+  // AI Citation [AI-05-Bhav] (Bhav Saluja)
   // OpenAI, Codex, November 27, 2026. Verified owner chat's campsite scope.
-  // See the team AI Documentation Google Doc.
+  // See the team AI Documentation.
   const scopedList = (
     await call("listOwnerReservations", owner, {campsiteId})
   ).result.reservations;
@@ -882,9 +882,9 @@ test("owner rejection uses callable; entrants cancel", async () => {
   assert.ok((await sharedLottery.get()).get("availabilityUpdatedAt"));
 });
 
-// AI Citation [AI-56] (Bhav Saluja).
+// AI Citation [AI-18-Bhav] (Bhav Saluja).
 // OpenAI, Codex, US 01.07.01, 2026-11-29. Tests cancellation and rebooking.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 test("entrant cancellation releases only its dates and stays in history",
     async () => {
       const {owner, reviewer, winner} = accounts;
@@ -1289,7 +1289,7 @@ test("verified admin can moderate managed campsite images", async () => {
   );
 });
 
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 test("profile uploads enforce size, type and ownership on create and update",
     async () => {
       const {allowed, outsider, admin} = accounts;
@@ -1666,9 +1666,9 @@ test("everyone uses current membership and honors opt-outs", async () => {
   }
 });
 
-// AI Citation [AI-40]
+// AI Citation [AI-02-Bhav]
 // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated history emulator tests.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 test("sent history returns only the owner's records in newest-first order",
     async () => {
       const {owner, allowed, optedOut, outsider, admin} = accounts;
@@ -1743,9 +1743,9 @@ test("sent history returns only the owner's records in newest-first order",
           .status, 403);
     });
 
-// AI Citation [AI-41]
+// AI Citation [AI-03-Bhav]
 // OpenAI, Codex, US 02.10.02, 2026-11-27. Generated failure and retry tests.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 test("records a failed send without delivering or exposing unrelated profiles",
     async () => {
       const {owner, allowed, outsider} = accounts;
@@ -1865,9 +1865,9 @@ test("recovers failed transactions and preserves sends with a lost response",
       }
     });
 
-// AI Citation [AI-42]
+// AI Citation [AI-04-Bhav]
 // OpenAI, Codex, US 02.10.02, 2026-11-27. Tested new and legacy history names.
-// See Bhav's entry in the team's AI Documentation Google Doc.
+// See Bhav's entry in the team's AI Documentation.
 test("sent names survive profile changes and older records still look them up",
     async () => {
       const {owner, allowed, optedOut} = accounts;

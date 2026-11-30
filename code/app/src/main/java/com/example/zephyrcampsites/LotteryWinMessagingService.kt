@@ -1,6 +1,6 @@
 // Registers this installation for lottery pushes and posts account-scoped win notifications.
-// AI Citation [AI-53]
-// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation Google Doc.
+// AI Citation [AI-15-Bhav]
+// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import android.Manifest
@@ -157,9 +157,9 @@ internal object LotteryWinPush {
         }
     }
 
-    // AI Citation [AI-53]
+    // AI Citation [AI-15-Bhav]
     // OpenAI, Codex, 2026-11-28. Persists push delivery IDs across dismissals.
-    // See the US 01.03.01 entry in the team AI Documentation Google Doc.
+    // See the US 01.03.01 entry in the team AI Documentation.
     /**
      * Records the delivery before posting so even a process restart cannot re-show it.
      * Keeps the record until the server's retry window ends.

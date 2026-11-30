@@ -1,6 +1,6 @@
 // Opens the existing booking calendar from a lottery win notification.
-// AI Citation [AI-53]
-// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation Google Doc.
+// AI Citation [AI-15-Bhav]
+// OpenAI, Codex, US 01.03.01, 2026-11-28. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.foundation.layout.Arrangement
@@ -52,9 +52,9 @@ internal fun LotteryWinReservationScreen(
     var confirmed by rememberSaveable(accountId, lottery.id) { mutableStateOf(false) }
     // AI Citation [AI-45] Anthropic, Claude Code, multi-campsite win choice. See the AI Documentation.
     var confirmedSiteName by rememberSaveable(accountId, lottery.id) { mutableStateOf("") }
-    // AI Citation [AI-54]
+    // AI Citation [AI-16-Bhav]
     // OpenAI, Codex, US 01.05.01, 2026-11-28. Shows the saved confirmation from the win push flow.
-    // See Bhav's entry in the team AI Documentation Google Doc.
+    // See Bhav's entry in the team AI Documentation.
     var confirmation by rememberSaveable(accountId, lottery.id) {
         mutableStateOf<ReservationConfirmation?>(null)
     }

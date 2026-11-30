@@ -28,9 +28,9 @@ class MainActivity : ComponentActivity() {
         AccessibilityModel(SharedPreferencesAccessibilityStore(applicationContext))
     }
 
-    // AI Citation [AI-53]
+    // AI Citation [AI-15-Bhav]
     // OpenAI, Codex, US 01.03.01, 2026-11-28. Handles push permission and activity intents.
-    // See the team AI Documentation Google Doc.
+    // See the team AI Documentation.
     private val lotteryWinDestination = mutableStateOf<LotteryWinDestination?>(null)
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()

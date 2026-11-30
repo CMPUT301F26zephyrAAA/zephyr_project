@@ -73,8 +73,8 @@ class ReservationOfferController(private val reservationOfferModel: ReservationO
     }
 
     // Hiral - [AI-08] OpenAI ChatGPT Implement US-02.04.02
-    // AI Citation [AI-54] [AI-55] (Bhav Saluja). Passes the accepted rules and returns the receipt.
-    // See the team AI Documentation Google Doc.
+    // AI Citation [AI-16-Bhav] [AI-17-Bhav] (Bhav Saluja). Passes the accepted rules and returns the receipt.
+    // See the team AI Documentation.
     /** Saves the selected stay with its acknowledgment and returns the confirmation. */
     override fun confirmBooking(
         lotteryId: String,

@@ -58,9 +58,9 @@ fun CampsiteLocationView(
     feedback: String? = null
 ) {
     var showMapPicker by rememberSaveable { mutableStateOf(false) }
-    // AI Citation [AI-51]
+    // AI Citation [AI-13-Bhav]
     // OpenAI, Codex, November 27, 2026. Kept booking dates and photo selections when going back.
-    // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+    // See Bhav Saluja's entry in the team's AI Documentation.
     var startDate by rememberSaveable(campsite?.id) { mutableStateOf(campsite?.bookingPeriodStart) }
     var endDate by rememberSaveable(campsite?.id) { mutableStateOf(campsite?.bookingPeriodEnd) }
     var showCalendar by remember { mutableStateOf(false) }
@@ -88,9 +88,9 @@ fun CampsiteLocationView(
             style = MaterialTheme.typography.titleLarge
         )
 
-        // AI Citation [AI-44]
+        // AI Citation [AI-06-Bhav]
         // OpenAI, Codex, November 27, 2026. Replaced coordinate fields with map selection.
-        // See Bhav Saluja's entry in the team's AI Documentation Google Doc.
+        // See Bhav Saluja's entry in the team's AI Documentation.
         Text(stringResource(R.string.campsite_picker_title))
         if (mapLocation != null) {
             Text(

@@ -40,9 +40,9 @@ function usesLotteryOffer(booking, lotteryId, lottery) {
 const sitesFor = (lottery) => lottery.campsiteIds?.length ?
   lottery.campsiteIds : [lottery.campsiteId];
 
-// AI Citation [AI-55] (Bhav Saluja)
+// AI Citation [AI-17-Bhav] (Bhav Saluja)
 // OpenAI, Codex, US 02.11.01, 2026-11-28. Versions the rules shown at booking.
-// See the team AI Documentation Google Doc.
+// See the team AI Documentation.
 /**
  * Versions the displayed policy text, including entries on older campsites.
  * @param {Object} site Selected campsite snapshot.
@@ -58,8 +58,8 @@ function bookingRules(site) {
   return {text, version};
 }
 
-// AI Citation [AI-54]. Counts nights using the picker's day boundary.
-// See Bhav's entry in the team AI Documentation Google Doc.
+// AI Citation [AI-16-Bhav]. Counts nights using the picker's day boundary.
+// See Bhav's entry in the team AI Documentation.
 /**
  * Counts calendar nights when both timestamps start a day in the picker zone.
  * @param {number} start Check-in epoch milliseconds.
@@ -528,9 +528,9 @@ function sharedLotteryHandlers(db, {
     });
   }
 
-  // AI Citation [AI-54] [AI-55] (Bhav Saluja).
+  // AI Citation [AI-16-Bhav] [AI-17-Bhav] (Bhav Saluja).
   // OpenAI, Codex, 2026-11-28. Saves the receipt and rules acknowledgment.
-  // See Bhav's entry in the team AI Documentation Google Doc.
+  // See Bhav's entry in the team AI Documentation.
   /** Checks availability or saves a winning reservation and its acknowledgment.
    * @param {Object} request Firebase callable request.
    * @return {Promise<Object>} Availability or the saved confirmation details.
@@ -547,7 +547,8 @@ function sharedLotteryHandlers(db, {
           "Select a campsite and valid check-in and checkout dates.",
       );
     }
-    // AI Citation [AI-54]. Earlier builds omit the guest count or picker zone.
+    // AI Citation [AI-16-Bhav].
+    // Earlier builds omit the guest count or picker zone.
     if (checkOnly !== true &&
         (numberOfGuests === undefined || bookingTimeZone === undefined)) {
       fail("failed-precondition",

@@ -1,5 +1,5 @@
 // Exercises administrator sign-in, selection, confirmation and deletion against the emulators.
-// AI Citation [AI-22-Bhav]. See the team AI Documentation Google Doc.
+// AI Citation [AI-22-Bhav]. See the team AI Documentation.
 package com.example.zephyrcampsites
 
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -71,7 +71,7 @@ class AdminRemovalNavigationTest {
             val admin = hasText("Admin") and isEnabled()
             compose.waitUntil(30_000) { compose.onAllNodes(admin).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(admin).performClick()
-            // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
+            // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation.
             compose.onNodeWithText("Browse Profiles").performScrollTo().performClick()
             compose.onNodeWithText("Owners").performClick()
             val profile = hasTestTag("ProfileItem_$accountId")
