@@ -959,9 +959,12 @@ internal fun LotteryEditForm(
                 Text(campsite.name.ifBlank { campsite.id })
             }
         }
+        // AI Citation [AI-22-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
         if (lotteryFinished) {
             Text("Lottery has already finished. Cannot edit details.")
-        } else if (!canEditSettings && !canEditCapacity) {
+        } else if (!canEditSettings && canEditCapacity) {
+            Text("Registration is open. Dates, winner count, and participating campsites are locked.")
+        } else if (!canEditSettings) {
             Text("Lottery settings are locked. You can still edit the name.")
         }
 
