@@ -78,7 +78,7 @@ class ReservationConfirmationNavigationTest {
             val user = checkNotNull(await(auth.signInAnonymously()).user)
             val entrant = Account("auth_${user.uid}", notificationsEnabled = enabled)
             val campsite = Campsite((UUID.randomUUID().hashCode() and Int.MAX_VALUE).toString()).apply {
-                name = if (enabled) { "Whispering Pines" } else { "Spruce Point" }
+                name = if (enabled) { "Whispering Pines $id" } else { "Spruce Point $id" }
                 location = "Jasper, Alberta"
                 ownerID = entrant.id
                 maxOccupancy = 4
@@ -140,6 +140,8 @@ class ReservationConfirmationNavigationTest {
                         compose.onNode(entrantRole).performClick()
                         waitForText("Browse Campsites")
                         compose.onNodeWithText("Browse Campsites").performClick()
+                        waitForTag("CampsiteSearch")
+                        compose.onNodeWithTag("CampsiteSearch").performTextReplacement(campsite.name)
                         val row = "CampsiteRow${campsite.id}"
                         waitForTag(row)
                         compose.onNodeWithTag(row).performClick()
