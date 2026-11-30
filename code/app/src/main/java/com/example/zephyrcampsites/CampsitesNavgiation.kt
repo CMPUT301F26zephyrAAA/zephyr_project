@@ -1265,6 +1265,14 @@ internal fun CampsitesNavigation(
                     }
                 }
 
+                // AI Citation [AI-47] Anthropic, Claude Code, administrator Settings route. See the AI Documentation.
+                // My Profile links here for every role, so administrators need the route too.
+                composable(roleRoute(ADMIN, GeneralScreen.Settings.route)) {
+                    AdminContent {
+                        account?.let { AccountSettings(it) }
+                    }
+                }
+
                 composable(GeneralScreen.NotificationLogs.route) {
                     AdminContent {
                         account?.let { NotificationLogsScreen(it.id, onBack) }
