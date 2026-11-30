@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -133,6 +135,34 @@ class AccessibilityModeTest {
 
         assertEquals(defaults, composeTestRule.runOnIdle { seen.last() })
         assertEquals(defaultHeight, nodeHeight("SettingsBack"))
+    }
+
+    @Test
+    fun ratingControlsGrowImmediatelyWhenAccessibilityModeChanges() {
+        val accessibilityEnabled = mutableStateOf(false)
+        composeTestRule.setContent {
+            ZephyrCampsitesTheme(
+                darkTheme = false,
+                accessibilityMode = accessibilityEnabled.value
+            ) {
+                RatingView().RatingForm(
+                    campsiteName = "Pine Lake Campground",
+                    rating = CampsiteRating("reservation-1", score = 3),
+                    onSubmit = { _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+
+        val defaultStarHeight = nodeHeight("RatingStar1")
+        val defaultSubmitHeight = nodeHeight("SubmitRating")
+        val defaultReviewHeight = nodeHeight("RatingReview")
+
+        composeTestRule.runOnIdle { accessibilityEnabled.value = true }
+
+        assertTrue(nodeHeight("RatingStar1") > defaultStarHeight)
+        assertTrue(nodeHeight("SubmitRating") > defaultSubmitHeight)
+        assertTrue(nodeHeight("RatingReview") > defaultReviewHeight)
     }
 
     @Test
