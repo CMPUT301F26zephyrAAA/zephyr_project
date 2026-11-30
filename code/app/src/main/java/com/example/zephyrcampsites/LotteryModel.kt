@@ -28,7 +28,7 @@ import java.util.UUID
 class LotteryModel(
     private val firestore: FirebaseFirestore = Firebase.firestore,
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance()
-) : ObservableModel<LotteryModel>() {
+) {
 
     val lotteries = mutableStateListOf<Lottery>()
 

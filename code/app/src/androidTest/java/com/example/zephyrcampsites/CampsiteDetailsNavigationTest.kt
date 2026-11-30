@@ -1,15 +1,20 @@
 package com.example.zephyrcampsites
 
 import android.location.Location
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavType
@@ -51,9 +56,9 @@ class CampsiteDetailsNavigationTest {
         val filters = showNavigation()
         composeTestRule.onNodeWithTag("CampsiteSearch").performTextInput("Pine")
         composeTestRule.onNodeWithTag("FilterButton").performClick()
-        composeTestRule.onNodeWithTag("GuestsEntry").performTextClearance()
+        composeTestRule.onNodeWithTag("GuestsEntry").performScrollTo().performTextClearance()
         composeTestRule.onNodeWithTag("GuestsEntry").performTextInput("3")
-        composeTestRule.onNodeWithTag("DateSelectButton").performClick()
+        composeTestRule.onNodeWithTag("DateSelectButton").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("DateSelectConfirm").performClick()
 
         var selectedStart: Long? = null
@@ -108,7 +113,7 @@ class CampsiteDetailsNavigationTest {
     fun emptyGuestFilterRemainsEmptyAfterReturningFromDetails() {
         val filters = showNavigation()
         composeTestRule.onNodeWithTag("FilterButton").performClick()
-        composeTestRule.onNodeWithTag("GuestsEntry").performTextClearance()
+        composeTestRule.onNodeWithTag("GuestsEntry").performScrollTo().performTextClearance()
         composeTestRule.onNodeWithTag("FilterButton").performClick()
         composeTestRule.onNodeWithTag("CampsiteDetails1").performClick()
         composeTestRule.onNodeWithTag("DetailsBack").performClick()
@@ -119,12 +124,24 @@ class CampsiteDetailsNavigationTest {
         }
     }
 
+    @Test
+    fun validCampsiteCodeOpensMatchingDetailsWithJoinAction() {
+        showNavigation(startWithScanner = true)
+        composeTestRule.onNodeWithText("Read campsite code").performClick()
+        composeTestRule.onNodeWithText("Location: Jasper, Alberta").assertExists()
+        composeTestRule.onNodeWithText("Join Lottery").performScrollTo().assertIsEnabled()
+        Espresso.pressBack()
+        composeTestRule.onNodeWithTag("CampsiteSearch").assertExists()
+        composeTestRule.onNodeWithText("Read campsite code").assertDoesNotExist()
+    }
+
     /**
      * Connects the existing views with local fixtures and the normal campsite routes.
      *
+     * @param startWithScanner Whether to open the entrant scanner before showing details.
      * @return The filter object retained by the summary view during navigation.
      */
-    private fun showNavigation(): UserFilter {
+    private fun showNavigation(startWithScanner: Boolean = false): UserFilter {
         val filters = UserFilter(
             deviceLocation = Location("fixture").apply {
                 latitude = 52.8737
@@ -136,6 +153,13 @@ class CampsiteDetailsNavigationTest {
             guests = 1
         )
 
+        val now = System.currentTimeMillis()
+        val openLottery = Lottery("open-lottery").apply {
+            campsiteId = campsite.id
+            registrationStart = now - 60_000
+            registrationEnd = now + 600_000
+        }
+
         composeTestRule.setContent {
             val context = LocalContext.current
             val locationClient = remember {
@@ -146,6 +170,14 @@ class CampsiteDetailsNavigationTest {
             }
             val detail = remember { CampsiteDetailView() }
             val navController = rememberNavController()
+            val waitingList = remember {
+                WaitingListController(CampsiteDetailViewTest.FakeWaitingListGateway())
+            }
+            LaunchedEffect(navController) {
+                if (startWithScanner) {
+                    navController.navigate(GeneralScreen.QRScan.route)
+                }
+            }
 
             ZephyrCampsitesTheme {
                 NavHost(
@@ -156,7 +188,9 @@ class CampsiteDetailsNavigationTest {
                         summary.SummaryView(
                             onClick = {},
                             openDetail = { id ->
-                                navController.navigate(CampsiteScreens.DetailView.createRoute(id))
+                                navController.navigate(
+                                    roleRoute(ENTRANT, CampsiteScreens.DetailView.createRoute(id))
+                                )
                             },
                             searchHandler = { listOf(campsite) },
                             filterPage = {},
@@ -165,14 +199,32 @@ class CampsiteDetailsNavigationTest {
                             onViewChanged = {},
                         )
                     }
+                    composable(GeneralScreen.QRScan.route) {
+                        CampsiteQrScannerContent(
+                            granted = true,
+                            onRequestPermission = {},
+                            campsiteExists = { it.toString() == campsite.id },
+                            onOpenCampsite = navController::openScannedCampsite,
+                            onBack = { navController.popBackStack() },
+                            camera = { scan ->
+                                Button(onClick = { scan("campsite://1") }) {
+                                    Text("Read campsite code")
+                                }
+                            }
+                        )
+                    }
                     composable(
-                        route = CampsiteScreens.DetailView.route,
+                        route = roleRoute(ENTRANT, CampsiteScreens.DetailView.route),
                         arguments = listOf(navArgument("id") { type = NavType.IntType })
                     ) { entry ->
                         detail.DetailView(
                             campsite = if (entry.arguments?.getInt("id") == 1) campsite else null,
                             codeGenerator = { _, _ -> ImageBitmap(1, 1) },
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            account = Account("entrant-test"),
+                            showEntrantActions = startWithScanner,
+                            lottery = openLottery,
+                            waitingListController = waitingList
                         )
                     }
                 }

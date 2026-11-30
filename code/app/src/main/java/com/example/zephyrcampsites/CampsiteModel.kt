@@ -24,6 +24,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Model class for Campsites. Also creates snapshot listener for self of the corresponding Firebase collection.
@@ -39,7 +42,7 @@ import kotlinx.coroutines.withContext
 class CampsiteModel(
     private val firestore: FirebaseFirestore = Firebase.firestore,
     private val storage: FirebaseStorage? = null,
-) : ObservableModel<CampsiteModel>() {
+) {
     val campsites = mutableStateListOf<Campsite>()
     val connector = FirebaseConnector("campsite", firestore)
     private var campsiteListener: ListenerRegistration? = null
@@ -128,7 +131,6 @@ class CampsiteModel(
 
                 reference.set(campsiteData)
                     .addOnSuccessListener {
-                        notifyObservers(this@CampsiteModel)
                         onSuccess()
                     }
                     .addOnFailureListener { error ->
@@ -229,7 +231,6 @@ class CampsiteModel(
                     true
                 }
                     .addOnSuccessListener {
-                        notifyObservers(this@CampsiteModel)
                         onSuccess()
                     }
                     .addOnFailureListener { exception ->
@@ -298,7 +299,6 @@ class CampsiteModel(
                                 batch
                                     .commit()
                                     .addOnSuccessListener {
-                                        notifyObservers(this)
                                         onSuccess()
                                     }
                                     .addOnFailureListener(fail)
@@ -365,7 +365,6 @@ class CampsiteModel(
             true
         }
             .addOnSuccessListener {
-                notifyObservers(this)
                 onSuccess()
             }
             .addOnFailureListener(onError)
@@ -385,6 +384,19 @@ class CampsiteModel(
     ) {
         connector.resourceGetter(path = path, result = onResult, onError = onError)
     }
+
+    // AI Citation [AI-21-Bhav]
+    // OpenAI, Codex, 2026-11-29. Checks scanned campsite IDs against the server.
+    // See Bhav's entry in the team AI Documentation Google Doc.
+    /** Reads the current owner for a scanned campsite. A missing document returns null. */
+    internal suspend fun scannedCampsiteOwner(id: Int): String? =
+        suspendCancellableCoroutine { continuation ->
+            firestore.collection("campsite").document(id.toString()).get(Source.SERVER)
+                .addOnSuccessListener { snapshot ->
+                    continuation.resume(snapshot.get("ownerID") as? String)
+                }
+                .addOnFailureListener { exception -> continuation.resumeWithException(exception) }
+        }
 
     /**
      * Stops the listener to the Firebase Firestore.
@@ -462,7 +474,6 @@ class CampsiteModel(
                                 true
                             }
                             .addOnSuccessListener {
-                                notifyObservers(this)
                                 onSuccess()
                             }
                             .addOnFailureListener(onError)
