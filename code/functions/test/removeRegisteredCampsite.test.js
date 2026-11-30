@@ -128,3 +128,26 @@ test("a revoked administrator cannot remove a campsite", async () => {
   await assert.rejects(run(admin), {code: "permission-denied"});
   assert.ok(records.has("campsite/pine"));
 });
+
+test("holds the site and bookings until checkout or cancellation", async () => {
+  const now = Date.now();
+  const released = [
+    {status: "rejected"}, {cancelled: true}, {status: "cancelled"},
+    {rejectedByOwner: true}, {bookedPeriodEnd: {toMillis: () => now}},
+  ];
+  for (const fields of [{status: "confirmed"}, {status: "pending"}, {},
+    {bookedPeriodEnd: null}, ...released]) {
+    const booking = {campsiteId: "pine", accountId: "auth_waiting",
+      bookedPeriodEnd: {toMillis: () => now + 60000}, ...fields};
+    const {run, records} = fixture({"reservation/a": booking});
+    const before = new Map(records);
+    if (!released.includes(fields)) {
+      await assert.rejects(run(admin), {code: "failed-precondition"});
+      assert.deepEqual(records, before);
+    } else {
+      await run(admin);
+      assert.equal(records.has("campsite/pine"), false);
+      assert.equal(records.get("reservation/a"), booking);
+    }
+  }
+});

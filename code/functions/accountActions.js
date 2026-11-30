@@ -296,11 +296,22 @@ module.exports = (db) => {
           .map((lottery) => [lottery.id, lottery]));
       const now = Date.now();
       const recipients = new Set([site.get("ownerID")]);
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
       for (const booking of bookings.docs) {
-        if (booking.get("cancelled") !== true &&
-            !["cancelled", "rejected"].includes(booking.get("status")) &&
-            booking.get("bookedPeriodEnd")?.toMillis?.() > now) {
-          recipients.add(booking.get("accountId"));
+        const status = reservationStatus(
+            booking.get("status"), booking.get("cancelled"),
+        );
+        if (booking.get("rejectedByOwner") === true ||
+            status === "cancelled" || status === "rejected") continue;
+        const checkout = booking.get("bookedPeriodEnd")?.toMillis?.();
+        if (!Number.isFinite(checkout)) {
+          throw new HttpsError("failed-precondition",
+              "A reservation has no valid checkout. Review it before removal.");
+        }
+        if (checkout > now) {
+          throw new HttpsError("failed-precondition",
+              "This campsite has a current or future reservation. " +
+              "Resolve it or wait for checkout before removing the campsite.");
         }
       }
       const operations = await Promise.all([...affected.values()].map(
@@ -1146,12 +1157,14 @@ module.exports = (db) => {
       }
       const profile = await transaction.get(accounts.doc(accountId));
       if (!profile.exists) return null;
-      // AI Citation [AI-23-Bhav]. See Bhav's entry in the team AI Documentation Google Doc.
-      // Finish retired JPEG cleanup before deleting the only record of its path.
+      // AI Citation [AI-23-Bhav]. See the team AI Documentation Google Doc.
+      // Keep the cleanup path until Storage has removed the retired JPEG.
       const pending = profile.get("pendingImageDeletion");
       if (pending) {
         const bucket = getStorage().bucket();
-        const path = objectPath(pending, bucket.name, "profile_images/" + accountId);
+        const path = objectPath(
+            pending, bucket.name, "profile_images/" + accountId,
+        );
         await bucket.file(path).delete({ignoreNotFound: true});
       }
       const [entries, bookings, ratings] = await Promise.all([

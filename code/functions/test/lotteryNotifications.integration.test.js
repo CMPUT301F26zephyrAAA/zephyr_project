@@ -479,7 +479,19 @@ test("admin removal closes solo registrations and updates shared listings",
         call("removeRegisteredCampsite", user, {campsiteId: site.id});
       const refused = await remove(otherBackup);
       assert.equal(refused.error.status, "PERMISSION_DENIED");
+      const stay = db.doc("reservation/remove-active-" + suffix);
+      t.after(() => stay.delete());
+      await stay.set({campsiteId: site.id, accountId: optedOut.accountId,
+        bookedPeriodEnd: Timestamp.fromMillis(Date.now() + 86400000),
+        status: "confirmed", cancelled: false});
+      assert.equal((await remove(admin)).error.status, "FAILED_PRECONDITION");
+      assert.equal((await removalNotices.get()).empty, true);
+      assert.equal((await site.get()).exists, true);
+      assert.equal((await entry.get()).exists, true);
+      assert.equal((await stay.get()).get("status"), "confirmed");
+      await stay.update({cancelled: true, cancelledByRole: "entrant"});
       assert.deepEqual((await remove(admin)).result, {});
+      assert.equal((await stay.get()).get("cancelledByRole"), "entrant");
       assert.deepEqual((await remove(admin)).result, {});
       assert.equal((await site.get()).exists, false);
       assert.equal((await solo.get()).exists, false);
